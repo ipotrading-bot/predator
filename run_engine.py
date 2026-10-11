@@ -1853,8 +1853,17 @@ def _process_h2h(m, name, sport, league, home, away, emoji, signals, sb, now, lo
         log.info("SPLIT   | %s %s — %s=%s Sharp=%s", emoji, name, soft_book or "book?", soft_fav, pin_fav)
         return
     if sharp_prob < prob_min:
-        log.info("LOWPROB | %s %s h2h — Prob.Sharp=%.0f%% < %.0f%%",
-                 emoji, name, sharp_prob * 100, prob_min * 100)
+        # MESURE SEULE (2026-10-11) : l'EV du favori que le plancher arrête.
+        # Sur la carte UFC du 10/10, 3 combats sur 11 tombaient ici sans que
+        # le log dise ce qu'ils auraient valu — « le plancher retient-il des
+        # paris ? » n'avait qu'une déduction pour réponse. Même calcul que
+        # `_mesurer_outsider`, zéro crédit, aucune émission ; abaisser
+        # SHARP_PROB_MIN reste une décision OPÉRATEUR (règles 10 et 11).
+        log.info("LOWPROB | %s %s h2h — Prob.Sharp=%.0f%% < %.0f%% · %s @ %.2f (%s) · "
+                 "EV %+.2f%% — mesuré, jamais émis",
+                 emoji, name, sharp_prob * 100, prob_min * 100, soft_fav,
+                 executable_price, soft_book or "?",
+                 (sharp_prob * executable_price - 1) * 100)
         return
 
     # Soccer AH0 Value Rule : cote DNB fav > 1.5 → signal de valeur intrinsèque
