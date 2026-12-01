@@ -28,6 +28,61 @@ La carte des invariants et de leurs tests gardiens vit dans `AUDIT.md`.
 
 ## Le moteur : prix, edge, seuils
 
+### « Le football Brésil perd trop » : dernière des ligues sur deux mesures, mais sur 20 paris — retirée par décision, et un motif de pays nu aurait emporté le tennis (2026-12-01)
+
+Symptôme : l'opérateur — « le football Brésil perd trop à mon avis », puis
+« retirer le Brésil ».
+
+MESURÉ le 2026-12-01, Série A brésilienne (« Brazil Série A » d'OddsAPI,
+« Brazil - Brasileiro Serie A » d'odds-api.io), recommandés, matchs depuis
+le 2026-08-27, mise plate, hors taxe :
+- 9-11, −4,79 u ; Wilson [25,8–65,8] pour un point mort à 59,1 % (cote
+  moyenne 1,69) ; 9 gagnés pour 12,3 annoncés depuis l'ouverture (z −1,53).
+- Dérive sharp depuis l'ouverture −1,59 %, 13 lignes sur 19 contre nous —
+  tout le football : −0,22 % (n=751), 498-298, z +2,00.
+- DERNIÈRE des 16 libellés de ligue à 15 recommandés ou plus, sur le z ET sur
+  la dérive. La fin de mois fait l'impression : 2-6 du 21 au 29/11.
+- Contre-épreuve : fantômes 6-3, ensemble 15-14. « EPL » perd plus d'unités
+  (22-22, −7,45 u, z −1,43, n=44) et n'a pas été touchée.
+
+Ce n'est PAS une preuve de perte (règle 7) : n=20, intervalle à cheval sur
+le point mort, et la dernière de 16 lignes ressemble à cela par hasard
+(z minimal attendu ≈ −1,8). Recommandation donnée : relire à 30. L'opérateur
+a tranché le retrait — décision de périmètre (règle 11), comme l'Argentine
+du 2026-09-08.
+
+Fait, en DEUX gestes (leçon du 2026-10-09 : un motif meta ne coupe pas
+l'achat) :
+- `soccer_brazil_campeonato` sort de `core.odds_api.SPORT_KEYS` et entre dans
+  `LIGUES_RETIREES` ; sa fenêtre de `scan_windows` est conservée.
+- `meta.perimetre_ligues_exclues` reçoit `brazil - ;brazil serie;brasileir;
+  copa do brasil;bra d1` à la suite des motifs existants : tout le football
+  brésilien des autres sources (Série A, Série B, Copa do Brasil,
+  championnats d'État). La Copa Libertadores reste.
+
+⚠️ **Un motif de PAYS nu déborde sur les autres sports.** `ligue_exclue`
+compare le libellé de TOUT match, pas du seul football : « brazil » aurait
+écarté « Challenger - Florianopolis, Brazil » (tennis, libellé réel du
+2026-11-24), sans log distinct d'un retrait voulu. Les motifs sont ceux du
+FORMAT des libellés de football (« Brazil - … », « Brazil Série … »),
+éprouvés sur les neuf libellés brésiliens vus en base.
+
+PAS fait, et pourquoi :
+- odds-api.io peut encore PAYER des matchs brésiliens avant que le périmètre
+  les écarte (`league_rank` les classe, aucun motif opérateur n'y est lu) —
+  même état que l'Argentine depuis septembre. Requêtes du plan gratuit, pas
+  des crédits ; à fermer si le quota foot (120 matchs) se remplit de matchs
+  exclus.
+- Deux défaites d'août (Santos–Atlético Paranaense, Bragantino–Corinthians)
+  semblent comptées deux fois dans le ledger (4 lignes jumelles, même match,
+  marché et cote, créées les 08-10 et 08-11). NON vérifié, non touché : une
+  écriture sur des lignes de résultats exige une instruction qui les nomme
+  (règle 9, archiver).
+
+Réouverture : remettre la clé dans `SPORT_KEYS` ET retirer les cinq motifs,
+sur instruction opérateur.
+Gardien : `tests/test_ordre_de_depense.py::TestBresilRetire`.
+
 ### La NBA retenue avant T-6h gagnait, celle qu'on envoyait non : le critère de réouverture est rempli, la NBA est rouverte (2026-12-01)
 
 Symptôme : novembre, NBA envoyée 16-18 (−3,25 u), seul sport négatif du mois.

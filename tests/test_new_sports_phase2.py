@@ -45,7 +45,9 @@ class TestWiring:
         # tests/test_ordre_de_depense.py::TestBaseballRetire.
         # soccer_argentina_primera_division retirée le 2026-10-09 (idem) —
         # gardée par tests/test_ordre_de_depense.py::TestArgentineRetiree.
-        for key in ("soccer_brazil_campeonato", "soccer_usa_mls",
+        # soccer_brazil_campeonato retirée le 2026-12-01 (idem) — gardée par
+        # tests/test_ordre_de_depense.py::TestBresilRetire.
+        for key in ("soccer_usa_mls",
                     "soccer_mexico_ligamx",
                     "soccer_conmebol_copa_libertadores", "aussierules_afl",
                     "rugbyleague_nrl", "soccer_epl",

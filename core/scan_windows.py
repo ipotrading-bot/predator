@@ -83,6 +83,8 @@ _WINDOWS: dict[str, list[tuple]] = {
     # en scan de fond.
     "basketball_euroleague":             [((1, 2, 3, 4), 13, 17)],
     # Amérique du Sud : 21:30–02:30 UTC → 19:03, 21:03, 23:03
+    # Série A brésilienne retirée du scan payant le 2026-12-01 (LIGUES_RETIREES,
+    # décision opérateur) : fenêtre conservée pour une réouverture.
     "soccer_brazil_campeonato":          [(_ALL, 19, 24)],
     "soccer_conmebol_copa_libertadores": [(_ALL, 19, 24)],
     # Argentine retirée du scan payant le 2026-10-09 (LIGUES_RETIREES) :
