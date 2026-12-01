@@ -68,20 +68,36 @@ FORMAT des libellés de football (« Brazil - … », « Brazil Série … »),
 éprouvés sur les neuf libellés brésiliens vus en base.
 
 PAS fait, et pourquoi :
-- odds-api.io peut encore PAYER des matchs brésiliens avant que le périmètre
-  les écarte (`league_rank` les classe, aucun motif opérateur n'y est lu) —
-  même état que l'Argentine depuis septembre. Requêtes du plan gratuit, pas
-  des crédits ; à fermer si le quota foot (120 matchs) se remplit de matchs
-  exclus.
+- ~~odds-api.io peut encore PAYER des matchs brésiliens avant que le
+  périmètre les écarte~~ — FAIT le même jour, sur instruction (« empêcher
+  odds-api.io de payer les matchs brésiliens ») : voir ci-dessous.
 - Deux défaites d'août (Santos–Atlético Paranaense, Bragantino–Corinthians)
   semblent comptées deux fois dans le ledger (4 lignes jumelles, même match,
   marché et cote, créées les 08-10 et 08-11). NON vérifié, non touché : une
   écriture sur des lignes de résultats exige une instruction qui les nomme
   (règle 9, archiver).
 
+**odds-api.io payait les ligues exclues** (corrigé le 2026-12-01).
+`meta.perimetre_ligues_exclues` n'était lu qu'à l'ÉMISSION
+(`run_engine._filtrer_perimetre`) : chez odds-api.io, `league_rank` classait
+toujours ces matchs (« brasileirao » et « argentina_primera » sont dans sa
+liste de priorité), ils prenaient leur place dans le cap de 120 matchs de
+football, étaient payés, puis jetés. État connu et laissé depuis l'Argentine
+du 09-08 ; la leçon du 10-09 (« un motif meta ne coupe pas l'achat ») n'avait
+été appliquée qu'à OddsAPI. Fait : `odds_api_io.declarer_ligues_exclues`,
+posé par `run()` AVANT le Tier 2 avec les mêmes motifs et la même fonction
+(`source_adapter.ligue_exclue`, règle 6) ; `fetch_sport` écarte ces matchs
+avant la coupe et le dit (« N match(s) de ligue exclue par l'opérateur
+écarté(s) avant paiement »). Vaut pour TOUT motif posé (Argentine, WNBA,
+NCAA, Brésil). Sans motif lu (base muette), rien n'est écarté : le filtre
+d'émission reste le dernier juge. `ops.py chaine` pose les mêmes motifs.
+NON MESURÉ : le nombre de requêtes rendues par jour — à lire sur cette ligne
+de log des scans standard.
+
 Réouverture : remettre la clé dans `SPORT_KEYS` ET retirer les cinq motifs,
 sur instruction opérateur.
-Gardien : `tests/test_ordre_de_depense.py::TestBresilRetire`.
+Gardiens : `tests/test_ordre_de_depense.py::TestBresilRetire`,
+`tests/test_tennis_odds_api_io.py::TestUneLigueExclueNeSePaiePas`.
 
 ### La NBA retenue avant T-6h gagnait, celle qu'on envoyait non : le critère de réouverture est rempli, la NBA est rouverte (2026-12-01)
 

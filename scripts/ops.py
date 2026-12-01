@@ -959,6 +959,10 @@ def chaine(args):
 
     sport = args[0] if args else "americanfootball"
     heures = int(args[1]) if len(args) > 1 else 24
+    # Comme le scan (2026-12-01) : une ligue exclue par l'opérateur ne se paie pas.
+    from core.source_adapter import LIGUES_EXCLUES_META_KEY, motifs_ligues  # noqa: E402
+    exclues = _rest("GET", "meta", params={"select": "value", "key": f"eq.{LIGUES_EXCLUES_META_KEY}"})
+    io.declarer_ligues_exclues(motifs_ligues((exclues or [{}])[0].get("value")))
     matchs = io.fetch_sport(sport, hours_ahead=heures)
     print(f"── odds-api.io[{sport}] {heures} h : {len(matchs)} match(s) avec prix exécutable ──")
     sharp: dict = {}

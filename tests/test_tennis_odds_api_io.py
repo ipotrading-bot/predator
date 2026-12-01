@@ -294,3 +294,75 @@ class TestLIndexDuPrevol:
     def test_des_tournois_sans_match_rendent_un_index_vide_pas_none(self, monkeypatch):
         _prevol(monkeypatch, {"tennis_atp_japan_open": []})
         assert oa.matchs_prevol_tennis() == {}
+
+
+# ── Ligues exclues par l'opérateur : jamais payées (2026-12-01) ─────────────
+
+class TestUneLigueExclueNeSePaiePas:
+    """Instruction opérateur du 2026-12-01 (« empêcher odds-api.io de payer
+    les matchs brésiliens »). `meta.perimetre_ligues_exclues` n'était lu qu'à
+    l'émission : un match d'une ligue exclue prenait sa place dans le cap,
+    était payé, puis jeté par run_engine._filtrer_perimetre."""
+
+    MOTIFS = ("primera lpf", "wnba", "ncaa", "brazil - ", "brazil serie",
+              "brasileir", "copa do brasil", "bra d1")
+    COTES = {"1xbet": [{"name": "ML", "odds": [{"home": "2.0", "draw": "3.4", "away": "3.6"}]}]}
+
+    def _foot(self):
+        return [dict(_event(i, f"H{i} FC", f"A{i} FC", ligue), sport={"slug": "football"})
+                for i, ligue in enumerate(("Brazil - Brasileiro Serie A", "Italy - Serie A",
+                                           "Brazil - Copa do Brasil", "Argentina - Primera LPF, Clausura",
+                                           "International Clubs - CONMEBOL Libertadores"), start=1)]
+
+    def test_les_matchs_exclus_ne_sont_pas_payes(self, monkeypatch, caplog):
+        calls = _wire(monkeypatch, self._foot(), self.COTES)
+        oai.declarer_ligues_exclues(self.MOTIFS)
+        with caplog.at_level(logging.INFO):
+            out = oai.fetch_sport("soccer", api_key="k", hours_ahead=24 * 3650)
+        payes = sorted(i for lot in calls["multi"] for i in lot)
+        assert payes == ["2", "5"], "Serie A italienne et Libertadores seules"
+        assert sorted(m["league"] for m in out) == ["International Clubs - CONMEBOL Libertadores",
+                                                    "Italy - Serie A"]
+        (ligne,) = [r.getMessage() for r in caplog.records if "ligue exclue" in r.getMessage()]
+        assert "3 match(s)" in ligne and "Brazil - Brasileiro Serie A" in ligne
+
+    def test_la_place_rendue_va_au_match_suivant(self, monkeypatch):
+        """Le cap se compte APRÈS l'exclusion : un match exclu n'occupe plus
+        la place d'un match jouable."""
+        calls = _wire(monkeypatch, self._foot(), self.COTES)
+        oai.declarer_ligues_exclues(self.MOTIFS)
+        oai.fetch_sport("soccer", api_key="k", hours_ahead=24 * 3650, max_events=2)
+        assert sorted(i for lot in calls["multi"] for i in lot) == ["2", "5"]
+
+    def test_sans_motif_rien_nest_ecarte(self, monkeypatch):
+        """Base muette ou appel hors moteur : le comportement d'avant, le
+        filtre d'émission reste le seul juge."""
+        calls = _wire(monkeypatch, self._foot(), self.COTES)
+        oai.declarer_ligues_exclues(None)
+        oai.fetch_sport("soccer", api_key="k", hours_ahead=24 * 3650)
+        assert len([i for lot in calls["multi"] for i in lot]) == 5
+
+    def test_le_tennis_joue_au_bresil_reste_paye(self, monkeypatch):
+        """Les motifs brésiliens sont ceux du football : un Challenger joué
+        au Brésil (libellé réel du 2026-11-24) n'est pas emporté."""
+        ev = [_event(1, "Silva, Joao", "Costa, Pedro", "Challenger - Florianopolis, Brazil")]
+        calls = _wire(monkeypatch, ev, _books())
+        oai.declarer_ligues_exclues(self.MOTIFS)
+        assert len(oai.fetch_sport("tennis", api_key="k", hours_ahead=24 * 3650)) == 1
+        assert calls["multi"] == [["1"]]
+
+    def test_reset_cache_oublie_les_motifs(self):
+        oai.declarer_ligues_exclues(self.MOTIFS)
+        oai.reset_cache()
+        assert oai._ligues_exclues == []
+
+    def test_le_moteur_pose_les_motifs_avant_le_tier_2(self):
+        """Les motifs posés APRÈS l'achat ne coupent rien : la déclaration
+        précède l'appel du Tier 2 dans run(), et lit la même clé meta que
+        le filtre d'émission."""
+        import inspect
+        import run_engine
+        src = inspect.getsource(run_engine.run)
+        pose = src.index("_declarer_ligues_exclues(_ligues_exclues(sb))")
+        assert pose < src.index("_odds_api_io_all(")
+        assert pose < src.index("fetch_matches(")
