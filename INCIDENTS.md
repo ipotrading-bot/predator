@@ -2646,6 +2646,82 @@ endpoint — gardé par `tests/test_odds500.py::TestRobotsTxt`.
 
 ## Règlement, CLV, apprentissage
 
+### « Tu te bases uniquement sur les bookmakers ? » : oui — quatre mesures pour savoir quoi améliorer, et un biais de favori en Turquie (2026-12-01)
+
+Question de l'opérateur : « qu'est-ce qu'il faut améliorer ? tu te bases
+uniquement sur les bookmakers ou tu fais de vraies recherches statistiques ? »
+Réponse : le moteur ne lit que des PRIX (1xbet contre Pinnacle/exchanges,
+marge retirée) ; aucune statistique de match, sauf la correction domicile
+Euroleague du 11-02. Un modèle maison avait été essayé le 10-29 et prédisait
+moins bien que `sharp_prob`. Quatre chantiers demandés (« fais 1 à 4 »).
+
+**1. Le prix de clôture de référence est-il biaisé, ligue par ligue ?**
+Source : football-data.co.uk (CSV gratuits, sans clé) — clôture Pinnacle
+1X2, total 2,5 et handicap asiatique pour 16 championnats européens, 1X2 seul
+pour 16 autres pays (Brésil, Argentine, MLS, Mexique, Japon…). MESURÉ sur
+46 622 matchs, saisons 2021-22 → mi-2025-26 (les colonnes Pinnacle s'arrêtent
+en janvier 2026), dévig proportionnel ET puissance, z = (observé − attendu) /
+écart-type ; contre-épreuve sur la clôture Betfair Exchange 2024-25 →
+2026-27 (22 969 matchs, dont la période que Pinnacle ne couvre plus).
+368 tests : 1,0 attendu à |z| ≥ 3 par hasard.
+- **Dans l'ensemble le prix est juste** : domicile 43,75 % pour 43,67 %
+  annoncés (z +0,35). Deux penchants faibles : le Plus 2,5 gagne un peu plus
+  qu'annoncé (50,83 % pour 50,17 %, z +2,11, 5 saisons sur 5 ; Betfair
+  z +1,86, 3 sur 3) et le domicile au handicap rend −1,28 % par pari au prix
+  juste (z −2,01 ; Betfair −1,08 %, z −1,21). Trop petits pour une correction.
+- **Premier League et Série A brésilienne : AUCUN biais** (tous |z| < 2 sur
+  les deux références). Leurs pertes chez nous ne viennent donc pas d'un prix
+  de référence faux en structure : hasard, ou bruit de NOTRE prix d'entrée.
+- **Turquie, Süper Lig : le favori gagne bien plus qu'annoncé.** 55,8 % pour
+  50,9 % (z +4,03, n=1 549, 5 saisons sur 5 ; z +3,52 en dévig puissance) ; en
+  nul remboursé 74,4 % pour 68,3 % (z +4,64). Betfair 2024-27 : 58,8 % pour
+  53,2 % (z +3,21, 3 saisons sur 3), nul remboursé 77,8 % pour 70,9 %. Tient
+  à la correction de Bonferroni (p ≈ 0,001 sur 368 tests). Chez nous : 15
+  paris Süper Lig envoyés, dont 4 côtés, tous sur le favori (3-0-1).
+- Pistes plus faibles, NON retenues : Liga, favori en nul remboursé z +3,09
+  (5/5) mais +0,74 sur Betfair récent ; Serie A, domicile au handicap
+  −6,69 %/pari (z −2,77, 5/5) ; Argentine, extérieur z −2,81.
+PAS fait : aucune correction turque — c'est une modification d'émission,
+proposée à l'opérateur (règles 10 et 11), sur le modèle de l'Euroleague.
+Les scripts de l'étude sont hors dépôt (jetables) ; la méthode ci-dessus
+suffit à la refaire.
+
+**2. Prend-on le prix trop tard ?** MESURÉ, football, matchs depuis le
+10-01, recommandés + fantômes `t_minus_2h` : vus à moins de 4 h du match,
+133-101, −0,27 u (32 % des lignes) ; vus à 4 h ou plus, 313-184, +51,35 u.
+Par tranche (recommandés depuis le 08-27) : 2-4 h 87-59 (+5,84 u, z +0,22),
+4-6 h 83-41 (+22,35 u, z +2,04), 6-12 h 149-93, 12-24 h 149-89. Tout le
+bénéfice vient des paris vus à 4 h ou plus. NON MESURABLE avec ce qu'on
+garde : si un pari vu tard EXISTAIT plus tôt (aucun scan antérieur n'en a la
+trace). Fait le même jour pour la NBA (réouverture au-delà de T-6h). PAS
+fait : avancer les fenêtres d'achat OddsAPI du football — c'est la politique
+de dépense, à chiffrer avant de la bouger.
+
+**3. Juger une ligue sur le marché, pas sur le gagné/perdu.** Fait :
+`core/marche_ligues.py` + `python scripts/ops.py marche [jours]` — par ligue
+(libellés regroupés comme le dashboard), recommandés de la zone jouable,
+périmètre vivant : réalisé contre annoncé (z), dérive depuis l'ouverture,
+son t, et une lecture « contre » / « à surveiller » aux seuils écrits avant
+de lire. Lecture seule, 0 requête externe, rien sur Telegram ni sur le
+dashboard (règles opérateur), aucun effet sur l'émission. Première lecture
+(100 jours) : aucune ligue « contre » ; Euroleague « à surveiller » (12-17,
+z −1,55, dérive −1,68 %) ; Premier League en zone jouable 31-25, z −0,85,
+t −1,85 — sous le seuil de surveillance, ses 4 paris de moins de 2 h (1-3)
+faisaient le reste. ⚠️ ~0,4 drapeau « contre » sort du hasard à chaque
+lecture : un drapeau pèse quand il tient d'une lecture à la suivante.
+
+**4. Se méfier des gros écarts ?** MESURÉ, recommandés depuis le 08-27.
+Football : les tranches d'edge de 1,5 à 6 % sont toutes positives (z +0,46
+à +1,55) ; à 6 % et plus, 16-17, −2,91 u, 19,3 annoncés (z −1,19, n=33),
+dérive −1,87 %. Fantômes `plafond_edge` : basket 1-5, foot 3-1, dérive
+moyenne −7,4 % et −6,0 % — le marché part nettement contre ces écarts-là.
+Hors football, c'est le BAS de l'échelle qui pèche : edge < 2 %, 9-16,
+−8,05 u (z −1,91, n=25). La direction est celle attendue (un très gros écart
+est plus souvent un prix de référence faux), mais sur 33 et 10 lignes : RIEN
+à changer, le plafond d'edge en fantôme (11-17) mesure déjà exactement cela.
+
+Gardien : `tests/test_marche_ligues.py`.
+
 Un règlement manqué ne retarde pas l'apprentissage : il DÉTRUIT
 l'échantillon, parce qu'un signal non réglé finit purgé en `expired`.
 
