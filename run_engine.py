@@ -216,6 +216,23 @@ BANDE_COTE_PROPOSEE = True
 BASKET_AVANT_EFFECTIFS_MIN = _TRANCHE_COURTE_MAX_MINUTES   # 360 — la mesure coupe au même endroit
 BASKET_SPORTS_EFFECTIFS = frozenset({"basketball", "euroleague_basketball"})
 
+# NBA ROUVERTE au-delà de T-6h (2026-12-01, instruction opérateur « rouvre »).
+# Le critère fixé d'avance ci-dessus est rempli sur la saison régulière :
+# 87 fantômes `basket_avant_effectifs` NBA réglés (signaux du 10-23 au 12-01),
+# 50-37, +10,72 u à mise plate, 50 gagnés pour 46,1 annoncés depuis
+# l'ouverture (z +0,85), dérive depuis l'ouverture +0,35 % — lu par
+# learning_layer.calibration_stats, pas recalculé à la main. Le 11-17 il ne
+# l'était pas (n=38, dérive −0,66 %). Pendant ce temps la fenêtre 2-6h
+# n'envoyait presque rien de ce qui avait été vu tôt : 9 promus sur 96.
+# NBA de SAISON RÉGULIÈRE seule (_nba_rouverte) : l'Euroleague reste retenue
+# (n=8, dérive −4,92 %), tout autre libellé « basketball » aussi, et la
+# présaison — d'où vient la preuve de 10-23 — ne se rouvre pas par ce drapeau.
+# Marge MINCE (48 % de lignes à dérive positive, Wilson [47–67] pour un point
+# mort à 51,3 %) : revue à 60 NBA envoyés réglés en 6-24h ou le 2027-01-31 —
+# z < −1 ou dérive < 0 depuis l'ouverture (ligne « calibration » 6-24h du
+# rapport hebdo) → proposer de refermer. Refermer = False, sur instruction.
+NBA_AVANT_EFFECTIFS_ROUVERTE = True
+
 # ── Global Timeout Handler (Safety Net) ──────────────────────────────
 # Prevents Engine from hanging GitHub Actions (5+ min on Tier 2/3 fallback)
 # Installed inside run() (not here at module level) — signal.signal() only
@@ -3042,7 +3059,8 @@ def _raison_de_zone(s: dict) -> str | None:
         de l'échelle.
       · `basket_avant_effectifs` — basket à plus de BASKET_AVANT_EFFECTIFS_MIN
         du coup d'envoi, dans la zone (2026-10-23) : la seule raison qu'un
-        rafraîchissement plus proche du match lève (_save, promotion).
+        rafraîchissement plus proche du match lève (_save, promotion). La NBA
+        de saison régulière en est sortie le 2026-12-01 (_nba_rouverte).
     Exception à `t_minus_2h` (BANDE_COTE_PROPOSEE, décision opérateur du
     2026-09-27) : une cote exécutable dans la bande 1,50-1,75 reste
     recommandée sous T-2h.
@@ -3060,9 +3078,21 @@ def _raison_de_zone(s: dict) -> str | None:
     if minutes is not None and minutes > _PLAYABLE_MAX_MINUTES:
         return "hors_zone_haute"
     if (s.get("sport") in BASKET_SPORTS_EFFECTIFS and minutes is not None
-            and minutes > BASKET_AVANT_EFFECTIFS_MIN):
+            and minutes > BASKET_AVANT_EFFECTIFS_MIN and not _nba_rouverte(s)):
         return _RAISON_PROMOUVABLE
     return None
+
+
+def _nba_rouverte(s: dict) -> bool:
+    """La NBA de saison régulière se recommande aussi au-delà de T-6h
+    (NBA_AVANT_EFFECTIFS_ROUVERTE, 2026-12-01). Par LIBELLÉ de ligue, pas par
+    sport : « basketball » sans le mot NBA, l'Euroleague et un libellé de
+    présaison gardent la règle d'avant les effectifs. Un fantôme
+    `basket_avant_effectifs` déjà en base est promu au scan suivant qui le
+    revoit avec un edge (_save) — rien n'est réécrit à la main."""
+    sport, league = s.get("sport"), s.get("league")
+    return (NBA_AVANT_EFFECTIFS_ROUVERTE and _ligue_nba(sport, league)
+            and not _presaison_nba_par_libelle(sport, league))
 
 
 def _dans_bande(s: dict) -> bool:
