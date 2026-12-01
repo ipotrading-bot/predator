@@ -28,6 +28,60 @@ La carte des invariants et de leurs tests gardiens vit dans `AUDIT.md`.
 
 ## Le moteur : prix, edge, seuils
 
+### La NBA retenue avant T-6h gagnait, celle qu'on envoyait non : le critère de réouverture est rempli, la NBA est rouverte (2026-12-01)
+
+Symptôme : novembre, NBA envoyée 16-18 (−3,25 u), seul sport négatif du mois.
+L'opérateur : « regarde la nba de plus près », puis « rouvre ».
+
+Ce n'était PAS un dérèglement des paris envoyés. MESURÉ le 2026-12-01, NBA de
+saison régulière, signaux du 10-20 au 12-01, mise plate, hors taxe :
+- **Envoyés** : 26-24, +0,44 u, 27,0 annoncés (z −0,29), Wilson [38,5–65,2]
+  pour un point mort à 52,1 %. `ops.py nba 45` : +0,78 pt sur la clôture
+  (t +3,9 ; 28 meilleures, 12 égales, 7 pires sur 47). Calibrés.
+- **Fantômes `basket_avant_effectifs`** (vus à plus de 6 h, jamais envoyés) :
+  50-37, +10,72 u, Wilson [47,0–67,3] pour un point mort à 51,3 %.
+- **Le critère fixé le 10-23** (30 fantômes réglés à 6-24 h, z ≥ −1 et dérive
+  ≥ 0 depuis l'ouverture), lu par `learning_layer.calibration_stats` sur les
+  lignes du ledger, pas recalculé à la main : n=87, 50 gagnés pour 46,1
+  annoncés, z +0,85, dérive +0,35 %. REMPLI. Le 11-17 il ne l'était pas
+  (n=38, z −0,07, dérive −0,66 %). Depuis le 11-17 seul : 31-19, dérive +1,08 %.
+- **La fenêtre 2-6 h ne récupérait presque rien** : sur 96 paris NBA vus à
+  plus de 6 h, 9 ont été promus (5-4), 87 sont restés fantômes. HYPOTHÈSE non
+  mesurée : 1xbet corrige son prix avant T-6h — la dérive sharp quasi nulle
+  des fantômes va dans ce sens, sans le prouver.
+- Écartés, tous par la contre-épreuve des fantômes : handicap domicile
+  (envoyés 0-6, fantômes 15-8), edge 1,5–2 % (envoyés 5-10, tout confondu
+  22-20, z −0,13), source du libellé (« NBA » 17-20, « USA - NBA » 9-4).
+  Relectures dues du 11-17 faites : fantômes `t_minus_2h` 19-12 (n=31,
+  z +0,90), rien à décider. `plafond_edge` NBA 1-5 (n=6) : le plafond tient.
+
+Fait (instruction opérateur « rouvre », règles 10 et 11) :
+`run_engine._nba_rouverte` + drapeau `NBA_AVANT_EFFECTIFS_ROUVERTE` — la NBA
+de saison régulière n'est plus fantôme au-delà de T-6h, jusqu'à la borne
+haute de la zone (T-24h). Par LIBELLÉ de ligue (`source_adapter.ligue_nba`),
+pas par sport. Les fantômes NBA déjà en base sont promus par le scan suivant
+qui les revoit avec un edge (`_save`), aucune écriture à la main.
+
+PAS fait, et pourquoi :
+- **Euroleague** : n=8, dérive −4,92 % — reste retenue.
+- **Présaison** et tout autre libellé « basketball » : la preuve du 10-23
+  venait de la présaison ; ils gardent la règle même si le périmètre les
+  réadmettait.
+- **Kelly NBA (0,20), plafond d'edge 4 %, seuil** : inchangés.
+
+⚠️ La marge est MINCE : 48 % de lignes à dérive positive, et le Wilson des
+fantômes touche encore le point mort. La réouverture applique un critère
+écrit AVANT les données ; elle ne prouve pas un avantage. Revue fixée
+d'avance : 60 NBA envoyés réglés en 6-24 h ou le 2027-01-31 — z < −1 ou
+dérive < 0 depuis l'ouverture (ligne « calibration » 6-24 h du rapport
+hebdo) → proposer de refermer (drapeau à False, instruction opérateur).
+⚠️ Ne pas juger la réouverture au gagné/perdu de quelques soirs : voir
+l'entrée du 11-17 (~3 900 paris pour voir l'edge, les points sur la clôture
+tranchent plus tôt — `ops.py nba`).
+Gardien : `tests/test_basket_apres_effectifs.py::TestRaison` (NBA rouverte,
+Euroleague/présaison/autres retenus, autres raisons de fantôme intactes,
+drapeau, promotion d'un fantôme déjà en base).
+
 ### « La NBA perd trop » : un verdict qui jugeait la présaison, un plafond d'edge qui ne pouvait plus tomber, et le gagné/perdu pris pour juge (2026-11-17)
 
 Symptôme : l'opérateur — « nba perd trop » — après cinq paris NBA perdus de
