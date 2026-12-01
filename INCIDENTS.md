@@ -28,6 +28,99 @@ La carte des invariants et de leurs tests gardiens vit dans `AUDIT.md`.
 
 ## Le moteur : prix, edge, seuils
 
+### Deux paris sur trois naissaient d'un prix soft non relu, et un pari refusé de justesse ne laissait aucune trace (2026-12-01)
+
+Question de l'opérateur : « que peut-on améliorer de plus ? réfléchis en
+ingénieur recherche et développement », puis « fais 1 et 2 ».
+
+MESURÉ ce jour-là, recommandés, matchs du 24/10 au 30/11 (603 paris) :
+- **397 paris sur 603 (66 %) naissent dans un tick REPRICE** — un prix soft
+  gardé en cache jusqu'à `SOFT_SLATE_TTL_H` (4 h), recomparé à un prix sharp
+  frais. Football : 209-122 (63,1 %) contre 106-63 (62,7 %) pour ceux nés
+  d'un scan complet — aucun écart. Hors football : 34-32 (51,5 %, z −0,58)
+  contre 24-13 — n=66, non démontré, mais le seul endroit qui décroche.
+- **Le prix 1xbet entre la première vue et le dernier relevé** : baissé de
+  0,5 % ou plus sur 100 paris → 69-31 (69 %) ; inchangé sur 485 → 295-190
+  (60,8 %) ; monté sur 18 → 9-9. Une baisse du book confirme le signal. Au
+  prix d'ouverture ces 603 paris font +56,5 u, au dernier prix +51,7 u :
+  4,8 u (9 % du bénéfice) tiennent à la vitesse d'exécution.
+- **Le moteur gagne plus qu'il n'annonce** : 599 gagnés pour 564,5 annoncés
+  sur 959 recommandés de la zone jouable (z +2,23, `ops.py marche`). Trop
+  sévère ? Un refus partait en `DISCARD`, sans trace : question sans réponse.
+  Dans le scan standard du 28/11 13:10 : 5 signaux pour ~37 refus entre −1 %
+  et le seuil.
+
+Fait — **1. relecture du prix avant envoi** (`RELECTURE_AVANT_ENVOI`) :
+- le scan complet garde, par sport, le calendrier odds-api.io qu'il vient
+  de lister (`odds_api_io._calendrier`) et pose sur chaque match du slate
+  son identifiant odds-api.io — directement s'il en vient, par
+  `evenement_io` (même appariement que la garde inter-sources, zéro ou
+  plusieurs candidats → rien) s'il vient d'OddsAPI ;
+- en REPRICE, `_relire_avant_envoi` rejoue chaque pari NOUVEAU à recommander
+  sur le prix soft relu (`odds_api_io.relire_prix`, `odds/multi` par
+  identifiant, 1 requête par 10 matchs) avec les portes du scan elles-mêmes
+  (`_evaluer_match`, corps de la boucle de `run()` sorti tel quel) :
+  confirmé au prix relu, ou refusé à ce prix ;
+- ⛔ **MODE OBSERVATION** (`RELECTURE_APPLIQUEE = False`, décision opérateur :
+  « fais-le en mode observation », « aucune perturbation de mon état
+  actuel »). Écrite d'abord comme un FILTRE, la relecture aurait retiré les
+  paris dont le book a baissé le prix — ceux qui gagnent 69 %, ci-dessus :
+  l'inverse de l'objectif. Elle NOTE donc ce qu'elle aurait fait
+  (`meta.relecture_journal`, lu par `ops.py relecture`) et le moteur envoie
+  exactement comme avant : ni pari retiré, ni prix remplacé. L'appliquer est
+  une modification d'émission, sur instruction, après lecture du journal
+  (100 paris relus ou le 2026-12-22) ;
+- sans identifiant, sans réponse, hors budget ou sur exception, le pari est
+  noté « parti sans relecture » ;
+- ⚠️ **même SENS exigé entre les deux sources** (`evenement_io`) : la garde
+  inter-sources accepte un match listé « B vs A », mais un prix relu est
+  positionnel. Trouvé par la relecture indépendante du diff, en rejouant un
+  match de tennis inversé : le pari était « retiré » alors que le prix
+  n'avait pas bougé — la garantie « une panne ne coûte jamais un pari »
+  était fausse. Un match inversé n'a plus d'identifiant ;
+- budget : 16 relectures par jour au plus, aucune quand il reste moins de 80
+  requêtes sur les 400 du plan gratuit (les scans passent avant). Revue le
+  2026-12-22.
+
+Fait — **2. refus de justesse en fantômes** (`REFUS_DE_JUSTESSE`) :
+- `sous_seuil` (EV médian à moins d'un point sous le seuil, plancher
+  compris : football 0,5 à 1,5 %) et `pire_cas` (EV médian au-dessus du
+  seuil, EV ≤ 0 sous le dévig le plus défavorable). Toutes les autres portes
+  sont passées (`_emit` rejoué en mode mesure, rien n'est recopié) ;
+- ⚠️ **la mesure ne traverse JAMAIS le circuit des vrais paris** : notée à
+  part (`_REFUS_DU_SCAN`), elle ne voit ni le quota, ni le choix du meilleur
+  côté, ni l'ordre des books (`_emit_book_prefere` appelle `_emit` deux
+  fois : un refus rangé dans la liste des candidats aurait fait croire que
+  le prix de référence « émettait » et coupé l'essai au meilleur prix).
+  Écrite APRÈS les vrais paris ; elle ne tient aucune famille, ne rafraîchit
+  que sa propre ligne, et un scan qui la revoit au-dessus de la barre la
+  promeut (sinon l'index unique garderait fantôme un pari à envoyer) ;
+- ⚠️ **hors zone jouable, rien n'est gardé** : sous T-2h le refus serait
+  rangé `t_minus_2h` et fausserait la contre-épreuve des fantômes de délai ;
+- ⛔ **ils n'entrent PAS au ledger** (`core.db.log_to_ledger` les saute) :
+  leur issue reste sur `signals`, où `ops.py justesse` la lit. Le premier
+  jet se contentait de les écarter dans `_dater_par_signal` ; la relecture
+  indépendante a montré que deux lecteurs du ledger n'y passent pas — les
+  disjoncteurs de `risk_manager` (20 dernières lignes réglées, pause de
+  l'annonce Telegram) et `sport_truth_metrics` du rapport hebdo. Des lignes
+  de la zone jouable SOUS la barre y seraient entrées, et dans le verdict de
+  seuil que le scan APPLIQUE : la mesure aurait bougé ce qu'elle mesure
+  (règle 10). `_dater_par_signal` reste un second filet ;
+- un AUTRE fantôme (délai, plafond) qui rafraîchit une ligne de refus lui
+  donne sa raison (`_reclasser`) ; un refus sur l'emplacement d'un vrai
+  pari n'est ni écrit ni compté dans les places du scan ; elles vont aux
+  plus proches de LEUR barre, pas aux plus gros edges ; borne basse stricte
+  (la purge retire une ligne active à 0,5 % d'edge) ;
+- scans standard seulement, 4 par scan au plus (une ligne de mesure reste
+  une ligne active à régler). Lecture : `ops.py justesse`.
+  Critère fixé d'avance, par raison : à 150 réglés ou au 2027-01-31, z ≥ 0
+  et unités > 0 → proposer d'abaisser cette barre ; z < −1 → la retirer.
+
+PAS fait : aucun seuil, aucune porte d'émission n'a bougé. Le signal « le
+book a baissé » (69 %) n'est suivi par rien : n=100, à relire à 200.
+Gardiens : `tests/test_relecture_avant_envoi.py`,
+`tests/test_refus_de_justesse.py`.
+
 ### « Le football Brésil perd trop » : dernière des ligues sur deux mesures, mais sur 20 paris — retirée par décision, et un motif de pays nu aurait emporté le tennis (2026-12-01)
 
 Symptôme : l'opérateur — « le football Brésil perd trop à mon avis », puis

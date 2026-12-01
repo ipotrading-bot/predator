@@ -10,6 +10,8 @@ scripts/ops.py — pilotage Supabase + Vercel depuis le terminal, sans CLI.
     python scripts/ops.py candidats [jours]           # books candidats : DNB foot qui passeraient la porte, par book (mesure seule, 0 crédit)
     python scripts/ops.py chaine <sport> [heures]     # chemin Tier 2 de bout en bout, sans écrire (~4 req odds-api.io)
     python scripts/ops.py noms                        # les signaux ACTIFS se régleront-ils par leur NOM ? (ESPN + LiveScore, hors budget, lecture seule)
+    python scripts/ops.py justesse [jours]            # paris refusés JUSTE sous la barre (fantômes sous_seuil / pire_cas) : gagnent-ils ? lecture seule
+    python scripts/ops.py relecture                   # relecture du prix avant envoi (mode observation) : confirmés contre « auraient été retirés », lecture seule
     python scripts/ops.py marche [jours]              # par LIGUE : gagné contre annoncé (z) et dérive du marché (t) — lecture seule, 0 requête externe
     python scripts/ops.py nba [jours]                 # NBA : points pris sur la ligne de CLÔTURE (ESPN/DraftKings, ~110 req pour 30 j, lecture seule) — le juge à lire à la place du gagné/perdu
     python scripts/ops.py ai                          # sonde CHAQUE fournisseur IA par une INFÉRENCE réelle (catalogue ≠ utilisable)
@@ -1072,6 +1074,98 @@ def noms():
     print(f"{a_verifier} match(s) à vérifier" if a_verifier else "Tous les noms s'apparient.")
 
 
+def relecture(_args):
+    """Relecture du prix avant envoi, MODE OBSERVATION : que valent les paris
+    qu'elle aurait retirés ? — core.constants.RELECTURE_APPLIQUEE (pourquoi,
+    critère). Rapproche `meta.relecture_journal` de l'issue des paris.
+    LECTURE SEULE : rien n'est écrit, rien ne change à l'envoi."""
+    from core.constants import RELECTURE_APPLIQUEE                             # noqa: E402
+
+    brut = _rest("GET", "meta", params={"select": "value", "key": "eq.relecture_journal"})
+    try:
+        journal = json.loads(((brut or [{}])[0].get("value") or "[]").strip('"')) or []
+    except (ValueError, AttributeError):
+        journal = []
+    print(f"── Relecture du prix avant envoi — mode {'APPLIQUÉ' if RELECTURE_APPLIQUEE else 'OBSERVATION'}"
+          f" — {len(journal)} relecture(s) au journal ──")
+    if not journal:
+        print("(journal vide : aucun pari nouveau né d'un tick REPRICE depuis la mise en service)")
+        return
+    # Une ligne par pari : la DERNIÈRE relecture d'un (match, marché) fait foi.
+    par_pari = {(j.get("match_id"), j.get("market_key")): j for j in journal}
+    ids = sorted({str(k[0]).replace("'", "''") for k in par_pari if k[0]})
+    liste = ", ".join(f"'{i}'" for i in ids)
+    colonnes = "match_id, market_key, outcome, xbet_odd, is_shadow"
+    lignes = sb_sql(f"select {colonnes} from signals where match_id in ({liste}) union all "
+                    f"select {colonnes} from signals_archive where match_id in ({liste})") if ids else []
+    issue = {(r.get("match_id"), r.get("market_key")): r for r in (lignes or [])
+             if r.get("outcome") in ("WIN", "LOSS") and not r.get("is_shadow")}
+    print(f"{'':<34}{'paris':>6}  {'réglés':>6}  {'bilan':<7} {'u. prix envoyé':>14}  {'u. prix relu':>12}  {'écart de prix':>13}")
+    for cle, titre in (("confirme", "confirmés au prix relu"), ("retire", "auraient été retirés"),
+                       ("non_relu", "partis sans relecture")):
+        paris = [j for j in par_pari.values() if j.get("issue") == cle]
+        regles = [(j, issue[(j.get("match_id"), j.get("market_key"))]) for j in paris
+                  if (j.get("match_id"), j.get("market_key")) in issue]
+        g = sum(1 for _, r in regles if r["outcome"] == "WIN")
+        u = sum(float(j["ancien"]) - 1 if r["outcome"] == "WIN" else -1.0 for j, r in regles)
+        relus = [(j, r) for j, r in regles if j.get("relu")]
+        u_relu = sum(float(j["relu"]) - 1 if r["outcome"] == "WIN" else -1.0 for j, r in relus)
+        ecarts = [(float(j["relu"]) / float(j["ancien"]) - 1) * 100 for j in paris if j.get("relu") and j.get("ancien")]
+        print(f"{titre:<34}{len(paris):>6}  {len(regles):>6}  {g:>3}-{len(regles) - g:<3} {u:>+14.2f}  "
+              f"{(f'{u_relu:+.2f}' if relus else '—'):>12}  "
+              f"{(f'{sum(ecarts) / len(ecarts):+.2f} %' if ecarts else '—'):>13}")
+    print("Critère fixé d'avance : à 100 paris relus (confirmés + retirés) ou au 2026-12-22, comparer la réussite "
+          "des « auraient été retirés » à celle des confirmés. Appliquer la relecture = instruction opérateur.")
+
+
+def justesse(args):
+    """Les paris refusés JUSTE sous la barre gagnent-ils ? — fantômes
+    `sous_seuil` et `pire_cas` (core.constants.REFUS_DE_JUSTESSE : pourquoi,
+    garanties, critère fixé d'avance), contre les paris ENVOYÉS de la même
+    période. LECTURE SEULE : rien n'est écrit, aucun seuil ne bouge ici."""
+    from core.constants import (RAISONS_REFUS_DE_JUSTESSE, REFUS_MARGE_PTS,   # noqa: E402
+                                REFUS_MAX_PAR_SCAN)
+    from core.learning_layer import calibration_stats                          # noqa: E402
+
+    try:
+        jours = int(args[0]) if args else 60
+    except ValueError:
+        die("usage : ops.py justesse [jours]")
+    depuis = (datetime.now(timezone.utc) - timedelta(days=jours)).isoformat()
+    raisons = ", ".join(f"'{r}'" for r in RAISONS_REFUS_DE_JUSTESSE)
+    colonnes = ("sport, outcome, status, xbet_odd as odds, sharp_prob, ouverture_sharp_prob, edge_pct, "
+                "closing_pinnacle_price, closing_source, is_shadow, shadow_reason")
+    lignes = sb_sql(
+        f"select {colonnes} from signals where match_time >= '{depuis}' "
+        f"and (shadow_reason in ({raisons}) or is_shadow is false) union all "
+        f"select {colonnes} from signals_archive where match_time >= '{depuis}' "
+        f"and (shadow_reason in ({raisons}) or is_shadow is false)") or []
+
+    def _ligne(titre, rows):
+        regles = [r for r in rows if r.get("outcome") in ("WIN", "LOSS") and r.get("odds")]
+        if not regles:
+            return f"{titre:<34}{0:>5}  (aucun réglé, {len(rows)} en attente)"
+        cal = calibration_stats(regles)
+        g = sum(1 for r in regles if r["outcome"] == "WIN")
+        u = sum(float(r["odds"]) - 1 if r["outcome"] == "WIN" else -1.0 for r in regles)
+        ev = sum(float(r.get("edge_pct") or 0) for r in regles) / len(regles)
+        z = "—" if cal["z"] is None else f"{cal['z']:+.2f}"
+        return (f"{titre:<34}{len(regles):>5}  {g:>3}-{len(regles) - g:<3} {u:>+7.2f}  "
+                f"{cal['attendus']:>6.1f}  {z:>6}  {ev:>+6.2f}   {len(rows) - len(regles)} en attente")
+
+    print(f"── Refus de justesse — matchs des {jours} derniers jours (bande : {REFUS_MARGE_PTS:.1f} pt sous le "
+          f"seuil ; au plus {REFUS_MAX_PAR_SCAN} par scan standard) ──")
+    print(f"{'':<34}{'n':>5}  {'bilan':<7} {'unités':>7}  {'annon.':>6}  {'z':>6}  {'EV moy':>6}")
+    for raison in RAISONS_REFUS_DE_JUSTESSE:
+        du_type = [r for r in lignes if r.get("shadow_reason") == raison]
+        print(_ligne(raison, du_type))
+        for sport in sorted({r.get("sport") for r in du_type}):
+            print(_ligne(f"  {sport}", [r for r in du_type if r.get("sport") == sport]))
+    print(_ligne("ENVOYÉS (repère)", [r for r in lignes if not r.get("is_shadow")]))
+    print("Critère fixé d'avance, par raison : à 150 réglés (ou au 2027-01-31), z ≥ 0 ET unités > 0 → "
+          "proposer à l'opérateur d'abaisser cette barre ; z < −1 → la barre est juste, retirer la mesure.")
+
+
 def marche(args):
     """Par LIGUE : le réalisé contre l'annoncé (z) et la dérive du prix sharp
     depuis l'ouverture (t) — core/marche_ligues (pourquoi, seuils de lecture,
@@ -1271,6 +1365,10 @@ def main(argv):
         chaine(rest)
     elif cmd == "noms":
         noms()
+    elif cmd == "relecture":
+        relecture(rest)
+    elif cmd == "justesse":
+        justesse(rest)
     elif cmd == "marche":
         marche(rest)
     elif cmd == "nba":

@@ -28,6 +28,45 @@ MAX_EDGE     = 15.0   # % — hard cap; above = data mapping error, reject
 # pourcent, un plancher sous 1,5 % revient à parier l'erreur de mesure.
 EV_EDGE_FLOOR = 1.5   # % EV
 
+# ── Refus de JUSTESSE, mesurés en fantômes (2026-12-01, instruction opérateur) ──
+# Le moteur gagne plus qu'il n'annonce : 599 gagnés pour 564,5 annoncés sur
+# 959 recommandés de la zone jouable (z +2,23, lecture `ops.py marche` du
+# 2026-12-01). Est-il trop sévère ? Rien ne permettait de le dire : un pari
+# refusé juste sous la barre partait en `DISCARD`, sans trace. Deux refus
+# sont désormais GARDÉS, en fantômes jamais envoyés :
+#   · `sous_seuil` — EV médian à moins de REFUS_MARGE_PTS sous le seuil
+#     d'émission (plancher EV_EDGE_FLOOR compris) : football 0,5 à 1,5 % ;
+#   · `pire_cas`   — EV médian AU-DESSUS du seuil, mais EV ≤ 0 sous le dévig
+#     le plus défavorable (la porte « edge non robuste au choix de devig »).
+# Le pari passe TOUTES les autres portes (plafonds, cote, Kelly, périmètre).
+# Garanties, gardées par tests/test_refus_de_justesse.py :
+#   · il ne traverse JAMAIS le circuit des vrais paris (liste à part) : ni
+#     quota, ni choix du meilleur côté, ni ordre des books ne le voient ;
+#   · il ne tient aucune famille contre un vrai pari, ne touche jamais une
+#     ligne d'une autre nature, et devient recommandé si un scan le revoit
+#     au-dessus de la barre (_RAISONS_PROMOUVABLES) ;
+#   · la couche d'apprentissage l'ÉCARTE (learning_layer._dater_par_signal) :
+#     il ne fait bouger aucun seuil, aucun plafond, aucun verdict ;
+#   · il n'entre PAS au ledger (core.db.log_to_ledger) : ni disjoncteur, ni
+#     rapport hebdo, ni /performance ne le voient ; il n'ouvre aucune
+#     exemption de dépense (run_engine._sports_with_imminent_signals) ;
+#   · scans standard seulement, zone jouable seulement, REFUS_MAX_PAR_SCAN
+#     par scan (les plus proches de leur barre). 4 et non plus : une ligne de
+#     mesure est une ligne ACTIVE de `signals` — elle se règle, et la capture
+#     de clôture lit 100 lignes actives par fenêtre de 4 h (maximum observé
+#     du 20 au 30/11 : 23). À 4 par scan, 32 par jour au plus.
+# Lecture : `python scripts/ops.py justesse [jours]`. CRITÈRE fixé d'avance,
+# par raison : à 150 réglés (ou au 2027-01-31), z ≥ 0 contre l'annoncé ET
+# unités > 0 → proposer à l'opérateur d'abaisser la barre correspondante ;
+# z < −1 → la barre est juste, retirer la mesure. Aucun changement de seuil
+# n'est automatique (règle 10). Retrait : REFUS_DE_JUSTESSE = False.
+REFUS_DE_JUSTESSE = True
+REFUS_MARGE_PTS = 1.0          # points d'EV sous le seuil encore mesurés
+REFUS_MAX_PAR_SCAN = 4
+RAISON_SOUS_SEUIL = "sous_seuil"
+RAISON_PIRE_CAS = "pire_cas"
+RAISONS_REFUS_DE_JUSTESSE = (RAISON_SOUS_SEUIL, RAISON_PIRE_CAS)
+
 SUSPECT_EDGE = 10.0   # % — safety trigger: major sport edge above this = SUSPECT_DATA (cap totals=15%)
 
 # ── Cadence de l'audit ────────────────────────────────────────────────
@@ -253,6 +292,40 @@ CLOSING_LINE_WINDOW_MIN  = 240  # capture starts this many minutes before kickof
 # surchargeable par CACHE_SOFT_SLATE_TTL_H) et le dashboard marque une ligne
 # dont le prix est plus vieux que ça — même chiffre, une seule source.
 SOFT_SLATE_TTL_H = 4.0
+# ── Relecture du prix avant envoi (2026-12-01, instruction opérateur) ──────
+# Deux paris envoyés sur trois NAISSENT dans un tick REPRICE : 397 sur 603
+# (matchs du 24/10 au 30/11), sur un prix soft relu jusqu'à SOFT_SLATE_TTL_H
+# plus tôt. Rien ne vérifiait que ce prix existait encore à l'envoi. Mesuré
+# sur la même période : quand le prix 1xbet a baissé après la première vue
+# (100 paris), le pari gagne 69 % contre 60,8 % à prix inchangé (485) ;
+# hors football, les paris nés en REPRICE font 34-32 contre 24-13 pour ceux
+# nés d'un scan complet. Désormais un pari NOUVEAU d'un tick REPRICE est
+# rejoué sur le prix soft RELU chez odds-api.io (`odds/multi` par
+# identifiant) : confirmé, il part au prix relu ; refusé au prix relu, il ne
+# part pas. Sans identifiant odds-api.io, sans budget ou sur panne, il part
+# comme avant (jamais de pari perdu sur une panne de relecture) — et le log
+# RELECTURE compte les trois cas.
+# BUDGET : 1 requête par 10 matchs relus, + 1 lecture des books du compte
+# par tick ; plafond ODDS_API_IO_RELECTURE_BUDGET (16/j) pris sur les 400 du
+# plan gratuit, et aucune relecture quand il en reste moins de 80 — les
+# scans passent avant, jours de pointe compris.
+# REVUE le 2026-12-22 : part des paris REPRICE relus, part retirée, requêtes
+# dépensées ; sous 50 % de relus, revoir le dessin.
+# Retrait : RELECTURE_AVANT_ENVOI = False.
+RELECTURE_AVANT_ENVOI = True
+# ⚠️ MODE OBSERVATION (décision opérateur du 2026-12-01 : « fais-le en mode
+# observation », « je ne veux aucune perturbation de mon état actuel »).
+# La relecture a d'abord été écrite comme un FILTRE ; or les paris qu'elle
+# retirerait sont ceux dont le book a baissé le prix, et ce sont les
+# meilleurs (69 % de réussite sur 100, ci-dessus). Tant que
+# RELECTURE_APPLIQUEE est False, le moteur relit, NOTE ce qu'il aurait fait
+# (`meta.relecture_journal`, lu par `ops.py relecture`) et envoie EXACTEMENT
+# comme avant : ni pari retiré, ni prix remplacé. Passer à True est une
+# modification d'émission : instruction opérateur, sur la lecture du
+# journal — à 100 paris relus ou au 2026-12-22, comparer les « confirmés »
+# aux « auraient été retirés » (réussite, unités au prix relu).
+RELECTURE_APPLIQUEE = False
+RELECTURE_JOURNAL_MAX = 600        # entrées gardées dans meta.relecture_journal
 CLOSING_LINE_TIGHTEN_MIN = 90   # only inside this do we re-price; further out one price is enough
 CLOSING_LINE_REFRESH_MIN = 20   # and even then, not more often than this
 CLOSING_LINE_BUDGET      = 30   # Max oracle (web search) calls per closing-line run
