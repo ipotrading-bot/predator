@@ -41,7 +41,7 @@ from core.odds_api_io import (declarer_ligues_exclues as _declarer_ligues_exclue
                               declarer_prix_exchange as _declarer_prix_exchange,
                               fetch_all as _odds_api_io_all)
 from core.titan007 import fetch_matches as _titan007_fetch
-from core.math_engine import (to_binary, devig_bounds, corriger_domicile, is_round_number_line, devig as _devig,
+from core.math_engine import (to_binary, devig_bounds, corriger_domicile, corriger_favori, is_round_number_line, devig as _devig,
                               dnb_leg_split as _dnb_leg_split,
                               executable_price as _prix_executable,
                               nul_cote as _nul_cote)
@@ -52,7 +52,7 @@ from core.paim_engine import section_jeunes as _section_jeunes, ligne_en_quart a
 from core.match_reel import (coup_d_envoi as _coup_d_envoi,
                              fenetre_jumeau_min as _fenetre_jumeau_min,
                              meme_match_reel as _meme_match_reel)
-from core.source_adapter import ligue_exclue as _ligue_exclue
+from core.source_adapter import league_key as _league_key, ligue_exclue as _ligue_exclue
 from core.source_adapter import (LIGUES_EXCLUES_META_KEY, RAISON_PRESAISON_NBA as _RAISON_PRESAISON_NBA,
                                  ligue_nba as _ligue_nba, motifs_ligues as _motifs_ligues,
                                  presaison_nba_par_libelle as _presaison_nba_par_libelle)
@@ -1971,6 +1971,25 @@ def _corriger_domicile(sharp_prob: float, sharp_cons: float, sport: str, cote: s
     return p2, c2
 
 
+def _corriger_favori(sharp_prob: float, sharp_cons: float, sport: str, league: str,
+                     name: str, marche: str, emoji: str, log) -> tuple[float, float]:
+    """Applique `core.math_engine.corriger_favori` aux deux bornes de la
+    probabilité sharp d'un « nul remboursé » de FOOTBALL (1X2 dévigué en DNB,
+    handicap 0), pour les ligues de core.constants.CORRECTION_FAVORI_LOGIT —
+    Süper Lig turque depuis le 2026-12-01. Loggé comme la correction
+    domicile. Autre sport, autre ligue → valeurs rendues telles quelles."""
+    if sport != "soccer":
+        return sharp_prob, sharp_cons
+    cle = _league_key(league or "")
+    p2 = corriger_favori(sharp_prob, cle)
+    c2 = corriger_favori(sharp_cons, cle)
+    if p2 != sharp_prob:
+        log.info("FAVORI  | %s %s %s — Prob.Sharp %.1f%% → %.1f%% "
+                 "(biais favori mesuré, CORRECTION_FAVORI_LOGIT[%s])",
+                 emoji, name, marche, sharp_prob * 100, p2 * 100, cle)
+    return p2, c2
+
+
 def _process_h2h(m, name, sport, league, home, away, emoji, signals, sb, now, log, min_edge=None):
     """H2H market: DNB for soccer, Moneyline for NBA/Tennis + Prob.Sharp filter."""
     prob_min    = SHARP_PROB_BY_MARKET.get("h2h_soccer" if sport == "soccer" else "h2h", 0.52)
@@ -2051,6 +2070,8 @@ def _process_h2h(m, name, sport, league, home, away, emoji, signals, sb, now, lo
         if con_opp > 1.01:
             dnb_other = con_opp
         sharp_prob, sharp_cons = devig_bounds(pin_price, dnb_other)
+        sharp_prob, sharp_cons = _corriger_favori(
+            sharp_prob, sharp_cons, sport, league, name, "h2h", emoji, log)
     else:
         pin_price = float(po.get(fav_key, 0) or 0)
         opp_price = float(po.get(opp_key, 0) or 0)
@@ -2626,6 +2647,9 @@ def _process_spreads(m, name, sport, league, home, away, emoji, signals, sb, now
         sharp_prob, sharp_cons = devig_bounds(p_odd, p_lay)
         sharp_prob, sharp_cons = _corriger_domicile(
             sharp_prob, sharp_cons, sport, side, name, "spreads", emoji, log)
+        if pt == 0:      # handicap 0 = nul remboursé : le même pari que le h2h du football
+            sharp_prob, sharp_cons = _corriger_favori(
+                sharp_prob, sharp_cons, sport, league, name, "spreads 0", emoji, log)
         if sharp_prob < prob_min:
             log.info("LOWPROB | %s %s spreads %s — Prob.Sharp=%.0f%% < %.0f%%",
                      emoji, name, side, sharp_prob * 100, prob_min * 100)

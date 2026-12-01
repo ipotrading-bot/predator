@@ -178,6 +178,45 @@ def retirer_correction_domicile(p: float, sport: str, cote: str) -> float:
     return 1.0 / (1.0 + math.exp(-z))
 
 
+def _favori_parametres(cle_ligue: str) -> tuple[float, float]:
+    """(δ, logit à partir duquel δ est plein) pour cette ligue — (0, 0) hors table."""
+    from core.constants import CORRECTION_FAVORI_LOGIT, CORRECTION_FAVORI_PLEIN
+    delta = CORRECTION_FAVORI_LOGIT.get(cle_ligue or "", 0.0)
+    if not delta or not 0.5 < CORRECTION_FAVORI_PLEIN < 1.0:
+        return 0.0, 0.0
+    return delta, math.log(CORRECTION_FAVORI_PLEIN / (1.0 - CORRECTION_FAVORI_PLEIN))
+
+
+def corriger_favori(p: float, cle_ligue: str) -> float:
+    """Probabilité sharp d'un camp du marché « nul remboursé », corrigée du
+    biais favori mesuré pour cette ligue (core.constants.
+    CORRECTION_FAVORI_LOGIT, clé `source_adapter.league_key`). Le favori est
+    le camp au-dessus de 50 % : +δ en logit pour lui, −δ pour l'outsider,
+    en montée linéaire de 0 à δ entre 50 % et CORRECTION_FAVORI_PLEIN —
+    continue, croissante, et les deux camps corrigés somment toujours à 1.
+    Ligue absente de la table ou p hors ]0;1[ → p inchangée. Pur."""
+    delta, plein = _favori_parametres(cle_ligue)
+    if not delta or not 0.0 < p < 1.0:
+        return p
+    z = math.log(p / (1.0 - p))
+    z += delta * max(-1.0, min(1.0, z / plein))
+    return round(1.0 / (1.0 + math.exp(-z)), 4)
+
+
+def retirer_correction_favori(p: float, cle_ligue: str) -> float:
+    """Inverse exact de `corriger_favori` : la probabilité de MARCHÉ d'une
+    probabilité corrigée. Mêmes cas neutres. Pur."""
+    delta, plein = _favori_parametres(cle_ligue)
+    if not delta or not 0.0 < p < 1.0:
+        return p
+    z = math.log(p / (1.0 - p))
+    if abs(z) >= plein + delta:
+        z -= delta if z > 0 else -delta
+    else:
+        z /= 1.0 + delta / plein
+    return 1.0 / (1.0 + math.exp(-z))
+
+
 def _power_devig3(o1: float, o2: float, o3: float) -> tuple[float, float, float]:
     """
     Dévigorisation d'un marché 3 voies. Nom conservé pour l'historique ;

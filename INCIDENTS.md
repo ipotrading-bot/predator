@@ -2646,6 +2646,56 @@ endpoint — gardé par `tests/test_odds500.py::TestRobotsTxt`.
 
 ## Règlement, CLV, apprentissage
 
+### Le favori turc est sous-coté : correction de +0,20 logit sur le « nul remboursé » de la Süper Lig (2026-12-01)
+
+Instruction opérateur : « corrige la Turquie », après l'étude des biais de
+clôture du même jour (entrée suivante).
+
+MESURÉ avant de corriger, avec le dévig d'ensemble du MOTEUR
+(`math_engine.devig`), matchs décidés, clôture football-data.co.uk :
+- Pinnacle 2021-22 → mi-2025-26 : le favori gagne 74,4 % pour 68,7 %
+  annoncés ; δ = +0,30 ± 0,07 en logit (z +4,35, n=1 162) ; par saison +0,17,
+  +0,23, +0,29, +0,56, +0,34 — 5 sur 5.
+- Betfair Exchange 2024-25 → 2026-27 : 77,8 % pour 71,0 %, δ = +0,39 ±
+  0,105 (z +3,73, n=564).
+- **Ce n'est pas l'effet de deux clubs** : sans Galatasaray ni Fenerbahçe,
+  δ = +0,26 ± 0,07 (z +3,73, n=1 074) ; favori à domicile +0,24, à
+  l'extérieur +0,29 ; hors des quatre grands +0,28.
+- Par tranche de probabilité annoncée : 50-60 % +0,22, 60-70 % +0,27,
+  70-80 % +0,42, 80 % et plus +0,54 (erreurs-types 0,11 à 0,24 : la pente
+  n'est pas démontrée, un δ constant est retenu).
+- **Le biais ne se voit PAS sur les handicaps à ligne non nulle** :
+  demi-lignes, δ = +0,09 ± 0,105 chez Pinnacle (n=363), 0,00 ± 0,145 chez
+  Betfair (n=191). Le « z +2,45 » du test handicap de l'étude mélangeait la
+  ligne 0, qui EST un nul remboursé. Totaux : rien (Plus 2,5, z −0,16).
+- Témoins, même calcul : Premier League +0,10 ± 0,065 (Pinnacle) et −0,02
+  (Betfair) ; Liga +0,19 ± 0,067 et +0,06. Rien qui tienne sur les deux.
+
+Fait : `core.constants.CORRECTION_FAVORI_LOGIT = {"turkish_super": 0.20}`
+(≈ +4 points sur un favori à 69 %), `math_engine.corriger_favori` /
+`retirer_correction_favori`, `run_engine._corriger_favori` appelé sur le h2h
+du football (DNB) et sur le handicap 0 — clé `source_adapter.league_key`,
+exacte : « Turkey Super League » et « Turkiye - Super Lig » seulement, ni la
+1. Lig ni la coupe. Chaque correction est loggée (`FAVORI  |`). La dérive
+sharp la retire (`learning_layer._prob_marche_favori`) : elle compare deux
+prix de marché.
+- **0,20 et non 0,30** : un biais trouvé parmi 368 tests est surestimé par
+  construction ; 0,20 est sous le plus faible des sous-groupes (+0,24).
+- **Montée de 0 à δ entre 50 % et 55 %** : un match à 50,1 / 49,9 n'a pas de
+  favori, une marche à 50 % ferait d'un bruit de dévig un pari.
+
+⚠️ La saison en cours ne confirme ni n'infirme : 2026-27 hors
+Galatasaray/Fenerbahçe, δ = +0,01 ± 0,25 (n=78). Si le biais a disparu, la
+correction envoie des paris à EV nul ou négatif. Revue fixée d'avance :
+40 « nul remboursé » de Süper Lig réglés sous correction, ou le 2027-03-31
+— z < −1 contre l'annoncé corrigé → proposer de la retirer (vider la table).
+⚠️ Effet attendu sur le volume : un favori turc à 1xbet −4 % sous le prix
+juste passait à EV −4 % ; il sort maintenant vers +2 %. Chez nous avant
+correction : 15 paris Süper Lig envoyés en trois mois, dont 4 de côté.
+⛔ Ne pas étendre à une autre ligue par analogie (Liga, Serie A) : il faut
+une mesure sur DEUX références et une instruction.
+Gardien : `tests/test_correction_favori.py`.
+
 ### « Tu te bases uniquement sur les bookmakers ? » : oui — quatre mesures pour savoir quoi améliorer, et un biais de favori en Turquie (2026-12-01)
 
 Question de l'opérateur : « qu'est-ce qu'il faut améliorer ? tu te bases
@@ -2681,8 +2731,8 @@ en janvier 2026), dévig proportionnel ET puissance, z = (observé − attendu) 
 - Pistes plus faibles, NON retenues : Liga, favori en nul remboursé z +3,09
   (5/5) mais +0,74 sur Betfair récent ; Serie A, domicile au handicap
   −6,69 %/pari (z −2,77, 5/5) ; Argentine, extérieur z −2,81.
-PAS fait : aucune correction turque — c'est une modification d'émission,
-proposée à l'opérateur (règles 10 et 11), sur le modèle de l'Euroleague.
+FAIT le même jour, sur instruction (« corrige la Turquie ») : voir « Le
+favori turc est sous-coté » ci-dessous.
 Les scripts de l'étude sont hors dépôt (jetables) ; la méthode ci-dessus
 suffit à la refaire.
 
@@ -2705,7 +2755,9 @@ son t, et une lecture « contre » / « à surveiller » aux seuils écrits avan
 de lire. Lecture seule, 0 requête externe, rien sur Telegram ni sur le
 dashboard (règles opérateur), aucun effet sur l'émission. Première lecture
 (100 jours) : aucune ligue « contre » ; Euroleague « à surveiller » (12-17,
-z −1,55, dérive −1,68 %) ; Premier League en zone jouable 31-25, z −0,85,
+z −1,55, dérive −0,29 % — la toute première sortie affichait −1,68 % parce
+que la commande ne datait pas les signaux et laissait donc la correction
+domicile DANS la dérive ; corrigé le jour même, `signal_created_at` lu) ; Premier League en zone jouable 31-25, z −0,85,
 t −1,85 — sous le seuil de surveillance, ses 4 paris de moins de 2 h (1-3)
 faisaient le reste. ⚠️ ~0,4 drapeau « contre » sort du hasard à chaque
 lecture : un drapeau pèse quand il tient d'une lecture à la suivante.

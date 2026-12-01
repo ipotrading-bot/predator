@@ -738,6 +738,42 @@ def _cote_du_pari(r: dict) -> str | None:
     return None
 
 
+def _nul_rembourse(r: dict) -> bool:
+    """La ligne est-elle un « nul remboursé » : le h2h (DNB du football), ou
+    un handicap dont la sélection porte la ligne 0 (« Trabzonspor -0.0 ») ?"""
+    mt = str(r.get("market_type") or "")
+    if mt == "h2h":
+        return True
+    if not mt.startswith("spreads_"):
+        return False
+    try:
+        return float(str(r.get("selection") or "").rsplit(" ", 1)[-1]) == 0.0
+    except ValueError:
+        return False
+
+
+def _prob_marche_favori(r: dict, p):
+    """`sharp_prob` d'une ligne de FOOTBALL sans la correction favori
+    (core.constants.CORRECTION_FAVORI_LOGIT, Süper Lig turque depuis le
+    2026-12-01) : seulement sur un « nul remboursé » d'une ligue corrigée,
+    émis après CORRECTION_FAVORI_DEPUIS. L'inverse ne demande pas le camp —
+    la correction écarte de 50 % sans jamais le franchir. Toute autre ligne
+    passe telle quelle."""
+    from core.constants import CORRECTION_FAVORI_DEPUIS, CORRECTION_FAVORI_LOGIT
+    from core.math_engine import retirer_correction_favori
+    from core.source_adapter import league_key
+    cle = league_key(str(r.get("league") or ""))
+    if cle not in CORRECTION_FAVORI_LOGIT or not _nul_rembourse(r):
+        return p
+    emis = _instant(r.get("signal_created_at"))
+    if emis is None or emis < _instant(CORRECTION_FAVORI_DEPUIS):
+        return p
+    try:
+        return retirer_correction_favori(float(p), cle)
+    except (TypeError, ValueError):
+        return None
+
+
 def _prob_marche(r: dict):
     """`sharp_prob` sans la correction domicile (core.constants.
     CORRECTION_DOMICILE_LOGIT) sur les lignes émises après
@@ -747,6 +783,8 @@ def _prob_marche(r: dict):
     from core.constants import CORRECTION_DOMICILE_DEPUIS, CORRECTION_DOMICILE_LOGIT
     from core.math_engine import retirer_correction_domicile
     p = r.get("sharp_prob")
+    if r.get("sport") == "soccer":
+        return _prob_marche_favori(r, p)
     if r.get("sport") not in CORRECTION_DOMICILE_LOGIT:
         return p
     emis = _instant(r.get("signal_created_at"))
