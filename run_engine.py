@@ -2941,6 +2941,16 @@ _RAISON_JEUNES = "ligue de jeunes, hors périmètre depuis le 2026-09-08"
 # fiable », et un signal non réglé finit `expired` — ce qui DÉTRUIT la ligne
 # d'échantillon au lieu de simplement la perdre. Les ligues admises apparaissent
 # nommément dans `weekly_report.league_breakdown`, avec leur compte d'`expired`.
+# REVUE DU 2026-10-19, faite le 2026-12-01 (43 jours de retard, trouvée par
+# `ops.py revues`) — L'ÉLARGISSEMENT RESTE. Football, signaux du 09-21 au
+# 12-01, chacun reclassé avec `_fixture_connue` contre le scoreboard ESPN de
+# sa journée (74 journées relues) : 37 signaux admis par LiveScore SEUL,
+# 37 réglés (100 %, Wilson [90,6 ; 100]) ; 848 listés par ESPN, 848 réglés.
+# Aucun `expired` ni `closed` de football au ledger depuis le 09-21 (890
+# lignes), aucun actif en souffrance. Le critère de retrait n'est pas rempli.
+# À savoir : l'élargissement pèse 4 % des signaux de football (25 envoyés,
+# 14-4, +6,88 u — trop peu pour juger), loin des +68 % de marchés attendus.
+# Prochaine revue le 2027-03-01, même critère.
 #
 # INTERRUPTEUR D'ARRÊT, sur le précédent de `meta.betfair_suspendu` : poser
 # `ops.py supabase meta-set perimetre_livescore off` coupe l'élargissement au

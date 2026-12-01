@@ -128,7 +128,9 @@ seule, rien sur Telegram ni le dashboard) :
   code, DÉRIVÉES (règle 6) : 13 à venir, 4 dépassées dont UNE vraie — la
   revue du 2026-10-19 de l'élargissement du périmètre par LiveScore
   (`run_engine.py`, « CRITÈRE DE RETRAIT DATÉ »), jamais consignée comme
-  faite. Les trois autres sont des revues faites dont la date reste écrite.
+  faite. Faite le soir même : il reste (voir « La porte d'émission était
+  plus stricte que le règlement »). Les trois autres sont des revues faites
+  dont la date reste écrite.
 - `scripts/etude_biais_cloture.py` — l'étude des biais de clôture, rejouable.
 - Étude des biais au TENNIS : NON faite. La source gratuite de cotes de
   clôture (tennis-data.co.uk) refuse les lectures automatiques (HTTP 403,
@@ -1675,6 +1677,26 @@ PAS « LiveScore publie un score final fiable », et un signal non réglé finit
 `expired`, ce qui DÉTRUIT la ligne d'échantillon. Interrupteur d'arrêt sans
 déploiement, sur le précédent de `meta.betfair_suspendu` :
 `ops.py supabase meta-set perimetre_livescore off`.
+
+**Revue du 2026-10-19, faite le 2026-12-01** (43 jours de retard ; aucune
+trace nulle part, trouvée par `ops.py revues`) — l'élargissement RESTE.
+MESURÉ : chaque signal de football du 09-21 au 12-01 reclassé avec la
+fonction du moteur (`_fixture_connue`, un camp suffit) contre le scoreboard
+ESPN de sa journée, 74 journées relues hors budget des runners.
+- admis par LiveScore seul : 37 signaux, 37 réglés — résolution 100 %,
+  Wilson [90,6 ; 100] ; listés par ESPN : 848 sur 848 ;
+- le ledger ne porte AUCUN `expired` ni `closed` de football depuis le 09-21
+  (501 gagnés, 320 perdus, 69 remboursés), et aucun signal actif de football
+  n'attend un score depuis plus de 6 h.
+Le critère de retrait (résolution inférieure à celle des ligues ESPN) n'est
+pas rempli. Ce que la mesure dit aussi : l'élargissement ne pèse que 4 % des
+signaux de football — 25 envoyés (14-4, +6,88 u, Wilson [55 ; 91], trop peu
+pour conclure), 12 fantômes — loin des « +68 % de marchés » attendus : la
+plupart des matchs admis n'ont pas d'edge, ou pas de prix de référence.
+Limite : ESPN est relu AUJOURD'HUI pour des journées passées, et un seul
+camp apparié suffit — un match admis par LiveScore peut être compté « listé
+par ESPN » par homonymie ; le groupe LiveScore est donc un minimum.
+Prochaine revue le 2027-03-01, même critère.
 
 Deux défauts corrigés au passage, tous deux silencieux :
 - l'alerte désignait ESPN dans TOUS les cas ; elle nomme désormais la vraie
