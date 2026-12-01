@@ -97,7 +97,7 @@ class TestLeBig5EstPremier:
         rangs = {cle: i for i, cle in enumerate(SPORT_KEYS)}
         for big5 in ("soccer_epl", "soccer_spain_la_liga", "soccer_germany_bundesliga",
                      "soccer_italy_serie_a", "soccer_france_ligue_one"):
-            for autre in ("soccer_mexico_ligamx", "soccer_brazil_campeonato",
+            for autre in ("soccer_mexico_ligamx", "soccer_usa_mls",
                           "basketball_nba", "americanfootball_nfl",
                           "mma_mixed_martial_arts"):
                 assert rangs[big5] < rangs[autre], f"{big5} doit précéder {autre}"
@@ -182,8 +182,9 @@ class TestArgentineRetiree:
     def test_argentine_nest_plus_achetee(self):
         assert "soccer_argentina_primera_division" not in SPORT_KEYS
         assert "soccer_argentina_primera_division" in LIGUES_RETIREES
-        # Le reste de l'Amérique du Sud, lui, reste acheté.
-        assert "soccer_brazil_campeonato" in SPORT_KEYS
+        # La Copa Libertadores, elle, reste achetée (le Brésil a suivi le
+        # 2026-12-01 — TestBresilRetire).
+        assert "soccer_conmebol_copa_libertadores" in SPORT_KEYS
 
     def test_les_lignes_argentines_restent_reglables(self):
         """Règle 9 : les lignes passées se lisent et se règlent toujours."""
@@ -200,8 +201,8 @@ class TestSerieBBresilienneRetiree:
         assert "soccer_brazil_serie_b" not in LIGUES_EN_ESSAI
         assert LIGUES_RETIREES["soccer_brazil_serie_b"].startswith("2026-11-18")
         assert "décision opérateur" in LIGUES_RETIREES["soccer_brazil_serie_b"]
-        # La Série A brésilienne et la Serie B ITALIENNE, elles, restent.
-        assert "soccer_brazil_campeonato" in SPORT_KEYS
+        # La Serie B ITALIENNE, elle, reste (la Série A brésilienne a été
+        # retirée à son tour le 2026-12-01 — TestBresilRetire).
         assert "soccer_italy_serie_b" in SPORT_KEYS
 
     def test_sa_fenetre_est_conservee_mais_ne_pese_plus(self):
@@ -209,6 +210,53 @@ class TestSerieBBresilienneRetiree:
         réouverture sans re-mesure, et ne crée plus de demande."""
         assert scan_windows._WINDOWS["soccer_brazil_serie_b"]
         assert "soccer_brazil_serie_b" not in odds_api.rangs_par_famille()
+
+
+class TestBresilRetire:
+    """Décision opérateur du 2026-12-01 (« retirer le Brésil ») : Série A
+    9-11, −4,79 u sur 20 recommandés réglés, marché contre nous (dérive
+    −1,59 %) — une décision de périmètre (règle 11), pas une preuve de perte
+    (règle 7). DEUX gestes : la clé OddsAPI sort de l'achat, et des motifs de
+    libellé posés dans `meta.perimetre_ligues_exclues` écartent les autres
+    sources."""
+
+    # Les motifs posés en base le 2026-12-01, à la suite de ceux d'avant.
+    MOTIFS = "brazil - ;brazil serie;brasileir;copa do brasil;bra d1"
+
+    def test_la_serie_a_bresilienne_nest_plus_achetee(self):
+        assert "soccer_brazil_campeonato" not in SPORT_KEYS
+        assert LIGUES_RETIREES["soccer_brazil_campeonato"].startswith("2026-12-01")
+        assert "décision opérateur" in LIGUES_RETIREES["soccer_brazil_campeonato"]
+        # La Copa Libertadores n'est pas « le Brésil » : elle reste achetée.
+        assert "soccer_conmebol_copa_libertadores" in SPORT_KEYS
+
+    def test_sa_fenetre_est_conservee(self):
+        assert scan_windows._WINDOWS["soccer_brazil_campeonato"]
+
+    def test_les_lignes_bresiliennes_restent_reglables(self):
+        """Règle 9 : les lignes passées se lisent et se règlent toujours."""
+        assert "soccer" in sports_reglables()
+
+    def test_les_motifs_ecartent_les_libelles_reels(self):
+        """Libellés VUS en base (règle « toujours vérifier les noms ») :
+        OddsAPI, odds-api.io et l'ancien Tier 2."""
+        from core.source_adapter import ligue_exclue, motifs_ligues
+        motifs = motifs_ligues(self.MOTIFS)
+        for libelle in ("Brazil Série A", "Brazil - Brasileiro Serie A",
+                        "Brazil - Brasileiro Serie B", "Brazil - Copa do Brasil",
+                        "Brazil - Gaucho, Serie A2", "BRA D1"):
+            assert ligue_exclue(libelle, motifs), libelle
+
+    def test_les_motifs_ne_touchent_que_le_football_bresilien(self):
+        """Un motif « brazil » nu aurait écarté le tennis joué au Brésil —
+        libellé réel du 2026-11-24 — et rien ne l'aurait dit."""
+        from core.source_adapter import ligue_exclue, motifs_ligues
+        motifs = motifs_ligues(self.MOTIFS)
+        for libelle in ("Challenger - Florianopolis, Brazil", "Copa Libertadores",
+                        "CONMEBOL Libertadores", "MLS", "Italy - Serie A",
+                        "Serie A - Italy", "International - International Matches",
+                        "USA - NBA"):
+            assert not ligue_exclue(libelle, motifs), libelle
 
 
 class TestRevueDu18Novembre:
@@ -341,4 +389,4 @@ class TestSecondLotDu1erOctobre:
         rangs = odds_api.rangs_par_famille()
         for cle in self.LOT:
             assert rangs[cle] == max(rangs.values()), cle
-            assert rangs[cle] > rangs["soccer_brazil_campeonato"] > rangs["soccer_epl"]
+            assert rangs[cle] > rangs["soccer_usa_mls"] > rangs["soccer_epl"]

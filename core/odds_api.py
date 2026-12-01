@@ -110,7 +110,7 @@ SPORT_KEYS = {
 
     # ── PRIORITÉ 4 — Amérique du Sud (lag SA soirée) ─────────────────
     "soccer_conmebol_copa_libertadores":     "soccer",      # R16/QF — lag SA maximal documenté
-    "soccer_brazil_campeonato":              "soccer",      # Série A Brésil — marché sharp actif
+    # (soccer_brazil_campeonato retirée le 2026-12-01, voir le bloc RETIRÉS plus bas)
     "soccer_usa_mls":                        "soccer",      # MLS — volumes élevés, 1XBet actif
     # (soccer_argentina_primera_division retirée le 2026-10-09, voir le bloc RETIRÉS plus bas)
     "soccer_mexico_ligamx":                  "soccer",      # Liga MX — actif été
@@ -359,6 +359,24 @@ LIGUES_RETIREES: dict[str, str] = {
     # matchs (aucun motif posé dans `meta.perimetre_ligues_exclues`).
     # Réouverture : instruction opérateur.
     "soccer_brazil_serie_b": "2026-11-18 — décision opérateur : 0 signal en 8 semaines d'essai, ~6 créd/j payés pour rien",
+    # DÉCISION OPÉRATEUR du 2026-12-01 (« le football Brésil perd trop »,
+    # puis « retirer le Brésil »), règle 11. Mesure du jour, Série A,
+    # recommandés, matchs depuis le 2026-08-27, mise plate, hors taxe : 9-11,
+    # −4,79 u, 9 gagnés pour 12,3 annoncés (z −1,53), dérive sharp depuis
+    # l'ouverture −1,59 % (13 lignes sur 19 contre nous) — dernière des 16
+    # libellés de ligue à 15 paris ou plus sur les DEUX mesures ; 2-6 du 21 au
+    # 29/11. PAS une preuve de perte (règle 7) : Wilson [25,8–65,8] pour un
+    # point mort à 59,1 %, n=20, la dernière de 16 lignes ressemble à cela par
+    # hasard, et les fantômes font 6-3. Une décision de périmètre, comme
+    # l'Argentine du 2026-09-08. Le retrait de la clé coupe l'achat OddsAPI ;
+    # les motifs « brazil - ;brazil serie;brasileir;copa do brasil;bra d1 »
+    # de `meta.perimetre_ligues_exclues` écartent les libellés des autres
+    # sources — football SEUL : un motif « brazil » nu aurait écarté les
+    # Challengers de tennis joués au Brésil (« Challenger - Florianopolis,
+    # Brazil »). La Copa Libertadores reste achetée. Réouverture : DEUX
+    # gestes (clé dans SPORT_KEYS, motifs retirés de la clé meta), sur
+    # instruction opérateur.
+    "soccer_brazil_campeonato": "2026-12-01 — décision opérateur : Série A 9-11, −4,79 u sur 20 réglés, marché contre nous (dérive −1,59 %)",
 }
 
 
