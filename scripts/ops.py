@@ -11,6 +11,8 @@ scripts/ops.py — pilotage Supabase + Vercel depuis le terminal, sans CLI.
     python scripts/ops.py chaine <sport> [heures]     # chemin Tier 2 de bout en bout, sans écrire (~4 req odds-api.io)
     python scripts/ops.py noms                        # les signaux ACTIFS se régleront-ils par leur NOM ? (ESPN + LiveScore, hors budget, lecture seule)
     python scripts/ops.py justesse [jours]            # paris refusés JUSTE sous la barre (fantômes sous_seuil / pire_cas) : gagnent-ils ? lecture seule
+    python scripts/ops.py revues                      # les dates de contrôle écrites dans le code : dépassées, à venir (dérivé, lecture seule)
+    python scripts/ops.py baisse [jours]              # « le book a baissé son prix après le signal » : ces paris gagnent-ils plus ? lecture seule
     python scripts/ops.py relecture                   # relecture du prix avant envoi (mode observation) : confirmés contre « auraient été retirés », lecture seule
     python scripts/ops.py marche [jours]              # par LIGUE : gagné contre annoncé (z) et dérive du marché (t) — lecture seule, 0 requête externe
     python scripts/ops.py nba [jours]                 # NBA : points pris sur la ligne de CLÔTURE (ESPN/DraftKings, ~110 req pour 30 j, lecture seule) — le juge à lire à la place du gagné/perdu
@@ -1074,6 +1076,71 @@ def noms():
     print(f"{a_verifier} match(s) à vérifier" if a_verifier else "Tous les noms s'apparient.")
 
 
+def revues(_args):
+    """Les dates de contrôle écrites dans le code (core/revues : pourquoi,
+    comment une date est reconnue). DÉRIVÉ du dépôt, lecture seule."""
+    from core import revues as rv                                              # noqa: E402
+
+    aujourdhui = datetime.now(timezone.utc).date()
+    liste = rv.revues_du_depot(pathlib.Path(__file__).resolve().parent.parent)
+    depassees = [r for r in liste if r["date"] < aujourdhui]
+    a_venir = [r for r in liste if r["date"] >= aujourdhui]
+    print(f"── Dates de contrôle écrites dans le code — {len(a_venir)} à venir, {len(depassees)} dépassée(s) ──")
+    for titre, lot in (("À VENIR", a_venir), ("DÉPASSÉES (faites ? alors la date est à réécrire ou à retirer)", depassees)):
+        print(titre)
+        for r in lot:
+            print(f"  {r['date'].isoformat()}  {rv.etat(r['date'], aujourdhui):<18} "
+                  f"{r['fichier']}:{r['ligne']:<5} {r['texte'][:92]}")
+        if not lot:
+            print("  (aucune)")
+
+
+def baisse(args):
+    """« Le book a baissé son prix après le signal » : ces paris gagnent-ils
+    plus ? Prix à la PREMIÈRE vue (`ouverture_cote`) contre le dernier relevé
+    (`xbet_odd`), paris ENVOYÉS. Mesuré le 2026-12-01 (matchs du 24/10 au
+    30/11) : baissé de 0,5 % ou plus, 69-31 ; inchangé, 295-190 ; monté, 9-9.
+    LECTURE SEULE — rien n'en dépend dans le moteur."""
+    from core.learning_layer import calibration_stats                          # noqa: E402
+    from core.stats_utils import wilson_ci                                     # noqa: E402
+
+    try:
+        jours = int(args[0]) if args else 45
+    except ValueError:
+        die("usage : ops.py baisse [jours]")
+    depuis = (datetime.now(timezone.utc) - timedelta(days=jours)).isoformat()
+    colonnes = ("outcome, xbet_odd as odds, ouverture_cote, sharp_prob, ouverture_sharp_prob, "
+                "closing_pinnacle_price, closing_source")
+    filtre = (f"match_time >= '{depuis}' and is_shadow is false and outcome in ('WIN','LOSS') "
+              f"and ouverture_cote > 1 and xbet_odd > 1")
+    lignes = sb_sql(f"select {colonnes} from signals where {filtre} union all "
+                    f"select {colonnes} from signals_archive where {filtre}") or []
+
+    def _groupe(r):
+        d = (float(r["odds"]) / float(r["ouverture_cote"]) - 1) * 100
+        return "baissé de 0,5 % ou plus" if d <= -0.5 else ("monté de 0,5 % ou plus" if d >= 0.5 else "inchangé")
+
+    print(f"── Prix du book entre la première vue et le dernier relevé — paris envoyés, matchs des {jours} derniers jours ──")
+    print(f"{'':<26}{'n':>5}  {'bilan':<8} {'réussite':>8}  {'Wilson 95 %':<14} {'annon.':>6}  {'z':>6}  "
+          f"{'u. 1er prix':>11}  {'u. dernier':>10}")
+    for titre in ("baissé de 0,5 % ou plus", "inchangé", "monté de 0,5 % ou plus"):
+        g = [r for r in lignes if _groupe(r) == titre]
+        if not g:
+            print(f"{titre:<26}{0:>5}")
+            continue
+        w = sum(1 for r in g if r["outcome"] == "WIN")
+        cal = calibration_stats(g)
+        bas, haut = wilson_ci(w, len(g))
+        u1 = sum(float(r["ouverture_cote"]) - 1 if r["outcome"] == "WIN" else -1.0 for r in g)
+        u2 = sum(float(r["odds"]) - 1 if r["outcome"] == "WIN" else -1.0 for r in g)
+        z = "—" if cal["z"] is None else f"{cal['z']:+.2f}"
+        print(f"{titre:<26}{len(g):>5}  {w:>3}-{len(g) - w:<4} {100 * w / len(g):>7.1f}%  "
+              f"[{100 * bas:.1f} ; {100 * haut:.1f}]  {cal['attendus']:>6.1f}  {z:>6}  {u1:>+11.2f}  {u2:>+10.2f}")
+    print("Critère fixé d'avance : à 200 paris « baissé » (100 au 2026-12-01), l'écart de réussite avec « inchangé » tient-il "
+          "(Wilson bas de « baissé » au-dessus de la réussite d'« inchangé ») ? Si oui, le dire à l'opérateur avant "
+          "toute décision sur la relecture du prix. Rien n'est appliqué ici.")
+
+
 def relecture(_args):
     """Relecture du prix avant envoi, MODE OBSERVATION : que valent les paris
     qu'elle aurait retirés ? — core.constants.RELECTURE_APPLIQUEE (pourquoi,
@@ -1365,6 +1432,10 @@ def main(argv):
         chaine(rest)
     elif cmd == "noms":
         noms()
+    elif cmd == "revues":
+        revues(rest)
+    elif cmd == "baisse":
+        baisse(rest)
     elif cmd == "relecture":
         relecture(rest)
     elif cmd == "justesse":
