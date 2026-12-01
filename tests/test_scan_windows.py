@@ -635,3 +635,36 @@ class TestPartsParCreneau:
         h = [6, 9, 11, 13, 16, 19, 21, 23]
         assert intraday_cap(120, _utc(2026, 9, 11, 1, 20), h) == 15
         assert intraday_cap(120, _utc(2026, 9, 11, 6, 3), h) == 15
+
+
+class TestNbaAchetee16h:
+    """Instruction opérateur du 2026-12-01 (« ouvre NBA à 16h ») : la NBA de
+    saison régulière se recommande au-delà de T-6h depuis ce jour, et le
+    scan de 16:03 (T-7..11h) était refusé « scan de fond : rythme » 10 jours
+    sur 14. 13:03 reste fermé : un achat sur trois y était payé sans prix
+    Pinnacle."""
+
+    def test_16h03_est_en_fenetre_tous_les_jours(self):
+        for jour in range(1, 8):                       # du lundi au dimanche
+            assert is_favorable("basketball_nba", _utc(2026, 12, jour, 16)), jour
+
+    def test_13h03_reste_un_scan_de_fond(self):
+        for jour in range(1, 8):
+            for heure in (6, 9, 11, 13):
+                assert not is_favorable("basketball_nba", _utc(2026, 12, jour, heure)), (jour, heure)
+
+    def test_la_fenetre_du_soir_est_intacte(self):
+        for heure in (19, 21, 23):
+            assert is_favorable("basketball_nba", _utc(2026, 12, 2, heure))
+
+    def test_le_hockey_nest_pas_ouvert_par_analogie(self):
+        assert not is_favorable("icehockey_nhl", _utc(2026, 12, 2, 16))
+
+    def test_budget_et_revue_sont_ecrits(self):
+        """Le créneau porte son budget chiffré et sa date de revue."""
+        import inspect
+        from core import scan_windows
+        src = inspect.getsource(scan_windows)
+        bloc = src[src.index("NBA, créneau de 16:03"):src.index('"basketball_nba":')]
+        assert "71 crédits/mois" in bloc and "REVUE le 2026-12-22" in bloc
+        assert "13:03 n'est PAS ouvert" in bloc

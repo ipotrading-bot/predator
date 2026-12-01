@@ -140,6 +140,21 @@ PAS fait, et pourquoi :
   réadmettait.
 - **Kelly NBA (0,20), plafond d'edge 4 %, seuil** : inchangés.
 
+**L'achat ne suivait pas la réouverture** (même jour, « chiffre la NBA »
+puis « ouvre NBA à 16h »). La fenêtre NBA de `scan_windows` était 19-24 UTC
+seulement : à 13:03 et 16:03 (T-7..14 h, là où se voient les paris rouverts)
+la NBA n'était qu'un scan de fond. MESURÉ dans les logs des scans standard
+du 17 au 30/11 : achetée à 13:03 2 jours sur 14 (refusée « rythme » 7 fois),
+à 16:03 3 sur 14 (refusée 10 fois), contre 10 à 12 sur 14 le soir. Les 3
+jours achetés l'après-midi donnent 0,81 pari vu à plus de 6 h par match (17
+sur 21 matchs) contre 0,42 les 11 autres (32 sur 76, source gratuite et
+achat du matin) — trois jours dont un à 12 matchs, INDICATIF. Fait :
+`_WINDOWS["basketball_nba"]` reçoit `(_ALL, 16, 17)` ; ~71 crédits/mois
+(1,6 % du pool), pris sur les scans de fond. PAS fait : 13:03 — le 25/11
+l'achat y était « PAYÉ SANS RETOUR » (9 matchs, 9 sans Pinnacle), aucun des
+trois achats de 16:03 ne l'était. Revue le 2026-12-22 (critère dans le
+module). Gardien : `tests/test_scan_windows.py::TestNbaAchetee16h`.
+
 ⚠️ La marge est MINCE : 48 % de lignes à dérive positive, et le Wilson des
 fantômes touche encore le point mort. La réouverture applique un critère
 écrit AVANT les données ; elle ne prouve pas un avantage. Revue fixée
