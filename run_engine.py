@@ -37,7 +37,8 @@ from core.exchange_match import (candidat_proche as _candidat_proche,
                                  combler as _combler_exchange,
                                  nom_probable as _nom_probable,
                                  preparer_candidats as _preparer_candidats)
-from core.odds_api_io import (declarer_prix_exchange as _declarer_prix_exchange,
+from core.odds_api_io import (declarer_ligues_exclues as _declarer_ligues_exclues,
+                              declarer_prix_exchange as _declarer_prix_exchange,
                               fetch_all as _odds_api_io_all)
 from core.titan007 import fetch_matches as _titan007_fetch
 from core.math_engine import (to_binary, devig_bounds, corriger_domicile, is_round_number_line, devig as _devig,
@@ -3520,6 +3521,9 @@ def run():
     # core/odds_api_io, « CALENDRIER PAGINÉ ») — posé AVANT le Tier 2, et
     # vidé quand les exchanges n'ont rien rendu.
     _declarer_prix_exchange(exchange_prices)
+    # … et ne paie AUCUN match d'une ligue exclue par l'opérateur (2026-12-01) :
+    # les mêmes motifs que _filtrer_perimetre, posés avant l'achat.
+    _declarer_ligues_exclues(_ligues_exclues(sb))
     if exchange_prices:
         if _enrich_from_exchange(matches, exchange_prices, log) and \
                 sharp_source in ("AI/Estimateur", "Aucune"):

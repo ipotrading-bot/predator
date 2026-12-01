@@ -98,7 +98,7 @@ from core import daily_quota
 from core.constants import EXECUTION_BOOKS
 from core.secret_store import get_secret
 from core.execution_books import book_canonique, est_book_execution, fusionner_lignes, ordre
-from core.source_adapter import league_rank
+from core.source_adapter import league_rank, ligue_exclue
 # Borne T-2h du fantôme et marge de retard des crons — IMPORTÉES, jamais
 # recopiées (règle n°6) : le Tier 1 payant s'en sert déjà pour son pré-vol
 # (core/odds_api._events_in_window), et les deux sources doivent découper la
@@ -253,6 +253,29 @@ def declarer_prix_exchange(prices: dict | None) -> None:
     le tri redevient celui d'avant."""
     _prix_exchange.clear()
     _prix_exchange.update(prices or {})
+
+
+# ── LIGUES EXCLUES PAR L'OPÉRATEUR : jamais payées (2026-12-01) ──────────
+# `meta.perimetre_ligues_exclues` (Argentine 09-08, WNBA 09-24, NCAA 11-13,
+# football brésilien 12-01) n'était lu qu'à l'ÉMISSION, par
+# run_engine._filtrer_perimetre : `league_rank` classait toujours ces matchs,
+# ils prenaient leur place dans le cap, étaient payés, puis jetés. Le retrait
+# d'une clé de core.odds_api.LIGUES_RETIREES ne coupe que l'achat OddsAPI.
+# Instruction opérateur du 2026-12-01 (« empêcher odds-api.io de payer les
+# matchs brésiliens ») : le moteur pose ici les motifs AVANT le Tier 2, et
+# `fetch_sport` écarte ces matchs avant la coupe — la place rendue va aux
+# matchs suivants du même sport. Même fonction qu'à l'émission
+# (source_adapter.ligue_exclue), une seule définition (règle 6). Sans motif
+# posé (base muette, appel hors moteur), rien n'est écarté : le filtre
+# d'émission reste le seul juge, comme avant.
+_ligues_exclues: list[str] = []
+
+
+def declarer_ligues_exclues(motifs) -> None:
+    """Le moteur pose ici les motifs de libellé exclus par l'opérateur AVANT
+    le Tier 2 ; `fetch_sport` ne paie alors aucun match de ces ligues. Vide
+    ou None : rien n'est écarté."""
+    _ligues_exclues[:] = [str(m).strip() for m in (motifs or ()) if str(m).strip()]
 TIMEOUT      = int(os.environ.get("ODDS_API_IO_TIMEOUT", "25"))
 
 SHARP_NAMES = ("pinnacle", "betfair exchange", "smarkets", "matchbook")
@@ -413,6 +436,7 @@ def reset_cache() -> None:
     _selected_cache.clear()
     _dead_keys.clear()
     _prix_exchange.clear()
+    _ligues_exclues.clear()
 
 
 def _request(path: str, params_for, keys: list[str], sport: str) -> tuple[int, object, str | None]:
@@ -787,6 +811,16 @@ def fetch_sport(sport: str, api_key: str | None = None, hours_ahead: int = 24,
         log.info("odds-api.io[%s]: %d match(s) hors périmètre écarté(s) avant paiement (%s)",
                  sport, len(hors), ", ".join(sorted({str((e.get("league") or {}).get("name", "?"))
                                                      for e in hors})))
+    # Ligues exclues par l'opérateur : écartées AVANT la coupe, jamais payées
+    # — voir « LIGUES EXCLUES PAR L'OPÉRATEUR ».
+    if _ligues_exclues:
+        exclus = {id(e): str((e.get("league") or {}).get("name", "?")) for e in a_venir
+                  if ligue_exclue(str((e.get("league") or {}).get("name", "")), _ligues_exclues)}
+        if exclus:
+            a_venir = [e for e in a_venir if id(e) not in exclus]
+            log.info("odds-api.io[%s]: %d match(s) de ligue exclue par l'opérateur "
+                     "écarté(s) avant paiement (%s)", sport, len(exclus),
+                     ", ".join(sorted(set(exclus.values()))))
     # Tennis : les tournois retenus d'abord, puis les autres simples ; ITF,
     # UTR et doubles ne se paient jamais — voir `_tennis_au_perimetre`.
     prioritaires: set = set()
