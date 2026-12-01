@@ -1093,7 +1093,10 @@ def marche(args):
     depuis = (datetime.now(timezone.utc) - timedelta(days=jours)).isoformat()
     colonnes = ", ".join(f"l.{c.strip()}" for c in _LEDGER_SELECT_OUVERTURE.split(","))
     lignes = sb_sql(
-        f"select {colonnes}, l.is_shadow from ai_learning_ledger l "
+        # signal_created_at : la dérive retire les corrections domicile / favori
+        # posées sur sharp_prob à partir de leur date de mise en service.
+        f"select {colonnes}, l.is_shadow, coalesce(s.created_at, a.created_at) as signal_created_at "
+        f"from ai_learning_ledger l "
         f"left join signals s on s.id = l.signal_id "
         f"left join signals_archive a on a.id = l.signal_id "
         f"where coalesce(s.match_time, a.match_time, l.created_at::text) >= '{depuis}'") or []

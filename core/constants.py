@@ -418,3 +418,49 @@ CORRECTION_DOMICILE_LOGIT = {
 # dérive sharp (core.learning_layer._derive_valeurs) la RETIRE sur ces lignes :
 # elle compare deux prix de MARCHÉ, pas notre modèle au marché.
 CORRECTION_DOMICILE_DEPUIS = "2026-11-02T14:50:00+00:00"
+
+
+# ── Correction favori par LIGUE de football (décision opérateur, 2026-12-01) ──
+#
+# Décalage, en LOGIT, ajouté à la probabilité sharp du FAVORI (retranché à
+# l'outsider) sur le marché « nul remboursé » (1X2 dévigué en DNB, handicap
+# 0). Clé = `core.source_adapter.league_key` du libellé, exact par contrat :
+# une deuxième division ou une coupe du même pays n'est pas corrigée.
+#
+# Süper Lig turque 0.20 ≈ +4 points sur un favori à 69 %. Mesuré sur la
+# clôture (football-data.co.uk), dévig d'ensemble du moteur, matchs décidés :
+#   · Pinnacle 2021-22 → mi-2025-26 : le favori gagne 74,4 % pour 68,7 %
+#     annoncés, δ = +0,30 ± 0,07 (z +4,35, n=1 162), 5 saisons sur 5
+#     (+0,17, +0,23, +0,29, +0,56, +0,34) ;
+#   · Betfair Exchange 2024-25 → 2026-27 : 77,8 % pour 71,0 %, δ = +0,39 ±
+#     0,105 (z +3,73, n=564) ;
+#   · sans Galatasaray ni Fenerbahçe : δ = +0,26 ± 0,07 (z +3,73, n=1 074) ;
+#     favori à domicile +0,24, à l'extérieur +0,29 ; hors des quatre grands
+#     +0,28. Ce n'est pas l'effet de deux clubs.
+# Seul écart qui tient au nombre de tests de l'étude (368 tests, 32 ligues).
+# Ramené à 0,20, soit les deux tiers du mesuré et sous le plus faible des
+# sous-groupes : un biais TROUVÉ parmi 368 tests est surestimé par
+# construction, et la saison en cours ne dit encore rien (2026-27 hors
+# Galatasaray/Fenerbahçe : δ +0,01 ± 0,25, n=78).
+#
+# PAS corrigé, et pourquoi : les handicaps à ligne non nulle (demi-lignes,
+# δ = +0,09 ± 0,105 chez Pinnacle, 0,00 ± 0,145 chez Betfair — non démontré)
+# et les totaux (Plus 2,5 : z −0,16). Premier League et Liga servent de
+# témoins : +0,10 ± 0,065 et +0,19 ± 0,067 chez Pinnacle, −0,02 et +0,06 chez
+# Betfair — rien qui tienne sur les deux références.
+#
+# La correction monte de 0 à δ entre 50 % et CORRECTION_FAVORI_PLEIN : un
+# match à 50,1 / 49,9 n'a pas de favori, et une marche à 50 % ferait d'un
+# bruit de dévig un pari.
+#
+# Ajouter une ligue = une mesure multi-saisons sur DEUX références, publiée
+# dans INCIDENTS.md, ET une instruction opérateur. Revue : après 40 paris
+# « nul remboursé » de Süper Lig réglés sous correction, ou au 2027-03-31 —
+# z < −1 contre l'annoncé corrigé → proposer de la retirer.
+CORRECTION_FAVORI_LOGIT = {
+    "turkish_super": 0.20,
+}
+CORRECTION_FAVORI_PLEIN = 0.55
+# Émission à partir de laquelle `signals.sharp_prob` porte cette correction ;
+# la dérive sharp la RETIRE sur ces lignes (même raison que le domicile).
+CORRECTION_FAVORI_DEPUIS = "2026-12-01T16:00:00+00:00"
