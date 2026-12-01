@@ -2744,8 +2744,28 @@ Par tranche (recommandés depuis le 08-27) : 2-4 h 87-59 (+5,84 u, z +0,22),
 bénéfice vient des paris vus à 4 h ou plus. NON MESURABLE avec ce qu'on
 garde : si un pari vu tard EXISTAIT plus tôt (aucun scan antérieur n'en a la
 trace). Fait le même jour pour la NBA (réouverture au-delà de T-6h). PAS
-fait : avancer les fenêtres d'achat OddsAPI du football — c'est la politique
-de dépense, à chiffrer avant de la bouger.
+fait : avancer les fenêtres d'achat OddsAPI du football. CHIFFRÉ le même
+jour (« chiffre l'achat ») — ne pas le faire :
+- **Coût** : un scan de ligue = 3 crédits. Un scan de plus par jour pour les
+  16 ligues de football achetées qui ont des matchs (`ops.py ligues soccer
+  7`) = 315 crédits/semaine ≈ 1 350/mois, 30 % du pool de 4 500 ; pour le
+  seul Big 5, 105/semaine ≈ 450/mois (10 %).
+- **Le pool est déjà dépensé** : `meta.oddsapi_demande_<jour>` (engagé /
+  refusé) donne 4 389 crédits engagés du 1er au 29/11 (97,5 %) et 2 377 de
+  demande refusée au plafond. En semaine la moitié de l'allocation reste
+  (mercredi 25/11 : 93 à 120 engagés pour 185 alloués, le fond est borné par
+  BACKGROUND_SHARE 0,5) ; elle part en fin de cycle (allocation 344/j le
+  28/11).
+- **Le football est DÉJÀ acheté tôt** : logs du 25/11, les ligues sont
+  payées à 06:10 et 09:10 en scan de fond ; délai médian de première vue
+  7 h (Premier League, Liga, Serie A).
+- **Le gain possible est petit** : sur 234 paris vus à moins de 4 h
+  (10-01 → 11-30), 115 étaient dans un match ou une ligue DÉJÀ scannés plus
+  tôt le jour même — l'écart est apparu tard, acheter plus tôt n'y change
+  rien. Restent 119 sans trace d'un scan antérieur (ce qui ne prouve pas
+  qu'il n'y en a pas eu), dont 44 seulement sur les ligues payantes (24-20,
+  −1,50 u) et 75 sur odds-api.io, gratuit. Et voir plus tôt encore ne paie
+  pas : 12-24 h rapporte 0,07 u par pari, 6-12 h 0,08, 4-6 h 0,18.
 
 **3. Juger une ligue sur le marché, pas sur le gagné/perdu.** Fait :
 `core/marche_ligues.py` + `python scripts/ops.py marche [jours]` — par ligue
