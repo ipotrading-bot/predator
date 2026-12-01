@@ -231,7 +231,7 @@ BASKET_SPORTS_EFFECTIFS = frozenset({"basketball", "euroleague_basketball"})
 # (n=8, dérive −4,92 %), tout autre libellé « basketball » aussi, et la
 # présaison — d'où vient la preuve de 10-23 — ne se rouvre pas par ce drapeau.
 # Marge MINCE (48 % de lignes à dérive positive, Wilson [47–67] pour un point
-# mort à 51,3 %) : revue à 60 NBA envoyés réglés en 6-24h ou le 2027-01-31 —
+# mort à 51,3 %). REVUE le 2027-01-31, ou à 60 NBA envoyés réglés en 6-24h —
 # z < −1 ou dérive < 0 depuis l'ouverture (ligne « calibration » 6-24h du
 # rapport hebdo) → proposer de refermer. Refermer = False, sur instruction.
 NBA_AVANT_EFFECTIFS_ROUVERTE = True

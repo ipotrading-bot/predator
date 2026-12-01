@@ -116,8 +116,24 @@ Fait — **2. refus de justesse en fantômes** (`REFUS_DE_JUSTESSE`) :
   Critère fixé d'avance, par raison : à 150 réglés ou au 2027-01-31, z ≥ 0
   et unités > 0 → proposer d'abaisser cette barre ; z < −1 → la retirer.
 
-PAS fait : aucun seuil, aucune porte d'émission n'a bougé. Le signal « le
-book a baissé » (69 %) n'est suivi par rien : n=100, à relire à 200.
+PAS fait : aucun seuil, aucune porte d'émission n'a bougé.
+
+Outils de suivi ajoutés le même soir (« fais 3 à 5 si pertinent », lecture
+seule, rien sur Telegram ni le dashboard) :
+- `ops.py baisse [jours]` — le signal « le book a baissé » : 69-32 (68,3 %,
+  Wilson [58,7 ; 76,6], z +2,32) contre 298-194 (60,6 %) à prix inchangé sur
+  45 jours. Critère fixé d'avance : à 200 paris « baissé », le Wilson bas
+  reste-t-il au-dessus de la réussite des « inchangé » ?
+- `ops.py revues` (`core/revues.py`) — les dates de contrôle écrites dans le
+  code, DÉRIVÉES (règle 6) : 13 à venir, 4 dépassées dont UNE vraie — la
+  revue du 2026-10-19 de l'élargissement du périmètre par LiveScore
+  (`run_engine.py`, « CRITÈRE DE RETRAIT DATÉ »), jamais consignée comme
+  faite. Les trois autres sont des revues faites dont la date reste écrite.
+- `scripts/etude_biais_cloture.py` — l'étude des biais de clôture, rejouable.
+- Étude des biais au TENNIS : NON faite. La source gratuite de cotes de
+  clôture (tennis-data.co.uk) refuse les lectures automatiques (HTTP 403,
+  page de vérification) ; ce refus n'a pas été contourné. Faisable si
+  l'opérateur dépose lui-même les fichiers annuels.
 Gardiens : `tests/test_relecture_avant_envoi.py`,
 `tests/test_refus_de_justesse.py`.
 
@@ -2841,8 +2857,9 @@ en janvier 2026), dévig proportionnel ET puissance, z = (observé − attendu) 
   −6,69 %/pari (z −2,77, 5/5) ; Argentine, extérieur z −2,81.
 FAIT le même jour, sur instruction (« corrige la Turquie ») : voir « Le
 favori turc est sous-coté » ci-dessous.
-Les scripts de l'étude sont hors dépôt (jetables) ; la méthode ci-dessus
-suffit à la refaire.
+L'étude est rejouable depuis le 2026-12-01 au soir :
+`scripts/etude_biais_cloture.py` (`telecharger`, `ensemble`, `favori`) — hors
+pipeline, lancée à la main, elle redonne δ = +0,301 ± 0,069 pour la Turquie.
 
 **2. Prend-on le prix trop tard ?** MESURÉ, football, matchs depuis le
 10-01, recommandés + fantômes `t_minus_2h` : vus à moins de 4 h du match,

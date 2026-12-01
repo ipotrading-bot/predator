@@ -511,6 +511,8 @@ CORRECTION_DOMICILE_DEPUIS = "2026-11-02T14:50:00+00:00"
 #     favori à domicile +0,24, à l'extérieur +0,29 ; hors des quatre grands
 #     +0,28. Ce n'est pas l'effet de deux clubs.
 # Seul écart qui tient au nombre de tests de l'étude (368 tests, 32 ligues).
+# Rejouable : `python scripts/etude_biais_cloture.py favori <dossier> T1
+# Galatasaray,Fenerbahce` (après `telecharger <dossier>`).
 # Ramené à 0,20, soit les deux tiers du mesuré et sous le plus faible des
 # sous-groupes : un biais TROUVÉ parmi 368 tests est surestimé par
 # construction, et la saison en cours ne dit encore rien (2026-27 hors
