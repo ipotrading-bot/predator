@@ -98,6 +98,7 @@ from core import daily_quota
 from core.constants import EXECUTION_BOOKS
 from core.secret_store import get_secret
 from core.execution_books import book_canonique, est_book_execution, fusionner_lignes, ordre
+from core.match_reel import _meme_camp, meme_match_reel, sans_accents
 from core.source_adapter import league_rank, ligue_exclue
 # Borne T-2h du fantôme et marge de retard des crons — IMPORTÉES, jamais
 # recopiées (règle n°6) : le Tier 1 payant s'en sert déjà pour son pré-vol
@@ -271,6 +272,102 @@ def declarer_prix_exchange(prices: dict | None) -> None:
 _ligues_exclues: list[str] = []
 
 
+# ── RELECTURE DU PRIX AVANT ENVOI (2026-12-01) ────────────────────────────
+# core.constants.RELECTURE_AVANT_ENVOI : pourquoi, mesure, budget, revue.
+# `_calendrier` garde, par sport, les matchs à venir LISTÉS par ce scan
+# (payés ou non) : il sert à retrouver l'identifiant odds-api.io d'un match
+# venu d'une AUTRE source (OddsAPI), pour pouvoir relire son prix soft plus
+# tard sans relire tout le calendrier (5 requêtes au football).
+# 16 par jour, et aucune relecture dès qu'il reste moins de 80 requêtes sur le
+# plan gratuit : les jours de pointe (357/400 relevés) les scans passent avant.
+RELECTURE_BUDGET_JOUR = int(os.environ.get("ODDS_API_IO_RELECTURE_BUDGET", "16"))
+RELECTURE_RESERVE = int(os.environ.get("ODDS_API_IO_RELECTURE_RESERVE", "80"))
+RELECTURE_BUCKET = "odds_api_io_relecture"
+_calendrier: dict[str, list[dict]] = {}
+
+
+def evenement_io(match: dict) -> tuple[str, str] | None:
+    """(identifiant odds-api.io, sport odds-api.io) du MÊME match réel dans le
+    calendrier listé par ce scan, ou None. Même appariement que la garde
+    inter-sources (`core.match_reel.meme_match_reel` : sport, coup d'envoi,
+    deux camps). Zéro ou PLUSIEURS candidats → None : on ne devine pas, un
+    prix relu sur le mauvais match retirerait un vrai pari.
+
+    ⚠️ MÊME SENS exigé. `meme_match_reel` accepte un match listé à l'envers
+    (« B vs A », terrain neutre, tennis) : c'est voulu pour la garde
+    inter-sources, mais le prix relu est POSITIONNEL (« 1 » = le premier
+    nommé chez odds-api.io). Rejoué sur le domicile/extérieur de l'autre
+    source, il comparerait le prix d'un camp à la probabilité de l'autre.
+    Un match inversé n'a donc pas d'identifiant : il part sans relecture. Pur."""
+    cible = {"match": match.get("match"), "sport": match.get("sport"),
+             "match_time": match.get("commence_time") or match.get("match_time")}
+    sport_cible = (cible["sport"] or "").lower()
+
+    def _camps(libelle):
+        texte = sans_accents(libelle or "")
+        return tuple(p.strip() for p in texte.split(" vs ", 1)) if " vs " in texte else None
+
+    camps = _camps(cible["match"])
+    if camps is None:
+        return None
+    trouves = []
+    for sport, evenements in _calendrier.items():
+        for e in evenements:
+            autres = _camps(e.get("match"))
+            if (autres and meme_match_reel(cible, e, par_identifiant=False)
+                    and _meme_camp(sport_cible, camps[0], autres[0])
+                    and _meme_camp(sport_cible, camps[1], autres[1])):
+                trouves.append((e["id"], sport))
+    return trouves[0] if len(trouves) == 1 else None
+
+
+def relire_prix(par_sport: dict, api_key: str | None = None) -> dict[str, dict]:
+    """Prix soft FRAIS de matchs désignés par leur identifiant odds-api.io :
+    {identifiant: match au format de `fetch_sport`}. `par_sport` : sport
+    odds-api.io → identifiants. Une requête par lot de MULTI_BATCH. Rend ce
+    qu'il a pu lire — {} sans clé, hors budget ou sur panne — et ne lève
+    jamais : l'appelant envoie alors le pari comme avant."""
+    out: dict[str, dict] = {}
+    try:
+        keys = candidate_keys(api_key)
+        if not keys or not par_sport:
+            return out
+        budget_total = DAILY_BUDGET * len(keys)
+        for sport, ids in par_sport.items():
+            cfg = SPORTS.get(sport)
+            if cfg is None:
+                continue
+            _slug, sport_id, draw = cfg
+            ids = sorted({str(i) for i in ids if i})
+            for i in range(0, len(ids), MULTI_BATCH):
+                if daily_quota.spent(RELECTURE_BUCKET) >= RELECTURE_BUDGET_JOUR:
+                    log.info("odds-api.io relecture : plafond du jour atteint (%d) — "
+                             "le reste part sans relecture", RELECTURE_BUDGET_JOUR)
+                    return out
+                if (daily_quota.spent(QUOTA_BUCKET) >= budget_total - RELECTURE_RESERVE
+                        or not live_keys(keys)):
+                    log.info("odds-api.io relecture : moins de %d requêtes restantes ou aucun "
+                             "compte vivant — le reste part sans relecture", RELECTURE_RESERVE)
+                    return out
+                lot = ",".join(ids[i:i + MULTI_BATCH])
+
+                def _params(k: str, lot: str = lot):
+                    books = usable_bookmakers(k)
+                    return {"eventIds": lot, "bookmakers": ",".join(books)} if books else None
+
+                daily_quota.add(RELECTURE_BUCKET, 1)
+                status, body, _key = _request("odds/multi", _params, keys, sport)
+                if status != 200 or not isinstance(body, list):
+                    continue
+                for ev in body:
+                    m = _to_match(ev, sport, sport_id, draw)
+                    if m:
+                        out[str(ev.get("id"))] = m
+    except Exception as e:                                        # noqa: BLE001
+        log.warning("odds-api.io relecture : %s — les paris partent sans relecture", e)
+    return out
+
+
 def declarer_ligues_exclues(motifs) -> None:
     """Le moteur pose ici les motifs de libellé exclus par l'opérateur AVANT
     le Tier 2 ; `fetch_sport` ne paie alors aucun match de ces ligues. Vide
@@ -437,6 +534,7 @@ def reset_cache() -> None:
     _dead_keys.clear()
     _prix_exchange.clear()
     _ligues_exclues.clear()
+    _calendrier.clear()
 
 
 def _request(path: str, params_for, keys: list[str], sport: str) -> tuple[int, object, str | None]:
@@ -696,6 +794,10 @@ def _to_match(ev: dict, sport: str, sport_id: int, draw: bool) -> dict | None:
         "commence_time": str(ev.get("date", "")),
         "odds_1xbet":    soft_h2h,
         "_soft_source":  "odds-api.io",
+        # Pour relire CE match plus tard (`relire_prix`) : son identifiant et
+        # le sport sous lequel odds-api.io le sert.
+        "_io_id":        str(ev.get("id")),
+        "_io_sport":     sport,
     }
     if h2h_par_book:
         out["h2h_par_book"] = h2h_par_book
@@ -811,6 +913,15 @@ def fetch_sport(sport: str, api_key: str | None = None, hours_ahead: int = 24,
         log.info("odds-api.io[%s]: %d match(s) hors périmètre écarté(s) avant paiement (%s)",
                  sport, len(hors), ", ".join(sorted({str((e.get("league") or {}).get("name", "?"))
                                                      for e in hors})))
+    # Calendrier listé par ce scan (payé ou non), pour `evenement_io`.
+    _calendrier[sport] = []
+    for e in a_venir:
+        h, a = str(e.get("home", "")), str(e.get("away", ""))
+        if sport in SPORTS_NOM_VIRGULE:
+            h, a = nom_tennis(h), nom_tennis(a)
+        _calendrier[sport].append({
+            "id": str(e.get("id")), "match": f"{h} vs {a}", "match_time": str(e.get("date", "")),
+            "sport": sport_de_ligue(sport, str((e.get("league") or {}).get("name", ""))) or sport})
     # Ligues exclues par l'opérateur : écartées AVANT la coupe, jamais payées
     # — voir « LIGUES EXCLUES PAR L'OPÉRATEUR ».
     if _ligues_exclues:

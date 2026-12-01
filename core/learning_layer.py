@@ -1247,26 +1247,41 @@ def _dater_par_signal(sb, rows: list[dict]) -> list[dict]:
     purgées avant la règle d'archivage) reste NON daté : écarté des mesures
     appliquées, jamais compté comme preuve (post_correction_rows). Une
     lecture qui échoue fait de même, en le disant.
+
+    Les lignes d'un signal `sous_seuil` / `pire_cas` (refus de justesse,
+    core.constants.REFUS_DE_JUSTESSE) sont RETIRÉES de la liste rendue.
     """
+    from core.constants import RAISONS_REFUS_DE_JUSTESSE
     ids = sorted({r["signal_id"] for r in rows if r.get("signal_id") is not None})
     if not ids:
         return rows
     dates: dict = {}
+    refus: set = set()
     for table in ("signals", "signals_archive"):
         manquants = [i for i in ids if i not in dates]
         if not manquants:
             break
         try:
-            res = sb.table(table).select("id,created_at").in_("id", manquants).execute()
+            res = sb.table(table).select("id,created_at,shadow_reason").in_("id", manquants).execute()
             for s in (res.data or []):
                 if s.get("created_at"):
                     dates[s["id"]] = s["created_at"]
+                if s.get("shadow_reason") in RAISONS_REFUS_DE_JUSTESSE:
+                    refus.add(s["id"])
         except Exception as e:
             log.warning("datation par signal (%s) : %s — les lignes non datées sont "
                         "ÉCARTÉES des mesures appliquées", table, e)
     for r in rows:
         if r.get("signal_id") is not None:
             r["signal_created_at"] = dates.get(r["signal_id"])
+    if refus:
+        # Refus de JUSTESSE (2026-12-01) : sous la barre par construction,
+        # ils sont une MESURE de la barre, pas une preuve pour la bouger
+        # toute seule — écartés ICI, au point où passe toute lecture
+        # appliquée ou montrée (seuils, plafonds, verdicts, rapport hebdo).
+        log.info("apprentissage : %d refus de justesse écartés (mesure seule, "
+                 "`ops.py justesse`)", sum(1 for r in rows if r.get("signal_id") in refus))
+        rows = [r for r in rows if r.get("signal_id") not in refus]
     return rows
 
 

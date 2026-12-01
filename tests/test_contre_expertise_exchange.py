@@ -154,8 +154,11 @@ class TestLeRefusPorteSurLeMatchEntier:
     endroit, pour qu'aucun marché futur ne puisse s'y soustraire."""
 
     def test_la_boucle_de_dispatch_saute_un_match_en_conflit(self):
+        """Le corps de la boucle vit dans `_evaluer_match` depuis le
+        2026-12-01 (la relecture du prix avant envoi rejoue les mêmes
+        portes) : le garde y précède toujours les trois marchés."""
         import inspect
-        src = inspect.getsource(eng.run)
+        src = inspect.getsource(eng._evaluer_match)
         garde = src.index('_sharp_conflict')
         for marche in ("_process_h2h(", "_process_totals(", "_process_spreads("):
             assert garde < src.index(marche), \
@@ -163,10 +166,14 @@ class TestLeRefusPorteSurLeMatchEntier:
 
     def test_le_garde_precede_tous_les_marches_sans_exception(self):
         import inspect
-        src = inspect.getsource(eng.run)
         # Un seul point de filtrage : s'il y en avait deux, l'un des deux
         # finirait par diverger.
-        assert src.count('m.get("_sharp_conflict")') == 1
+        assert inspect.getsource(eng._evaluer_match).count('m.get("_sharp_conflict")') == 1
+        # … et `run()` n'évalue un marché que par lui.
+        src = inspect.getsource(eng.run)
+        assert "_evaluer_match(m, candidates, sb, now, log, dyn_thresholds, dyn_segment_thresholds)" in src
+        for marche in ("_process_h2h(", "_process_totals(", "_process_spreads("):
+            assert marche not in src, f"{marche} appelé hors de _evaluer_match"
 
 
 class TestLexchangeEstUneVraieSourceDeConsensus:

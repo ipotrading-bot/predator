@@ -39,7 +39,9 @@ from core.exchange_match import (candidat_proche as _candidat_proche,
                                  preparer_candidats as _preparer_candidats)
 from core.odds_api_io import (declarer_ligues_exclues as _declarer_ligues_exclues,
                               declarer_prix_exchange as _declarer_prix_exchange,
-                              fetch_all as _odds_api_io_all)
+                              evenement_io as _evenement_io,
+                              fetch_all as _odds_api_io_all,
+                              relire_prix as _io_relire)
 from core.titan007 import fetch_matches as _titan007_fetch
 from core.math_engine import (to_binary, devig_bounds, corriger_domicile, corriger_favori, is_round_number_line, devig as _devig,
                               dnb_leg_split as _dnb_leg_split,
@@ -86,7 +88,7 @@ from core.paim_engine import (
     market_label, SHARP_PROB_BY_MARKET, calculate_consensus_price,
     correlation_group as _correlation_group, resolve_selection_side,
 )
-from core.constants import ELITE_EDGE as _ELITE_EDGE, SOCCER_ELITE_EDGE as _SOCCER_ELITE_EDGE, BASKETBALL_ELITE_EDGE as _BASKETBALL_ELITE_EDGE, risk_flag as _risk_flag, SUSPECT_EDGE as _SUSPECT_EDGE, KELLY_FRACTION as _KELLY_FRACTION, AH0_VALUE_THRESHOLD as _AH0_VALUE_THRESHOLD, PURGE_EDGE_FLOOR as _PURGE_EDGE_FLOOR, MLB_LINEUP_WINDOW_H as _MLB_LINEUP_WINDOW_H, PUSH_PROB_ROUND_LINE as _PUSH_PROB_ROUND_LINE, TAX_RATE as _TAX_RATE, EV_EDGE_FLOOR as _EV_EDGE_FLOOR, RETIRED_SPORTS as _RETIRED_SPORTS, EXCHANGE_DIVERGENCE_PTS as _EXCHANGE_DIVERGENCE_DEFAULT
+from core.constants import ELITE_EDGE as _ELITE_EDGE, SOCCER_ELITE_EDGE as _SOCCER_ELITE_EDGE, BASKETBALL_ELITE_EDGE as _BASKETBALL_ELITE_EDGE, risk_flag as _risk_flag, SUSPECT_EDGE as _SUSPECT_EDGE, KELLY_FRACTION as _KELLY_FRACTION, AH0_VALUE_THRESHOLD as _AH0_VALUE_THRESHOLD, PURGE_EDGE_FLOOR as _PURGE_EDGE_FLOOR, MLB_LINEUP_WINDOW_H as _MLB_LINEUP_WINDOW_H, PUSH_PROB_ROUND_LINE as _PUSH_PROB_ROUND_LINE, TAX_RATE as _TAX_RATE, EV_EDGE_FLOOR as _EV_EDGE_FLOOR, REFUS_DE_JUSTESSE as _REFUS_DE_JUSTESSE, REFUS_MARGE_PTS as _REFUS_MARGE_PTS, REFUS_MAX_PAR_SCAN as _REFUS_MAX_PAR_SCAN, RAISON_SOUS_SEUIL as _RAISON_SOUS_SEUIL, RAISON_PIRE_CAS as _RAISON_PIRE_CAS, RAISONS_REFUS_DE_JUSTESSE as _RAISONS_REFUS, RETIRED_SPORTS as _RETIRED_SPORTS, EXCHANGE_DIVERGENCE_PTS as _EXCHANGE_DIVERGENCE_DEFAULT
 import core.risk_manager as _risk_manager
 
 load_dotenv()
@@ -344,7 +346,8 @@ MAX_MATCHES = 50
 # TTL du slate soft photographié par les scans complets pour le mode REPRICE.
 # Au-delà, le prix soft est trop vieux pour prétendre être jouable : on
 # préfère un tick REPRICE muet à un edge calculé contre une cote fantôme.
-from core.constants import SOFT_SLATE_TTL_H as _SOFT_SLATE_TTL_H
+from core.constants import (SOFT_SLATE_TTL_H as _SOFT_SLATE_TTL_H, RELECTURE_AVANT_ENVOI as _RELECTURE_AVANT_ENVOI,
+                            RELECTURE_APPLIQUEE as _RELECTURE_APPLIQUEE, RELECTURE_JOURNAL_MAX as _RELECTURE_JOURNAL_MAX)
 _TTL_SOFT_SLATE = float(os.environ.get("CACHE_SOFT_SLATE_TTL_H", str(_SOFT_SLATE_TTL_H)))
 # Coupe-circuit d'urgence si Matchbook devait mal se comporter en prod
 # (géoblocage US non constaté en test, voir core/matchbook.py).
@@ -485,7 +488,19 @@ _RAISON_PROMOUVABLE = "basket_avant_effectifs"
 # La clé privée ne part jamais en base (_save la retire).
 _RAISON_PLAFOND = "plafond_edge"
 _CLE_PLAFOND = "_au_dessus_du_plafond"
-_RAISONS_PROMOUVABLES = (_RAISON_PROMOUVABLE, _RAISON_PLAFOND)
+# Refus de JUSTESSE (2026-12-01, core.constants.REFUS_DE_JUSTESSE) : un pari
+# refusé juste sous la barre est noté À PART par _emit (_REFUS_DU_SCAN) et
+# persisté en fantôme `sous_seuil` / `pire_cas` par _refus_a_persister, après
+# les vrais paris. Promouvable : revu au-dessus de la barre, c'est un pari à
+# envoyer, et l'index unique ne lui laisserait pas d'autre ligne.
+_CLE_REFUS = "_refus_de_justesse"
+_CLE_ECART = "_ecart_a_la_barre"     # points d'EV manquants pour passer la barre
+_REFUS_DU_SCAN: list = []
+_RAISONS_PROMOUVABLES = (_RAISON_PROMOUVABLE, _RAISON_PLAFOND) + tuple(_RAISONS_REFUS)
+# Lignes de MESURE : elles ne tiennent aucune famille contre un vrai pari.
+_RAISONS_DE_MESURE = (_RAISON_PLAFOND,) + tuple(_RAISONS_REFUS)
+_LOG_MUET = logging.getLogger("run_engine.mesure")
+_LOG_MUET.disabled = True
 
 
 def _save(sb, signal) -> bool:
@@ -528,6 +543,12 @@ def _save(sb, signal) -> bool:
 
     payload = dict(signal)
     payload.pop(_CLE_PLAFOND, None)      # marqueur du moteur, pas une colonne
+    payload.pop(_CLE_REFUS, None)        # idem
+    payload.pop(_CLE_ECART, None)        # idem
+    # Un refus de justesse ne rafraîchit QUE sa propre ligne : si l'emplacement
+    # actif est tenu par un vrai pari (ou un autre fantôme), il n'y touche pas
+    # — le prix d'un pari annoncé ne se réécrit pas avec un EV sous la barre.
+    de_mesure = payload.get("shadow_reason") in _RAISONS_REFUS
     # MAPPING EXPLICITE — le moteur nomme le prix `executable_odd` depuis le
     # 2026-08-27, parce que c'est ce qu'il est : la cote qu'on peut réellement
     # jouer. La COLONNE reste `xbet_odd` : la renommer demanderait une
@@ -559,20 +580,40 @@ def _save(sb, signal) -> bool:
                   if k not in ("match_id", "market_key")
                   and k not in _FIGES_AU_RAFRAICHISSEMENT}
         try:
-            res = (sb.table("signals").update(champs)
-                   .eq("status", "active").eq("match_id", mid)
-                   .eq("market_key", mkey).execute())
+            q = (sb.table("signals").update(champs)
+                 .eq("status", "active").eq("match_id", mid)
+                 .eq("market_key", mkey))
+            if de_mesure:
+                q = q.in_("shadow_reason", list(_RAISONS_REFUS))
+            res = q.execute()
         except Exception as e:
             log.error("Supabase update (signal %s): %s", sig_label, str(e)[:100])
             return False
-        if not (res.data or []):
+        lignes = res.data or []
+        if not lignes:
             return None
         if payload.get("is_shadow") is False:
             _promouvoir()
+        elif (not de_mesure and payload.get("shadow_reason")
+              and any((l or {}).get("shadow_reason") in _RAISONS_REFUS for l in lignes)):
+            _reclasser()
         if DEBUG_MODE:
             log.debug("✓ Signal refreshed: %s [edge=%.2f%%]",
                       sig_label, payload.get("edge_pct", 0))
         return True
+
+    def _reclasser() -> None:
+        """Un AUTRE fantôme (délai, plafond d'edge…) vient de rafraîchir une
+        ligne de refus de justesse : elle prend SA raison. Sans cela la ligne
+        resterait `sous_seuil` avec un prix au-dessus de la barre — comptée à
+        tort par `ops.py justesse`, et perdue pour la mesure de l'autre raison.
+        Filtré en base sur les raisons de refus, comme la promotion."""
+        try:
+            (sb.table("signals").update({"shadow_reason": payload["shadow_reason"]})
+             .eq("status", "active").eq("match_id", mid).eq("market_key", mkey)
+             .in_("shadow_reason", list(_RAISONS_REFUS)).execute())
+        except Exception as e:
+            log.error("Supabase reclassement (signal %s): %s", sig_label, str(e)[:100])
 
     def _promouvoir() -> None:
         """Fantôme RÉVERSIBLE (_RAISONS_PROMOUVABLES : `basket_avant_effectifs`,
@@ -631,6 +672,8 @@ def _save(sb, signal) -> bool:
                 issue = _rafraichir()
                 if issue is True:
                     return True
+                if de_mesure and issue is None:
+                    return True   # emplacement tenu par une autre ligne : observation abandonnée
                 if issue is None and attempt < MAX_DB_RETRIES:
                     continue      # réglée entre-temps, l'emplacement est libre
                 if attempt < MAX_DB_RETRIES:
@@ -713,7 +756,10 @@ def _set_cached(sb, key: str, value: list):
 # le sharp est gratuit — c'est l'équivalent d'un « odds screen » de pro.
 _SLATE_KEYS = ("id", "match", "home", "away", "league", "sport", "sport_id",
                "commence_time", "odds_1xbet", "totals_1xbet", "spreads_1xbet",
-               "h2h_par_book", "_soft_source")
+               "h2h_par_book", "_soft_source",
+               # Pour relire le prix soft AVANT l'envoi d'un pari né en REPRICE
+               # (_relire_avant_envoi) : identifiant et sport odds-api.io.
+               "_io_id", "_io_sport")
 
 # Le book publie une douzaine de handicaps et autant de totaux, et REPRICE a
 # besoin de cette échelle : c'est elle qui permet de retrouver la ligne du
@@ -875,12 +921,16 @@ def _sports_with_imminent_signals(sb, now) -> set[str]:
         return set()
     try:
         horizon = (now + timedelta(minutes=_CLOSING_LINE_WINDOW_MIN)).isoformat()
-        res = (sb.table("signals").select("sport")
+        res = (sb.table("signals").select("sport,shadow_reason")
                .eq("status", "active")
                .gte("match_time", now.isoformat())
                .lte("match_time", horizon)
                .limit(500).execute())
-        return {r.get("sport") for r in (res.data or []) if r.get("sport")}
+        # Un refus de justesse (2026-12-01) n'est pas un pari : il n'ouvre
+        # AUCUNE exemption de dépense. Sans ce tri, une ligne de mesure
+        # ferait payer les ligues de son sport « closing line imminente ».
+        return {r.get("sport") for r in (res.data or [])
+                if r.get("sport") and r.get("shadow_reason") not in _RAISONS_REFUS}
     except Exception as e:
         log.debug("imminent signals: %s", e)
         return set()
@@ -1640,11 +1690,44 @@ def _purge_old_signals(sb):
     # "delete where status=active AND match_time < now" above
 
 
+def _noter_refus(raison: str, seuil: float, ecart: float, log, sb, now, name, sport, league,
+                 mkt_key, mkt_label, executable_odd, pin_odd, sharp_prob, emoji, **appel) -> None:
+    """Note À PART (_REFUS_DU_SCAN) un pari que la barre `raison` vient de
+    refuser de justesse — core.constants.REFUS_DE_JUSTESSE.
+
+    Le pari est REJOUÉ dans `_emit` en mode mesure : barre abaissée à `seuil`
+    pour `sous_seuil`, porte du pire cas levée pour `pire_cas`, TOUTES les
+    autres portes intactes (plafonds, cote, Kelly, sport retiré). Rien n'est
+    recopié de `_emit`, et rien ne revient dans la liste des vrais paris :
+    l'appelant fait son `return` comme avant. Scans standard seulement (un
+    tick REPRICE recompare un prix soft en cache, ce n'est pas un refus à
+    mesurer). Un refus qui serait AUSSI au-dessus du plafond d'edge n'est pas
+    gardé : il relève d'une autre mesure. `ecart` : ce qui manquait pour
+    passer (points d'EV sous le seuil, ou EV du pire cas sous zéro) — c'est
+    lui qui classe les refus quand il y en a plus que le plafond par scan.
+    Un `sous_seuil` peut AUSSI être non robuste au dévig : la porte du pire
+    cas n'est pas rejouée pour lui, à savoir à la lecture."""
+    if not _REFUS_DE_JUSTESSE or REPRICE:
+        return
+    essai: list = []
+    _emit(essai, sb, now, _LOG_MUET, name, sport, league, mkt_key, mkt_label,
+          executable_odd, pin_odd, sharp_prob, emoji, min_edge=seuil,
+          sharp_prob_cons=None, _mesure=True, **appel)
+    if not essai or essai[0].get(_CLE_PLAFOND):
+        return
+    essai[0][_CLE_REFUS] = raison
+    essai[0][_CLE_ECART] = float(ecart)
+    _REFUS_DU_SCAN.append(essai[0])
+    log.info("JUSTESSE | %s %s | %s — EV %+.2f%% refusé (%s) — FANTÔME (mesuré, non envoyé)",
+             emoji, name, mkt_label, essai[0].get("edge_pct", 0.0), raison)
+
+
 def _emit(signals, sb, now, log, name, sport, league, mkt_key, mkt_label,
           executable_odd, pin_odd, sharp_prob, emoji, selection_name="", min_edge=None,
           match_time="", match_id="", sharp_sources=None, consensus_score=None,
           ah0_value: bool = False, sharp_prob_cons=None, dnb_draw_odd: float = 0.0,
-          soft_book: str | None = None, sharp_divergence_pts: float | None = None):
+          soft_book: str | None = None, sharp_divergence_pts: float | None = None,
+          _mesure: bool = False):
     """Calcule l'EV, applique les gates de qualité, collecte le signal.
 
     `soft_book` : le book d'EXÉCUTION qui fournit `executable_odd`
@@ -1662,6 +1745,15 @@ def _emit(signals, sb, now, log, name, sport, league, mkt_key, mkt_label,
     # passent par ce point unique. Sous le plancher, on parie l'erreur de
     # mesure du devig, pas un edge.
     effective_min = max(min_edge if min_edge is not None else MIN_EDGE, _EV_EDGE_FLOOR)
+    if _mesure:
+        # Appel de MESURE (_noter_refus) : le seuil demandé vaut tel quel,
+        # sous le plancher compris — c'est précisément ce qu'on mesure.
+        effective_min = float(min_edge)
+    # Ce qu'il faut pour rejouer CE pari en mesure, si une barre le refuse.
+    appel = dict(selection_name=selection_name, match_time=match_time, match_id=match_id,
+                 sharp_sources=sharp_sources, consensus_score=consensus_score,
+                 ah0_value=ah0_value, dnb_draw_odd=dnb_draw_odd, soft_book=soft_book,
+                 sharp_divergence_pts=sharp_divergence_pts)
     if sport in _RETIRED_SPORTS:
         # Retirés le 2026-08-22 (bruit : prix de référence issu d'une recherche
         # web, jamais d'un book sharp). Le garde vit ICI, au point unique
@@ -1676,12 +1768,23 @@ def _emit(signals, sb, now, log, name, sport, league, mkt_key, mkt_label,
     edge, status = compute_alpha(executable_odd, sharp_prob, min_edge=effective_min)
     if status == "DISCARD":
         log.info("DISCARD | %s %s | %s — EV %.2f%%", emoji, name, mkt_label, edge)
+        # Borne basse STRICTE : la purge retire une ligne active dont l'edge
+        # vaut PURGE_EDGE_FLOOR (0,5 %) ou moins, avant tout règlement.
+        if not _mesure and 0.0 < edge < effective_min and edge > effective_min - _REFUS_MARGE_PTS:
+            _noter_refus(_RAISON_SOUS_SEUIL, max(effective_min - _REFUS_MARGE_PTS, 0.01),
+                         effective_min - edge, log,
+                         sb, now, name, sport, league, mkt_key, mkt_label,
+                         executable_odd, pin_odd, sharp_prob, emoji, **appel)
         return
     if sharp_prob_cons is not None:
         ev_cons = (sharp_prob_cons * executable_odd - 1) * 100
         if ev_cons <= 0:
             log.info("DISCARD | %s %s | %s — EV worst-case %.2f%% <= 0 (médiane %.2f%%) — "
                      "edge non robuste au choix de devig", emoji, name, mkt_label, ev_cons, edge)
+            if not _mesure:
+                _noter_refus(_RAISON_PIRE_CAS, effective_min, -ev_cons, log,
+                             sb, now, name, sport, league, mkt_key, mkt_label,
+                             executable_odd, pin_odd, sharp_prob, emoji, **appel)
             return
 
     # Safety Trigger: edge trop élevé = probable erreur de données.
@@ -3046,6 +3149,8 @@ def _shadow_reason(s: dict) -> str | None:
     d'autre n'écarte — exception de la bande de cote comprise. L'ordre garde
     à un basket d'avant les effectifs sa raison promouvable d'origine."""
     raison = _raison_de_zone(s)
+    if raison is None and s.get(_CLE_REFUS):
+        return s[_CLE_REFUS]          # filet : un refus de justesse n'est jamais recommandé
     if raison is None and s.get(_CLE_PLAFOND):
         return _RAISON_PLAFOND
     return raison
@@ -3144,11 +3249,55 @@ def _arbitrer_familles(signals: list, au_plafond: list, actifs: list, log) -> li
     2. Les refus du plafond s'arbitrent ensuite contre TOUT — actifs et
        signaux normaux de ce scan : le premier arrivé tient, eux passent
        derrière."""
-    tenants = [a for a in actifs if a.get("shadow_reason") != _RAISON_PLAFOND]
+    tenants = [a for a in actifs if a.get("shadow_reason") not in _RAISONS_DE_MESURE]
     signals = _sans_contradiction(signals, tenants, log)
     if not au_plafond:
         return signals
-    return signals + _sans_contradiction(au_plafond, list(actifs) + signals, log)
+    # Un refus de justesse (2026-12-01) ne tient rien non plus contre un
+    # refus du plafond : deux mesures ne s'évincent pas.
+    autres = [a for a in actifs if a.get("shadow_reason") not in _RAISONS_REFUS]
+    return signals + _sans_contradiction(au_plafond, autres + signals, log)
+
+
+def _refus_a_persister(refus: list, signals: list, actifs: list) -> list:
+    """Les refus de justesse de CE scan à écrire en fantômes, marqués
+    (`is_shadow`, `shadow_reason`) — core.constants.REFUS_DE_JUSTESSE. Pure.
+
+    Passent DERRIÈRE tout le reste, dans cet ordre :
+      1. hors zone jouable (2-24 h, bornes strictes, délai inconnu compris),
+         sport en ombre, basket d'avant les effectifs : écarté — ces lignes
+         ont déjà leur raison de fantôme, y ranger un pari sous la barre
+         fausserait LEUR mesure ;
+      2. sans identifiant de match ou de marché : écarté (l'index unique ne
+         protégerait rien) ; `_emit` rejoué au prix de référence puis au
+         meilleur prix : un seul par (match, marché), le plus proche de la barre ;
+      3. emplacement (match, marché) tenu par une ligne d'une AUTRE nature
+         — un vrai pari dont l'EV vient de glisser sous la barre, cas
+         courant : écarté ici, il ne serait pas écrit et prendrait une place ;
+      4. famille déjà tenue par un actif ou par un vrai pari de ce scan :
+         écarté (_sans_contradiction — le premier arrivé tient) ;
+      5. les REFUS_MAX_PAR_SCAN plus proches de LEUR barre (`_CLE_ECART`),
+         pas les plus gros edges : sinon les `pire_cas` et les sports à
+         seuil haut passeraient toujours devant."""
+    occupes = {(a.get("match_id"), a.get("market_key")) for a in actifs
+               if a.get("shadow_reason") not in _RAISONS_REFUS}
+    par_cle: dict = {}
+    for s in sorted(refus, key=lambda s: float(s.get(_CLE_ECART) or 0.0)):
+        if not s.get("match_id") or not s.get("market_key") or _raison_de_zone(s) is not None:
+            continue
+        if (s["match_id"], s["market_key"]) in occupes:
+            continue
+        # Zone STRICTE : l'exception de la bande de cote laisse recommander un
+        # pari sous T-2h, mais un refus n'y serait lu par aucune mesure de zone.
+        minutes = _minutes_avant_coup_denvoi(s)
+        if minutes is None or not _PLAYABLE_MIN_MINUTES <= minutes <= _PLAYABLE_MAX_MINUTES:
+            continue
+        par_cle.setdefault((s["match_id"], s["market_key"]), s)
+    gardes = _sans_contradiction(list(par_cle.values()), list(actifs) + list(signals), _LOG_MUET)
+    gardes = gardes[:_REFUS_MAX_PAR_SCAN]
+    for s in gardes:
+        s["is_shadow"], s["shadow_reason"] = True, s[_CLE_REFUS]
+    return gardes
 
 
 def _shadow_partition(signals: list) -> tuple[list, list]:
@@ -3315,6 +3464,7 @@ def run():
     # run, pas par passe — `capture_from_scan` et `capture_from_exchange`
     # tournent tous deux dans ce run et leurs décomptes s'additionnent.
     _reset_causes_closing()
+    _REFUS_DU_SCAN.clear()        # refus de justesse : ceux de CE scan seulement
     now     = datetime.now(timezone.utc)
     session = _market_session(now.hour)
     log.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
@@ -3819,6 +3969,7 @@ def run():
     # indéfiniment).
     if sb and not REPRICE:
         try:
+            _poser_identifiants_io(matches, log)
             slate = _trim_soft_slate(matches)
             _set_cached(sb, "cache_soft_slate", slate)
             log.info("💹 Slate soft photographié pour REPRICE — %d matchs", len(slate))
@@ -3829,43 +3980,7 @@ def run():
 
     for m in matches:
         try:
-            # Contre-expertise d'exchange (A5) : deux avis sharp indépendants
-            # en désaccord ne peuvent pas être tous les deux à jour. Le refus
-            # porte sur le MATCH ENTIER, pas sur un marché : c'est le prix de
-            # référence qui est suspect, donc h2h, totals et spreads le sont
-            # tous les trois. Filtrer ici plutôt que dans chaque _process_*
-            # garantit qu'aucun marché futur ne puisse s'y soustraire.
-            conflit = m.get("_sharp_conflict")
-            if conflit:
-                log.info("SKIP    | %s — conflit sharp %.2f pts > %.2f, aucun "
-                         "marché évalué", m.get("match", "?"),
-                         conflit["pts"], conflit["limite"])
-                continue
-
-            name     = m["match"]
-            sport    = m.get("sport", "soccer")
-            league   = m.get("league", "")
-            home     = m.get("home", "")
-            away     = m.get("away", "")
-            emoji    = SPORT_EMOJI.get(sport, "🎯")
-
-            # ── H2H market ───────────────────────────────────────
-            _process_h2h(m, name, sport, league, home, away, emoji,
-                         candidates, sb, now, log,
-                         min_edge=_segment_min_edge(dyn_thresholds, dyn_segment_thresholds, sport, "h2h"))
-
-            # ── Totals market (Over/Under) ────────────────────────
-            if "totals_1xbet" in m and "totals_pinnacle" in m:
-                _process_totals(m, name, sport, league, emoji,
-                                candidates, sb, now, log,
-                                min_edge=_segment_min_edge(dyn_thresholds, dyn_segment_thresholds, sport, "totals"))
-
-            # ── Spreads market (Handicap) ─────────────────────────
-            if "spreads_1xbet" in m and "spreads_pinnacle" in m:
-                _process_spreads(m, name, sport, league, home, away, emoji,
-                                 candidates, sb, now, log,
-                                 min_edge=_segment_min_edge(dyn_thresholds, dyn_segment_thresholds, sport, "spreads"))
-
+            _evaluer_match(m, candidates, sb, now, log, dyn_thresholds, dyn_segment_thresholds)
         except Exception as e:
             log.error("Match error [%s]: %s", m.get("match", "?"), e)
             continue
@@ -3883,8 +3998,18 @@ def run():
     # ── Un match = un pari par famille, d'un scan à l'autre (2026-09-15) ──
     # AVANT le partage fantôme/recommandé : Telegram et la base partent de
     # `signals`.
-    signals = _arbitrer_familles(signals, au_plafond,
-                                 _actifs_des_matchs(sb, signals + au_plafond, log), log)
+    actifs = _actifs_des_matchs(sb, signals + au_plafond, log)
+    signals = _arbitrer_familles(signals, au_plafond, actifs, log)
+
+    # ── Relecture du prix soft avant envoi — ticks REPRICE (2026-12-01) ──
+    # Un pari NOUVEAU né d'un prix en cache est rejoué sur le prix relu :
+    # voir core.constants.RELECTURE_AVANT_ENVOI.
+    if REPRICE and _RELECTURE_AVANT_ENVOI:
+        signals, relectures = _relire_avant_envoi(
+            signals, matches, actifs, log,
+            lambda m, sortie: _evaluer_match(m, sortie, sb, now, _LOG_MUET,
+                                             dyn_thresholds, dyn_segment_thresholds))
+        _journaliser_relectures(sb, relectures, now, log)
     sport_counts = {}
     for s in signals:
         sport_counts[s.get("sport", "?")] = sport_counts.get(s.get("sport", "?"), 0) + 1
@@ -3916,6 +4041,20 @@ def run():
         log.info("Supabase: %d/%d signals persisted", saved_count, len(signals))
         if saved_count == 0:
             log.error("All %d signals failed to persist to Supabase — Telegram will still send them", len(signals))
+
+    # ── B bis. Refus de justesse — APRÈS les vrais paris, jamais avant ────
+    # Notés à part par _emit (_REFUS_DU_SCAN), ils n'ont traversé ni quota ni
+    # arbitrage ; ils ne sont ni annoncés ni comptés dans le bilan du scan.
+    if sb and _REFUS_DU_SCAN:
+        try:
+            a_mesurer = _refus_a_persister(
+                _REFUS_DU_SCAN, signals, _actifs_des_matchs(sb, _REFUS_DU_SCAN, log))
+            ecrits = sum(1 for s in a_mesurer if _save(sb, s))
+            log.info("JUSTESSE | %d refus notés, %d gardés (zone, famille, plafond de %d), "
+                     "%d écrits en fantômes", len(_REFUS_DU_SCAN), len(a_mesurer),
+                     _REFUS_MAX_PAR_SCAN, ecrits)
+        except Exception as e:                                    # noqa: BLE001
+            log.warning("JUSTESSE | mesure abandonnée ce scan : %s", str(e)[:120])
 
     # ── C. Telegram — combo-only, tax-viable systems (PAIM v9.5, Task 2) ──
     # Individual signals are still persisted to Supabase above for
@@ -4019,6 +4158,195 @@ def run():
         # Telegram already sent above — now fail the job so GitHub Actions
         # shows red instead of a silent green run that persisted nothing.
         raise SystemExit(1)
+
+
+_CLES_SOFT = ("odds_1xbet", "h2h_par_book", "totals_1xbet", "spreads_1xbet")
+
+
+def _poser_identifiants_io(matches: list, log) -> None:
+    """Scan complet : pose `_io_id` / `_io_sport` sur chaque match qui n'en a
+    pas (venu d'OddsAPI), en le retrouvant dans le calendrier odds-api.io
+    listé par CE scan (`evenement_io`). Le slate soft les emporte, et un tick
+    REPRICE pourra relire le prix de ce match sans relire le calendrier.
+    Introuvable ou ambigu → rien : ce match partira sans relecture."""
+    poses = manquants = 0
+    for m in matches:
+        if m.get("_io_id") or not m.get("odds_1xbet"):
+            continue
+        trouve = _evenement_io(m)
+        if trouve:
+            m["_io_id"], m["_io_sport"] = trouve
+            poses += 1
+        else:
+            manquants += 1
+    if poses or manquants:
+        log.info("RELECTURE | identifiant odds-api.io posé sur %d match(s) d'une autre source, "
+                 "%d introuvable(s) ou ambigu(s) (ceux-là partiront sans relecture)",
+                 poses, manquants)
+
+
+_RELECTURE_META_KEY = "relecture_journal"
+
+
+def _journaliser_relectures(sb, relectures: list, now, log) -> None:
+    """Ajoute les relectures de ce tick à `meta.relecture_journal` (liste
+    JSON, les RELECTURE_JOURNAL_MAX plus récentes) — ce que `ops.py
+    relecture` rapproche ensuite de l'issue des paris. Une écriture qui
+    échoue est loggée, jamais levée : le journal ne coûte pas un scan."""
+    if not sb or not relectures:
+        return
+    try:
+        ancien = json.loads(_meta_get(sb, _RELECTURE_META_KEY) or "[]")
+        if not isinstance(ancien, list):
+            ancien = []
+    except Exception:                                             # noqa: BLE001
+        ancien = []
+    try:
+        horodate = now.isoformat()
+        suite = ancien + [{**r, "t": horodate} for r in relectures]
+        _meta_stamp(sb, _RELECTURE_META_KEY, json.dumps(suite[-_RELECTURE_JOURNAL_MAX:],
+                                                        ensure_ascii=False))
+    except Exception as e:                                        # noqa: BLE001
+        log.warning("RELECTURE | journal non écrit : %s", str(e)[:100])
+
+
+def _relire_avant_envoi(signals: list, matches: list, actifs: list, log,
+                        evaluer) -> tuple[list, list]:
+    """Tick REPRICE : chaque pari NOUVEAU à recommander est rejoué sur le prix
+    soft RELU chez odds-api.io — core.constants.RELECTURE_AVANT_ENVOI.
+
+    Rend (signaux, journal). En MODE OBSERVATION (RELECTURE_APPLIQUEE False,
+    l'état en service) les signaux rendus sont CEUX REÇUS, intacts : seul le
+    journal dit ce que la relecture aurait fait. Ce qui suit décrit le mode
+    appliqué.
+
+    NOUVEAU = à recommander (aucune raison de fantôme) et pas déjà tenu par
+    une ligne active recommandée du même (match, marché) : un pari annoncé ne
+    se relit pas, un fantôme qu'on promeut si.
+      · confirmé au prix relu → remplacé par le signal recalculé (prix relu) ;
+      · refusé au prix relu (prix baissé, ligne retirée) → retiré, loggé ;
+      · pas d'identifiant, pas de réponse, aucun prix soft relu → GARDÉ tel
+        quel : une panne de relecture ne coûte jamais un pari.
+    `evaluer(match, sortie)` rejoue les portes du scan (_evaluer_match). Les
+    autres signaux passent inchangés, dans leur ordre."""
+    tenus = {(a.get("match_id"), a.get("market_key")) for a in actifs
+             if not a.get("shadow_reason")}
+    nouveaux = [s for s in signals if _shadow_reason(s) is None
+                and (s.get("match_id"), s.get("market_key")) not in tenus]
+    if not nouveaux:
+        return signals, []
+    journal: list = []
+
+    def _noter(s, issue, relu_sig=None):
+        journal.append({"match_id": s.get("match_id"), "market_key": s.get("market_key"),
+                        "selection": s.get("selection_name"), "match": s.get("match"),
+                        "sport": s.get("sport"), "issue": issue,
+                        "ancien": float(s.get("executable_odd") or 0.0),
+                        "ev_avant": float(s.get("edge_pct") or 0.0),
+                        "relu": float(relu_sig.get("executable_odd") or 0.0) if relu_sig else None,
+                        "ev_relu": float(relu_sig.get("edge_pct") or 0.0) if relu_sig else None})
+    par_id = {m.get("id"): m for m in matches}
+    demande: dict[str, list] = {}
+    for s in nouveaux:
+        m = par_id.get(s.get("match_id")) or {}
+        if m.get("_io_id") and m.get("_io_sport"):
+            demande.setdefault(m["_io_sport"], []).append(m["_io_id"])
+    frais = _io_relire(demande) if demande else {}
+
+    sortie, confirmes, retires, non_relus = [], 0, 0, 0
+    for s in signals:
+        if not any(s is n for n in nouveaux):
+            sortie.append(s)
+            continue
+        m = par_id.get(s.get("match_id")) or {}
+        relu = frais.get(str(m.get("_io_id"))) if m.get("_io_id") else None
+        if not relu or not any(relu.get(k) for k in _CLES_SOFT):
+            non_relus += 1
+            sortie.append(s)
+            _noter(s, "non_relu")
+            continue
+        # TOUT le prix soft vient de la relecture — un marché que le book ne
+        # cote plus ne doit pas survivre par le cache. `odds_1xbet` reste
+        # présent, même vide : _process_h2h l'indexe.
+        m2 = {k: v for k, v in m.items() if k not in _CLES_SOFT}
+        m2.update({k: relu[k] for k in _CLES_SOFT if k in relu})
+        m2.setdefault("odds_1xbet", {})
+        essai: list = []
+        try:
+            evaluer(m2, essai)
+        except Exception as e:                                    # noqa: BLE001
+            log.warning("RELECTURE | %s — évaluation du prix relu impossible (%s) : "
+                        "pari gardé tel quel", s.get("match", "?"), str(e)[:80])
+            non_relus += 1
+            sortie.append(s)
+            _noter(s, "non_relu")
+            continue
+        memes = [e for e in essai if e.get("market_key") == s.get("market_key")
+                 and e.get("selection_name") == s.get("selection_name")]
+        ancien = float(s.get("executable_odd") or 0.0)
+        if memes:
+            confirmes += 1
+            sortie.append(memes[0])
+            _noter(s, "confirme", memes[0])
+            log.info("RELU    | %s | %s — prix %.2f → %.2f, EV %+.2f%% → %+.2f%% : confirmé",
+                     s.get("match", "?"), s.get("market", "?"), ancien,
+                     float(memes[0].get("executable_odd") or 0.0),
+                     float(s.get("edge_pct") or 0.0), float(memes[0].get("edge_pct") or 0.0))
+        else:
+            retires += 1
+            _noter(s, "retire")
+            log.info("RELU    | %s | %s — prix en cache %.2f, plus de pari au prix relu : %s",
+                     s.get("match", "?"), s.get("market", "?"), ancien,
+                     "NON ENVOYÉ" if _RELECTURE_APPLIQUEE
+                     else "aurait été retiré (observation : envoyé comme avant)")
+    log.info("RELECTURE | %d pari(s) nouveau(x) : %d confirmé(s) au prix relu, %d retiré(s), "
+             "%d parti(s) sans relecture%s", len(nouveaux), confirmes, retires, non_relus,
+             "" if _RELECTURE_APPLIQUEE else " — MODE OBSERVATION, rien n'est changé à l'envoi")
+    return (sortie if _RELECTURE_APPLIQUEE else signals), journal
+
+
+def _evaluer_match(m: dict, candidates: list, sb, now, log,
+                   dyn_thresholds: dict, dyn_segment_thresholds: dict) -> None:
+    """Évalue les trois marchés d'UN match et ajoute ses candidats à
+    `candidates`. Corps de la boucle de `run()`, sorti tel quel le 2026-12-01
+    pour que la relecture du prix avant envoi (_relire_avant_envoi) rejoue
+    EXACTEMENT les mêmes portes sur le prix relu — aucune n'est recopiée."""
+    # Contre-expertise d'exchange (A5) : deux avis sharp indépendants
+    # en désaccord ne peuvent pas être tous les deux à jour. Le refus
+    # porte sur le MATCH ENTIER, pas sur un marché : c'est le prix de
+    # référence qui est suspect, donc h2h, totals et spreads le sont
+    # tous les trois. Filtrer ici plutôt que dans chaque _process_*
+    # garantit qu'aucun marché futur ne puisse s'y soustraire.
+    conflit = m.get("_sharp_conflict")
+    if conflit:
+        log.info("SKIP    | %s — conflit sharp %.2f pts > %.2f, aucun "
+                 "marché évalué", m.get("match", "?"),
+                 conflit["pts"], conflit["limite"])
+        return
+
+    name     = m["match"]
+    sport    = m.get("sport", "soccer")
+    league   = m.get("league", "")
+    home     = m.get("home", "")
+    away     = m.get("away", "")
+    emoji    = SPORT_EMOJI.get(sport, "🎯")
+
+    # ── H2H market ───────────────────────────────────────
+    _process_h2h(m, name, sport, league, home, away, emoji,
+                 candidates, sb, now, log,
+                 min_edge=_segment_min_edge(dyn_thresholds, dyn_segment_thresholds, sport, "h2h"))
+
+    # ── Totals market (Over/Under) ────────────────────────
+    if "totals_1xbet" in m and "totals_pinnacle" in m:
+        _process_totals(m, name, sport, league, emoji,
+                        candidates, sb, now, log,
+                        min_edge=_segment_min_edge(dyn_thresholds, dyn_segment_thresholds, sport, "totals"))
+
+    # ── Spreads market (Handicap) ─────────────────────────
+    if "spreads_1xbet" in m and "spreads_pinnacle" in m:
+        _process_spreads(m, name, sport, league, home, away, emoji,
+                         candidates, sb, now, log,
+                         min_edge=_segment_min_edge(dyn_thresholds, dyn_segment_thresholds, sport, "spreads"))
 
 
 def _echouer_si_recolte_partielle() -> None:

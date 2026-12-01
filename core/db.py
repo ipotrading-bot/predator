@@ -412,6 +412,16 @@ def log_to_ledger(sb, sig: dict, clv: float | None, outcome: str) -> None:
     sql/migrate_v9_6_closing_line.sql, and sql/migrate_v9_7_ledger_brier.sql;
     until applied, the insert retries once with those columns stripped
     (same optional_cols pattern as update_signal_fields)."""
+    # Refus de JUSTESSE (2026-12-01, core.constants.REFUS_DE_JUSTESSE) : une
+    # MESURE de la barre, jamais un pari. Le ledger a une demi-douzaine de
+    # lecteurs qui ne connaissent pas la raison d'un fantôme (seuils appris,
+    # disjoncteurs de core.risk_manager, rapport hebdo, /performance) : la
+    # ligne n'y entre pas du tout. Son issue reste sur `signals` /
+    # `signals_archive`, où `ops.py justesse` la lit.
+    from core.constants import RAISONS_REFUS_DE_JUSTESSE
+    if sig.get("shadow_reason") in RAISONS_REFUS_DE_JUSTESSE:
+        return
+
     match_time = sig.get("match_time")
     # Distance au coup d'envoi depuis la PREMIÈRE insertion (`created_at`,
     # posée par la base et jamais réécrite), pas depuis `scanned_at`, que
