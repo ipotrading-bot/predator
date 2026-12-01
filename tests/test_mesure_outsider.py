@@ -69,3 +69,23 @@ class TestJamaisUneEmission:
                                     datetime.now(timezone.utc), logging.getLogger("t"),
                                     min_edge=1.0)
         assert not any("OUTSIDER" in r.getMessage() for r in caplog.records)
+
+
+class TestFavoriSousLePlancher:
+    """2026-10-11 : un combat serré s'arrête au plancher de probabilité AVANT
+    toute évaluation. La ligne LOWPROB porte désormais l'EV du favori, pour
+    mesurer ce que le plancher retient — sans rien émettre."""
+
+    def test_la_ligne_lowprob_porte_lev_du_favori(self, caplog):
+        par_book = {"1xbet": {"1": 1.85, "2": 1.95}}
+        m = {**_m(par_book), "odds_pinnacle": {"1": 1.90, "2": 1.98}}
+        out: list = []
+        with caplog.at_level(logging.INFO):
+            run_engine._process_h2h(m, "A vs B", "mma", "UFC", "A", "B", "🥋",
+                                    out, None, datetime.now(timezone.utc),
+                                    logging.getLogger("t"), min_edge=2.0)
+        lignes = [r.getMessage() for r in caplog.records if "LOWPROB" in r.getMessage()]
+        assert len(lignes) == 1
+        assert "A @ 1.85 (1xbet)" in lignes[0] and "EV -" in lignes[0]
+        assert "jamais émis" in lignes[0]
+        assert out == []
