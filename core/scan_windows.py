@@ -99,7 +99,22 @@ _WINDOWS: dict[str, list[tuple]] = {
     # 17:00 / 20:25 / 00:20 (13:03 → 23:03) ; lundi soir = mardi 00:15 (21:03)
     "americanfootball_nfl":              [((3,), 21, 24), ((6,), 13, 24), ((0,), 21, 24)],
     # NBA/WNBA/NHL : tip-off 23:00–03:30 UTC → 19:03, 21:03, 23:03
-    "basketball_nba":                    [(_ALL, 19, 24)],
+    # NBA, créneau de 16:03 EN PLUS (2026-12-01, instruction opérateur « ouvre
+    # NBA à 16h ») : la NBA de saison régulière se recommande depuis ce jour
+    # au-delà de T-6h (run_engine.NBA_AVANT_EFFECTIFS_ROUVERTE), et 16:03 est
+    # à T-7..11h — hors de la fenêtre du soir. Mesuré dans les logs des scans
+    # standard du 17 au 30/11 : achetée à 16:03 3 jours sur 14, refusée
+    # « scan de fond : rythme » 10 fois ; les 3 jours où l'après-midi a été
+    # acheté donnent 0,81 pari vu à plus de 6 h par match (17 sur 21 matchs)
+    # contre 0,42 les 11 autres (32 sur 76) — trois jours, dont un à 12
+    # matchs : INDICATIF. BUDGET : ~24 achats de plus par mois × 3 crédits
+    # ≈ 71 crédits/mois (1,6 % du pool de 4 500), pris sur les scans de fond.
+    # 13:03 n'est PAS ouvert : un achat sur trois y était « payé sans retour »
+    # (25/11 : 9 matchs reçus, 9 sans Pinnacle), aucun à 16:03.
+    # REVUE le 2026-12-22 : si les jours achetés à 16:03 ne donnent pas plus
+    # de paris vus à plus de 6 h par match que la quinzaine de référence
+    # (0,42), retirer le créneau ; s'ils le font, chiffrer 13:03.
+    "basketball_nba":                    [(_ALL, 16, 17), (_ALL, 19, 24)],
     # WNBA retirée du scan payant le 2026-09-24 (LIGUES_RETIREES) : fenêtre
     # conservée pour une réouverture, plus consultée.
     "basketball_wnba":                   [(_ALL, 19, 24)],
