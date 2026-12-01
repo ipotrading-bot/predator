@@ -10,6 +10,7 @@ scripts/ops.py — pilotage Supabase + Vercel depuis le terminal, sans CLI.
     python scripts/ops.py candidats [jours]           # books candidats : DNB foot qui passeraient la porte, par book (mesure seule, 0 crédit)
     python scripts/ops.py chaine <sport> [heures]     # chemin Tier 2 de bout en bout, sans écrire (~4 req odds-api.io)
     python scripts/ops.py noms                        # les signaux ACTIFS se régleront-ils par leur NOM ? (ESPN + LiveScore, hors budget, lecture seule)
+    python scripts/ops.py marche [jours]              # par LIGUE : gagné contre annoncé (z) et dérive du marché (t) — lecture seule, 0 requête externe
     python scripts/ops.py nba [jours]                 # NBA : points pris sur la ligne de CLÔTURE (ESPN/DraftKings, ~110 req pour 30 j, lecture seule) — le juge à lire à la place du gagné/perdu
     python scripts/ops.py ai                          # sonde CHAQUE fournisseur IA par une INFÉRENCE réelle (catalogue ≠ utilisable)
     python scripts/ops.py watchdog                    # le chien de garde Cloudflare fait-il son travail ? PAT, cron, invocations 24 h, incident Cloudflare, créneau dû
@@ -1071,6 +1072,62 @@ def noms():
     print(f"{a_verifier} match(s) à vérifier" if a_verifier else "Tous les noms s'apparient.")
 
 
+def marche(args):
+    """Par LIGUE : le réalisé contre l'annoncé (z) et la dérive du prix sharp
+    depuis l'ouverture (t) — core/marche_ligues (pourquoi, seuils de lecture,
+    comparaisons multiples, revue).
+
+    Recommandés de la zone jouable, matchs des `jours` derniers jours (défaut
+    100), périmètre VIVANT seulement (une ligue retirée ne se relit pas).
+    LECTURE SEULE : rien n'est écrit, aucune source externe n'est appelée, et
+    aucun drapeau ne change une émission."""
+    from core import marche_ligues as ml                           # noqa: E402
+    from core.learning_layer import _LEDGER_SELECT_OUVERTURE       # noqa: E402
+    from core.source_adapter import (LIGUES_EXCLUES_META_KEY,      # noqa: E402
+                                     hors_perimetre_vivant, motifs_ligues)
+
+    try:
+        jours = int(args[0]) if args else 100
+    except ValueError:
+        die("usage : ops.py marche [jours]")
+    depuis = (datetime.now(timezone.utc) - timedelta(days=jours)).isoformat()
+    colonnes = ", ".join(f"l.{c.strip()}" for c in _LEDGER_SELECT_OUVERTURE.split(","))
+    lignes = sb_sql(
+        f"select {colonnes}, l.is_shadow from ai_learning_ledger l "
+        f"left join signals s on s.id = l.signal_id "
+        f"left join signals_archive a on a.id = l.signal_id "
+        f"where coalesce(s.match_time, a.match_time, l.created_at::text) >= '{depuis}'") or []
+    exclues = _rest("GET", "meta", params={"select": "value", "key": f"eq.{LIGUES_EXCLUES_META_KEY}"})
+    motifs = motifs_ligues((exclues or [{}])[0].get("value"))
+    from core.odds_api import sports_au_perimetre                  # noqa: E402
+    au_perimetre = sports_au_perimetre()
+    vivantes = [r for r in lignes if r.get("sport") in au_perimetre
+                and not hors_perimetre_vivant(r.get("sport"), r.get("league"), motifs)]
+    res = ml.marche_par_ligue(vivantes)
+
+    def _f(v, fmt):
+        return "—" if v is None else format(v, fmt)
+
+    def _ligne(d):
+        return (f"{str(d['ligue'])[:34]:<35}{d['n']:>4}  {d['gagnes']:>3}-{d['perdus']:<3} {d['unites']:>+7.2f}"
+                f"  {_f(d['attendus'], '.1f'):>6}  {_f(d['z'], '+.2f'):>6}   {_f(d['derive_moy'], '+.2f'):>6}"
+                f"  {_f(d['t_derive'], '+.2f'):>6}  {_f(d['part_positive'], '.0%'):>5}   {d['lecture']}")
+
+    print(f"── Le marché par ligue — recommandés en zone jouable, matchs des {jours} derniers jours "
+          f"({len(vivantes)} lignes lues, {len(lignes) - len(vivantes)} hors périmètre vivant écartées) ──")
+    print(f"{'ligue':<35}{'n':>4}  {'bilan':<7} {'unités':>7}  {'annon.':>6}  {'z':>6}   {'dérive':>6}  {'t':>6}  {'>0':>5}   lecture")
+    for d in res["ligues"]:
+        print(_ligne(d))
+    for cle in ("autres", "ensemble"):
+        if res[cle]:
+            print(_ligne(res[cle]))
+    print(f"« contre » : z ≤ {ml.Z_CONTRE:+.0f} ou t ≤ {ml.T_CONTRE:+.0f} à {ml.MIN_DECISION} paris ou plus ; "
+          f"« à surveiller » : z ≤ {ml.Z_SURVEILLANCE:+.0f} et dérive négative à {ml.MIN_SURVEILLANCE} ou plus.")
+    print(f"Comparaisons multiples : ~{res['faux_positifs_attendus']} ligue(s) « contre » attendue(s) par HASARD "
+          f"à cette lecture. Un drapeau est une raison de regarder, pas une preuve ; "
+          f"retirer une ligue reste une décision opérateur.")
+
+
 def nba(args):
     """NBA : la ligne prise contre la ligne de CLÔTURE, en points.
 
@@ -1211,6 +1268,8 @@ def main(argv):
         chaine(rest)
     elif cmd == "noms":
         noms()
+    elif cmd == "marche":
+        marche(rest)
     elif cmd == "nba":
         nba(rest)
     elif cmd == "ai":
