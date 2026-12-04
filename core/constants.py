@@ -591,15 +591,21 @@ WIZ_TITULAIRE_PART = 0.5           # « titulaire habituel » : a joué la moiti
 WIZ_VOTES_MIN = 500                # sous 500 votes, le vote du public n'est pas noté
 WIZ_REESSAI_H = 3                  # un pari resté sans couleur est réétudié après 3 h
 WIZ_MATCHS_PAR_RUN = 12            # et un run n'étudie pas plus de 12 matchs
-WIZ_BUDGET_S = 240                 # ni plus de 4 minutes
+WIZ_BUDGET_S = 180                 # ni plus de 3 minutes : passé ce délai, plus une requête ne part
 # BUDGETS (requêtes par jour, compteurs `daily_quota` PROPRES à Wiz — jamais
 # ceux du règlement, qui lit les mêmes sites). Par match : 1 fiche 365scores
 # + 1 composition LiveScore ; par run et par jour de match : 1 liste par
 # source. Une source qui refuse une fois est coupée pour le reste du run.
 WIZ_BUDGETS = {
     "wiz_espn": 80,                # 1 liste « soccer/all » par jour de match et par run
-    "wiz_s365": 250,               # 1 liste + 1 fiche par match
-    "wiz_livescore": 150,          # 1 liste + 1 composition par match
+    # Relecture du 2026-12-04 : les compteurs sont séparés, mais le SITE voit
+    # la somme (mêmes runners, même signature que le règlement). Un budget de
+    # Wiz ne dépasse donc jamais celui du règlement sur le même site
+    # (365scores 200, LiveScore 300 — gardé par tests/test_wiz_sources.py) :
+    # Wiz n'y est jamais le premier client. Attendu : ~10 matchs/jour
+    # réétudiés toutes les 3 h au pire = 80 fiches + les listes.
+    "wiz_s365": 150,               # 1 liste + 1 fiche par match
+    "wiz_livescore": 120,          # 1 liste + 1 composition par match
     # Bzzoiro Sports Data (BSD), NOUVELLE SOURCE (règle 13, AUDIT.md §3bis) :
     # pronostics football d'un modèle tiers, gratuit sur inscription, clé
     # `BSD_API_KEY` dans app_secrets (jamais dans la CI). Sans clé, Wiz

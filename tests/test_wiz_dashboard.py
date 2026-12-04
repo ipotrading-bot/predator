@@ -149,9 +149,17 @@ class TestLaLectureEstIsolee:
         assert attrapes == ["Exception"]
 
     def test_laccueil_pose_la_pastille_une_fois_et_en_dernier(self):
-        appels = [n for n in ast.walk(_fonction("dashboard"))
+        """En DERNIER : la dernière instruction du bloc de lecture de la
+        route, après les paris, leur tri et la date du scan — rien de ce qui
+        fait la page ne dépend de Wiz ni ne passe après lui."""
+        route = _fonction("dashboard")
+        appels = [n for n in ast.walk(route)
                   if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_poser_wiz"]
         assert len(appels) == 1
+        lecture = next(n for n in route.body if isinstance(n, ast.Try))
+        bloc = next(n for n in lecture.body if isinstance(n, ast.If)).body      # `if sb:`
+        dernier = bloc[-1]
+        assert isinstance(dernier, ast.Expr) and dernier.value is appels[0]
 
     def test_lapi_des_signaux_ne_porte_rien_de_wiz(self):
         source = ast.get_source_segment(INDEX_PY, _route("/api/signals"))
@@ -180,6 +188,20 @@ class TestLaLectureEstIsolee:
                                    sql, re.MULTILINE))
         lues = {c.strip() for c in V.COLONNES_AVIS.split(",")}
         assert lues <= declarees and {"signal_id", "couleur", "arguments"} <= lues
+
+    def test_le_dashboard_ne_demande_que_des_colonnes_publiques(self):
+        """La clé publique lit `wiz_avis` PAR COLONNE (les faits bruts n'en
+        sont pas) : un `select("*")` ou une colonne non accordée serait
+        refusé par la base, et la page resterait vide sans rien dire."""
+        sql = (RACINE / "sql/migrate_v10_27_wiz_avis.sql").read_text(encoding="utf-8")
+        publiques = {c.strip() for c in re.search(
+            r"GRANT SELECT \(([^)]*)\)\s+ON TABLE public\.wiz_avis TO anon", sql).group(1).split(",")}
+        assert "faits" not in publiques
+        demandees = {c.strip() for c in V.COLONNES_AVIS.split(",")}
+        for liste in re.findall(r'table\("wiz_avis"\)\s*\.select\("([^"]+)"\)', INDEX_PY):
+            demandees |= {c.strip() for c in liste.split(",")}
+        assert demandees <= publiques and "*" not in demandees
+        assert INDEX_PY.count('table("wiz_avis")') == 2          # l'accueil et la page : les deux sont lues ci-dessus
 
 
 # ── 3. la page /wiz ───────────────────────────────────────────────────────

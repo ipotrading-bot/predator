@@ -120,6 +120,14 @@ class TestLesBudgetsSontCeuxDeWiz:
             assert compartiment.startswith("wiz_") and budget == C.WIZ_BUDGETS[compartiment]
         assert {c for _, c, _, _ in p.appels} == {"wiz_espn", "wiz_s365", "wiz_livescore"}
 
+    def test_wiz_nest_jamais_le_premier_client_dun_site_du_reglement(self):
+        """Des compteurs séparés n'isolent pas un bannissement : le site voit
+        la SOMME. Le budget de Wiz ne dépasse pas celui du règlement sur le
+        même site (relecture du 2026-12-04)."""
+        from core import score_sources as ss
+        assert C.WIZ_BUDGETS["wiz_s365"] <= ss.SCORES365_DAILY_BUDGET
+        assert C.WIZ_BUDGETS["wiz_livescore"] <= ss.LIVESCORE_DAILY_BUDGET
+
     def test_tous_les_budgets_declares_sont_des_compartiments_wiz(self):
         assert C.WIZ_BUDGETS and all(k.startswith("wiz_") and 0 < v <= 500 for k, v in C.WIZ_BUDGETS.items())
 
@@ -257,6 +265,16 @@ class TestLesAbsents:
         ("Josip Stanišić", "Stanisic", True),
         ("Harry Kane", "Harry Maguire", False),
         ("Kim Min-jae", "Lee Kang-in", False),
+        ("Kim Min-jae", "Min-jae Kim", True),
+        ("Vinicius Junior", "Vinicius", True),
+        # Relecture du 2026-12-04 : le nom de famille seul confondait deux joueurs.
+        ("Bernardo Silva", "Thiago Silva", False),
+        ("Pedro Neto", "João Pedro", False),
+        ("Bernardo Silva", "B. Silva", True),
+        # Double nom espagnol, vu sur Alavés–Espanyol le 2026-12-04.
+        ("Álex Calatrava", "Álex Calatrava Torrado", True),
+        ("Facundo Garcés", "Facundo Garces", True),
+        ("João Pedro", "João Félix", False),
         ("", "Kane", False),
     ])
     def test_meme_joueur(self, a, b, attendu):
@@ -272,6 +290,26 @@ class TestLesAbsents:
     def test_une_composition_livescore_incomplete_ne_recoupe_rien(self):
         assert S.absents_livescore({"Lu": [{"Tnb": 1, "IS": []}]}) is None
         assert S.absents_livescore(_compo_ls(["Harry Kane"], [])) == {"dom": ["Harry Kane"], "ext": []}
+
+    def test_un_bloc_dabsents_manquant_nest_pas_zero_absent(self):
+        """Mesuré le 2026-12-04 (Galatasaray–Rizespor) : composition pas
+        encore publiée, les deux camps sans `IS`. Lue comme « zéro absent »,
+        elle recoupait du vide et figeait un jaune."""
+        pas_publiee = {"Lu": [{"Tnb": 1, "Ps": [{}]}, {"Tnb": 2, "Ps": [{}]}]}
+        un_camp = {"Lu": [{"Tnb": 1, "IS": [{"Fn": "Harry", "Ln": "Kane"}], "Ps": []}, {"Tnb": 2, "Ps": []}]}
+        assert S.absents_livescore(pas_publiee) is None
+        assert S.absents_livescore(un_camp) is None
+        assert S.absents_livescore({"Lu": [{"Tnb": 1, "IS": []}, {"Tnb": 2, "IS": []}]}) == {"dom": [], "ext": []}
+
+    def test_passe_lecheance_plus_rien_ne_part(self, porte):
+        p = porte(COMPLET)
+        S.reset(budget_s=0)
+        assert S.hors_delai() and S._lire("espn", "https://exemple.invalid/x", "espn") is None
+        assert S._bsd_lire("https://exemple.invalid/x", "cle") is None
+        faits, etats = S.faits_du_match("soccer", "Brentford", "Manchester City", HEURE)
+        assert faits == {} and S.coupees() == set() and p.appels == []
+        S.reset()
+        assert not S.hors_delai()
 
 
 class TestBSD:

@@ -36,8 +36,11 @@ TROIS GARDES :
      une source qui ne répond pas UNE fois est coupée pour le reste du run.
 
 ⚠️ CGU : 365scores et LiveScore sont des API non documentées (même zone
-grise que le règlement) ; les faits servent à un avis interne, jamais
-republiés. BSD : licence 4.0 du 2026-10-01, usage et analyses dérivées
+grise que le règlement) ; les faits servent à un avis interne. Les faits
+BRUTS (noms des absents, décompte des votes) vont dans la colonne
+`wiz_avis.faits`, que la clé publique ne peut pas lire (sql/migrate_v10_27) :
+seuls les libellés chiffrés (« Absents titulaires 2 · adverse 0 ») sont
+visibles sur le dashboard. BSD : licence 4.0 du 2026-10-01, usage et analyses dérivées
 autorisés, aucune garantie de disponibilité.
 """
 from __future__ import annotations
@@ -45,6 +48,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -72,12 +76,22 @@ _MOT = re.compile(r"[a-z0-9]+")
 # État d'UN run : listes du jour déjà lues, sources coupées.
 _CACHE: dict = {}
 _COUPEES: set = set()
+_ECHEANCE: list = [None]           # instant `time.monotonic()` après lequel plus rien ne part
 
 
-def reset() -> None:
-    """Oublie les listes lues et les coupures (début de run, tests)."""
+def reset(budget_s: float | None = None) -> None:
+    """Oublie les listes lues et les coupures (début de run, tests). Avec
+    `budget_s`, plus AUCUNE requête ne part passé ce délai : le run ne peut
+    dépasser son budget que de la requête en cours (relecture du 2026-12-04 :
+    le budget n'était vérifié qu'entre deux matchs, et un match aux sources
+    lentes pouvait en coûter presque autant à lui seul)."""
     _CACHE.clear()
     _COUPEES.clear()
+    _ECHEANCE[0] = None if budget_s is None else time.monotonic() + float(budget_s)
+
+
+def hors_delai() -> bool:
+    return _ECHEANCE[0] is not None and time.monotonic() >= _ECHEANCE[0]
 
 
 def coupees() -> set:
@@ -91,7 +105,7 @@ def _lire(source: str, url: str, voie: str | None = None) -> dict | None:
     (`wiz_<source>`) ; `voie` est le nom que `core.net` connaît (« espn »,
     « livescore ») quand la source en a un. None sur panne, budget atteint ou
     source déjà coupée — et la première panne coupe la source pour le run."""
-    if source in _COUPEES:
+    if source in _COUPEES or hors_delai():
         return None
     compartiment = f"wiz_{source}"
     data = _get_json(url, compartiment, C.WIZ_BUDGETS[compartiment], voie)
@@ -295,9 +309,16 @@ def _ls_liste(jour: str) -> list | None:
 def absents_livescore(composition: dict) -> dict | None:
     """{"dom": [noms], "ext": [noms]} depuis une composition LiveScore (bloc
     `IS` de chaque camp, `Tnb` 1 = domicile). None si la composition ne porte
-    pas les deux camps. Pur."""
+    pas les deux camps AVEC leur bloc `IS`. Pur.
+
+    Un bloc ABSENT n'est pas « zéro absent » (mesuré le 2026-12-04 :
+    Galatasaray–Rizespor, composition pas encore publiée, les deux camps
+    réduits à `Ps` + `Tnb`, sans `IS` ; Alavés–Espanyol et Bayern–Paderborn,
+    publiées, portent `IS` des deux côtés). Lu comme une liste vide, il
+    « recoupait » zéro absent, donnait un jaune, et le jaune était figé : le
+    pari n'était plus jamais réétudié. Même règle que `absents_365`."""
     camps = {t.get("Tnb"): t for t in composition.get("Lu") or [] if isinstance(t, dict)}
-    if 1 not in camps or 2 not in camps:
+    if any(n not in camps or not isinstance(camps[n].get("IS"), list) for n in (1, 2)):
         return None
     return {cle: [f"{j.get('Fn') or ''} {j.get('Ln') or ''}".strip() for j in camps[n].get("IS") or []]
             for cle, n in (("dom", 1), ("ext", 2))}
@@ -321,13 +342,30 @@ def composition_livescore(home: str, away: str, jours: list) -> tuple[str, dict 
 
 
 def meme_joueur(nom_a: str, nom_b: str) -> bool:
-    """Deux écritures du même joueur : le NOM DE FAMILLE (dernier mot) de
-    l'une figure dans l'autre, dans un sens ou dans l'autre — « Harry Kane » /
-    « Kane », « Oliver Batista Meier » / « O. Meier ». Pur."""
+    """Deux écritures du même joueur. Pur.
+      · l'une tient en UN mot (« Kane », « Vinicius ») : ce mot figure dans
+        l'autre ;
+      · sinon les mêmes mots dans un autre ordre (« Kim Min-jae » /
+        « Min-jae Kim »), ou la même INITIALE de prénom et le nom de famille
+        du plus court (son dernier mot) présent dans le plus long, hors
+        prénom — « Oliver Batista Meier » / « O. Meier », et le double nom
+        espagnol « Álex Calatrava » / « Álex Calatrava Torrado » (vu sur
+        Alavés–Espanyol le 2026-12-04 : exiger le même DERNIER mot perdait
+        ce joueur).
+    Le nom de famille seul ne suffit pas entre deux noms complets : il
+    confondait Bernardo Silva et Thiago Silva, et « un mot de l'un dans
+    l'autre » confondait Pedro Neto et João Pedro (relecture du 2026-12-04).
+    Un doute = pas recoupé, donc pas de poids."""
     a, b = _MOT.findall(_fold(nom_a)), _MOT.findall(_fold(nom_b))
     if not a or not b:
         return False
-    return (len(a[-1]) >= 3 and a[-1] in b) or (len(b[-1]) >= 3 and b[-1] in a)
+    if len(a) == 1 or len(b) == 1:
+        court, long_ = (a, b) if len(a) == 1 else (b, a)
+        return len(court[0]) >= 3 and court[0] in long_
+    if sorted(a) == sorted(b):
+        return True
+    court, long_ = (a, b) if len(a) <= len(b) else (b, a)
+    return a[0][0] == b[0][0] and len(court[-1]) >= 3 and court[-1] in long_[1:]
 
 
 def recouper(absents: dict, seconde: dict | None) -> dict:
@@ -357,7 +395,7 @@ def _bsd_lire(url: str, cle: str) -> dict | list | None:
     """GET JSON authentifié, au compte `wiz_bsd`. `_get_json` ne sait pas
     porter un en-tête d'autorisation : c'est la SEULE lecture de Wiz qui ne
     passe pas par lui. None sur toute panne, jamais d'exception."""
-    if "bsd" in _COUPEES:
+    if "bsd" in _COUPEES or hors_delai():
         return None
     if daily_quota.spent("wiz_bsd") >= C.WIZ_BUDGETS["wiz_bsd"]:
         log.warning("wiz_sources[wiz_bsd]: budget journalier atteint — requête sautée")

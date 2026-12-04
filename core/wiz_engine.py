@@ -50,7 +50,8 @@ POUR, CONTRE, NEUTRE = "pour", "contre", "neutre"
 FAMILLES_DECISIVES = ("modele", "absents")
 FAMILLES_NEUTRES = ("forme", "bilan", "votes")
 MARCHES = ("h2h", "spreads_home", "spreads_away", "totals_over", "totals_under")
-BUTS_MAX = 10                        # grille de scores 0..10 : la queue pèse < 1e-6
+BUTS_MAX = 10                        # grille de scores 0..10
+BUTS_ATTENDUS_MAX = 4.0              # au-delà la grille perd trop : 0,3 % de queue à 4, 1,4 % à 5
 
 
 # ── ce que le moteur lit d'un pari ────────────────────────────────────────
@@ -105,7 +106,9 @@ def probabilite_poisson(vue: dict, buts_dom: float, buts_ext: float) -> float | 
         ld, le = float(buts_dom), float(buts_ext)
     except (TypeError, ValueError):
         return None
-    if not (0.0 < ld < 8.0 and 0.0 < le < 8.0):
+    # La grille s'arrête à BUTS_MAX : au-delà de BUTS_ATTENDUS_MAX par camp
+    # elle tronque une part visible de la loi, on ne calcule pas.
+    if not (0.0 < ld <= BUTS_ATTENDUS_MAX and 0.0 < le <= BUTS_ATTENDUS_MAX):
         return None
     gagne = perd = 0.0
     loi_d, loi_e = _loi(ld), _loi(le)
@@ -283,11 +286,19 @@ def score(args: list[dict]) -> int:
 
 
 def avis(vue: dict, faits: dict) -> dict:
-    """{couleur, score, arguments, version}. `couleur` vaut None quand aucune
-    famille qui pèse n'a été lue : l'avis n'existe pas encore."""
+    """{couleur, score, arguments, version}. `couleur` vaut None quand ce
+    qu'il faut pour juger n'a pas été lu : l'avis n'existe pas encore.
+
+    CE QU'IL FAUT : sur un pari qui a un CAMP (1X2, handicap), la famille
+    « absents » lue en entier — c'est la seule qui peut faire un vert ou un
+    rouge (un modèle pèse 1 au plus). Avant le 2026-12-04 (relecture), un
+    modèle lu seul suffisait : il donnait un jaune, le jaune était figé, et
+    les absents lus au run suivant ne pouvaient plus rien colorer. Sur un
+    total (aucun camp, les absents ne pèsent pas), une famille lue suffit."""
     args = arguments(vue, faits)
     total = score(args)
-    if not any(a["lu"] for a in args):
+    lues = {a["famille"] for a in args if a["lu"]}
+    if not lues or (camp(vue) is not None and "absents" not in lues):
         couleur = None
     elif total >= C.WIZ_SEUIL_COULEUR:
         couleur = VERT

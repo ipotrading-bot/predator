@@ -71,6 +71,10 @@ class TestCeQueWizLitEtEcrit:
 
     @pytest.mark.parametrize("fichier", FICHIERS_WIZ)
     def test_il_necrit_que_sa_table(self, fichier):
+        """Par le client Supabase. Les compteurs de requêtes (`daily_quota`,
+        clés `quota_wiz_*` de `meta`) sont l'autre écriture, documentée, et
+        ce test ne la voit pas : elle est bornée aux compartiments `wiz_*`
+        par tests/test_wiz_sources.py::TestLesBudgetsSontCeuxDeWiz."""
         source = (RACINE / fichier).read_text(encoding="utf-8")
         tables = set(re.findall(r"""\.table\(\s*["']?(\w+)""", source))
         assert tables <= {"signals", "TABLE"}, tables
@@ -105,10 +109,15 @@ class _Requete:
             raise RuntimeError('relation "wiz_avis" does not exist')
         if "select" in noms:
             return type("R", (), {"data": self.base.lectures.get(self.table, [])})()
-        return type("R", (), {"data": []})()
+        # PostgREST rend les lignes touchées : aucune quand le filtre
+        # « couleur nulle » n'a rien trouvé (`recriture_vide`).
+        touchees = [] if ("update" in noms and self.base.recriture_vide) else [{}]
+        return type("R", (), {"data": touchees})()
 
 
 class _Base:
+    recriture_vide = False
+
     def __init__(self, lectures, casse=False):
         self.lectures, self.casse, self.journal = lectures, casse, []
 
@@ -177,15 +186,81 @@ class TestQuiEstEtudie:
 
 
 class TestLEcriture:
+    AVIS = {"couleur": "jaune", "score": 0, "version": "wiz-1", "arguments": [
+        {"famille": "absents", "sens": "neutre", "poids": 0, "lu": True, "libelle": "Absents titulaires 1 · adverse 0",
+         "source": "365scores+livescore", "valeur": {"noms_selection": ["Harry Kane"], "net": -1}},
+        {"famille": "votes", "sens": "neutre", "poids": 0, "lu": False, "libelle": "Votes 69 % (4 725)",
+         "source": "365scores", "valeur": {"part": 69.0, "n": 4725}}]}
+
     def test_la_ligne_porte_le_coupon_lavis_et_les_sources(self):
-        avis = {"couleur": "jaune", "score": 0, "arguments": [{"famille": "absents"}], "version": "wiz-1"}
-        ligne = run_wiz.ligne_avis(_sig(7), avis, {"espn": "lu"}, 2, MAINTENANT)
+        ligne = run_wiz.ligne_avis(_sig(7), self.AVIS, {"espn": "lu"}, 2, MAINTENANT)
         assert ligne == {"signal_id": 7, "match": "Brentford vs Manchester City",
                          "selection_name": "Brentford", "market_key": "h2h", "sport": "soccer",
                          "league": "Premier League", "match_time": _sig(7)["match_time"], "cote_vue": 2.1,
-                         "couleur": "jaune", "score": 0, "arguments": [{"famille": "absents"}],
+                         "couleur": "jaune", "score": 0,
+                         "arguments": [
+                             {"famille": "absents", "sens": "neutre", "poids": 0, "lu": True,
+                              "libelle": "Absents titulaires 1 · adverse 0", "source": "365scores+livescore"},
+                             {"famille": "votes", "sens": "neutre", "poids": 0, "lu": False,
+                              "libelle": "Votes 69 % (4 725)", "source": "365scores"}],
+                         "faits": {"absents": {"noms_selection": ["Harry Kane"], "net": -1},
+                                   "votes": {"part": 69.0, "n": 4725}},
                          "sources": {"espn": "lu"}, "version": "wiz-1", "essais": 2,
                          "etudie_at": MAINTENANT.isoformat()}
+
+    def test_les_faits_bruts_ne_sont_jamais_dans_la_colonne_publique(self):
+        """Les noms des absents et le décompte des votes viennent de sites
+        tiers : ils vont dans `faits`, que la clé publique ne lit pas."""
+        ligne = run_wiz.ligne_avis(_sig(7), self.AVIS, {}, 1, MAINTENANT)
+        assert "Harry Kane" not in str(ligne["arguments"]) and "Harry Kane" in str(ligne["faits"])
+        assert all("valeur" not in a for a in ligne["arguments"])
+        sql = TestLaMigration.CODE
+        publiques = re.search(r"GRANT SELECT \(([^)]*)\)\s+ON TABLE public\.wiz_avis TO anon, authenticated",
+                              sql).group(1)
+        publiques = {c.strip() for c in publiques.split(",")}
+        assert "faits" not in publiques and publiques == set(ligne) - {"faits"}
+
+    @pytest.mark.parametrize("etats, dans_h, figee", [
+        ({"365scores": "lu", "livescore": "lu", "bsd": "sans_cle"}, 20, True),
+        ({"365scores": "lu", "livescore": "lu", "bsd": "muette"}, 20, False),   # il reste un essai : on attend
+        ({"365scores": "muette"}, 20, False),
+        ({"365scores": "lu", "livescore": "lu", "bsd": "muette"}, 2, True),     # dernier essai : avec ce qui est lu
+        ({"espn": "muette", "365scores": "lu", "livescore": "lu"}, 20, True),   # ESPN ne pèse pas
+        ({"365scores": "lu", "livescore": "introuvable"}, 20, True),            # le moteur a déjà tranché
+    ])
+    def test_une_source_muette_ne_fige_pas_la_couleur_tant_quil_reste_un_essai(self, etats, dans_h, figee):
+        """Relecture du 2026-12-04 : une source coupée UNE fois figeait
+        jusqu'à 12 matchs sur des faits incomplets."""
+        ligne = run_wiz.ligne_avis(_sig(7, dans_h=dans_h), self.AVIS, etats, 1, MAINTENANT)
+        assert ligne["couleur"] == ("jaune" if figee else None)
+        assert ligne["score"] == 0 and ligne["arguments"]                       # le reste est gardé
+
+    def test_un_avis_sans_couleur_ne_se_fige_pas(self):
+        assert run_wiz.a_figer({"couleur": None}, {}, MAINTENANT + timedelta(hours=1), MAINTENANT) is False
+        assert set(run_wiz.SOURCES_QUI_PESENT) <= {"espn", "365scores", "livescore", "bsd"}
+        assert "espn" not in run_wiz.SOURCES_QUI_PESENT
+
+    def test_une_recriture_qui_ne_touche_rien_nest_pas_comptee_ecrite(self, monde):
+        """Un autre run a coloré le pari entre la lecture et l'écriture : le
+        filtre en base ne récrit rien, ce n'est ni un avis écrit ni un échec."""
+        ancien = (MAINTENANT - timedelta(hours=C.WIZ_REESSAI_H + 1)).isoformat()
+        base = monde([_sig(1)], avis=[{"signal_id": 1, "couleur": None, "etudie_at": ancien, "essais": 1}])
+        base.recriture_vide = True
+        assert run_wiz._ecrire(base, {"signal_id": 1}, existe=True) is None
+        assert run_wiz._ecrire(base, {"signal_id": 1}, existe=False) is True
+        assert run_wiz.run() == 0
+
+    def test_la_table_nest_lue_que_pour_les_paris_etudiables(self, monde):
+        base = monde([_sig(1), _sig(2, sport="tennis"), _sig(3, dans_h=-2)])
+        run_wiz.run()
+        lus = [ops for t, ops in base.journal if t == run_wiz.TABLE and ops[0][0] == "select"]
+        assert [o[1] for o in lus[0] if o[0] == "in_"] == [("signal_id", [1])]
+
+    def test_un_pari_illisible_en_tete_ne_fait_pas_sauter_le_match(self, monde):
+        base = monde([_sig(1, market_key="btts_yes"), _sig(2)])
+        assert run_wiz.run() == 0
+        ecrits = [ops[0][1][0]["signal_id"] for _t, ops in base.ecritures()]
+        assert ecrits == [2] and len(base.etudies) == 1
 
     def test_un_premier_avis_est_insere(self, monde):
         base = monde([_sig(1)])
@@ -254,11 +329,25 @@ class TestLeJob:
             if autre.name != "closing_line.yml":
                 assert "run_wiz" not in autre.read_text(encoding="utf-8"), autre.name
 
-    def test_il_ne_peut_ni_rougir_ni_retenir_le_workflow(self):
+    def test_il_ne_peut_pas_rougir_le_workflow(self):
         job = self._job()
         assert "continue-on-error: true" in job and "needs:" not in job
-        assert int(re.search(r"timeout-minutes: (\d+)", job).group(1)) <= 10
         assert "run: python run_wiz.py" in job
+
+    def test_il_rend_le_groupe_bien_avant_le_run_suivant(self):
+        """Le groupe `predator-closing-line` est posé au niveau du WORKFLOW :
+        un run ne le rend qu'une fois le job Wiz fini. La capture tourne
+        toutes les 20 min ; Wiz s'arrête de lui-même, l'étape est coupée, et
+        la somme reste loin de la cadence."""
+        job = self._job()
+        code = "\n".join(l for l in job.splitlines() if not l.lstrip().startswith("#"))
+        etape = code[code.index("Étudier les paris envoyés"):]
+        coupe_etape = int(re.search(r"timeout-minutes: (\d+)", etape).group(1))
+        coupe_job = int(re.search(r"timeout-minutes: (\d+)", code).group(1))
+        cadence = int(re.search(r"cron: '\d+,(\d+),", self.WORKFLOW).group(1)) - \
+            int(re.search(r"cron: '(\d+),", self.WORKFLOW).group(1))
+        assert C.WIZ_BUDGET_S <= 180 and C.WIZ_BUDGET_S / 60 < coupe_etape <= 5
+        assert coupe_etape < coupe_job <= 8 < cadence / 2
 
     def test_il_ne_recoit_que_supabase(self):
         from scripts import ci_env
@@ -282,10 +371,21 @@ class TestLaMigration:
     def test_la_table_est_fermee_en_ecriture(self):
         assert "ALTER TABLE public.wiz_avis ENABLE ROW LEVEL SECURITY" in self.CODE
         assert "REVOKE ALL ON TABLE public.wiz_avis FROM anon, authenticated" in self.CODE
-        assert "GRANT SELECT ON TABLE public.wiz_avis TO anon, authenticated" in self.CODE
+        # Lecture publique PAR COLONNE (jamais un droit de table : `faits` n'en est pas).
+        assert "GRANT SELECT ON TABLE" not in self.CODE
+        droits = re.findall(r"GRANT\s+(\w+)[^;]*TO anon, authenticated", self.CODE)
+        assert droits == ["SELECT"]
         ecritures = re.findall(r"FOR (INSERT|UPDATE|DELETE|ALL)\s+TO (\w+)", self.CODE)
         assert ecritures and all(role == "service_role" for _, role in ecritures)
-        assert "FOR DELETE" not in self.CODE                      # un avis ne se supprime pas (règle 9)
+
+    def test_le_code_de_wiz_ne_supprime_aucun_avis(self):
+        """Règle 9. La base ne peut pas le garantir (`service_role` contourne
+        la RLS, une policy absente ne l'arrête pas) : la garantie est dans le
+        CODE, qui n'appelle aucune suppression."""
+        for fichier in FICHIERS_WIZ + ("core/wiz_view.py", "api/index.py"):
+            source = (RACINE / fichier).read_text(encoding="utf-8")
+            assert not re.search(r"wiz_avis[^\n]*\.delete\(|TABLE\)[^\n]*\.delete\(", source), fichier
+        assert ".delete(" not in (RACINE / "run_wiz.py").read_text(encoding="utf-8")
 
     def test_lavis_survit_au_pari(self):
         """Pas de clé étrangère : la purge et l'archivage des paris ne butent

@@ -152,7 +152,35 @@ class TestCeQuiPese:
         camp gagne PLUS que prévu. Il lui faut un second argument."""
         assert C.WIZ_SEUIL_COULEUR >= 2
         for modele in (_modele(0.95, 0.02), _modele(0.02, 0.95)):
-            assert W.avis(_pari("h2h", "Brentford"), {"modele": modele})["couleur"] == W.JAUNE
+            avec = W.avis(_pari("h2h", "Brentford"), {"modele": modele, "absents": _absents(0, 0)})
+            assert avec["couleur"] == W.JAUNE and abs(avec["score"]) == 1
+
+    def test_sans_les_absents_un_pari_a_camp_na_pas_davis(self):
+        """Relecture du 2026-12-04 : un modèle lu seul donnait un jaune, le
+        jaune était figé, et les absents lus au run suivant ne coloraient
+        plus rien. Sans la seule famille qui peut colorer, pas d'avis : le
+        pari sera réétudié."""
+        for marche, selection in (("h2h", "Brentford"), ("spreads_away", "Manchester City -0.5")):
+            for absents in (None, _absents(4, 0, recoupe=False)):
+                faits = {"modele": _modele(0.95, 0.02)}
+                if absents:
+                    faits["absents"] = absents
+                a = W.avis(_pari(marche, selection), faits)
+                assert a["couleur"] is None and a["arguments"], (marche, absents)
+
+    def test_un_total_a_un_avis_des_quune_famille_est_lue(self):
+        vue = _pari("totals_over", "Over 2.5", cote=2.0)
+        assert W.avis(vue, {"modele": _modele(buts_dom=3.0, buts_ext=2.5)})["couleur"] == W.JAUNE
+        assert W.avis(vue, {"absents": _absents(1, 0)})["couleur"] == W.JAUNE
+        assert W.avis(vue, {"absents": _absents(1, 0, recoupe=False)})["couleur"] is None
+
+    def test_au_dela_de_quatre_buts_attendus_la_grille_ne_calcule_pas(self):
+        vue = _pari("totals_over", "Over 2.5", cote=2.0)
+        assert W.probabilite_poisson(vue, 4.0, 1.0) is not None
+        assert W.probabilite_poisson(vue, 4.1, 1.0) is None
+        assert W.probabilite_poisson(vue, 1.0, 7.9) is None
+        # La borne tient sa promesse : la queue hors grille reste sous 0,5 %.
+        assert 1 - sum(W._loi(W.BUTS_ATTENDUS_MAX)) < 0.005
 
     def test_les_absents_pesent_par_ecart_entre_les_camps(self):
         vue = _pari("h2h", "Manchester City")                           # mise sur l'extérieur

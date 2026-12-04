@@ -5165,6 +5165,27 @@ CE QUI A ÉTÉ CONSTRUIT (`core/constants.py`, bloc Wiz, porte la règle) :
   arguments dépliables. Menu à quatre entrées. Rien dans `/api/signals`,
   rien dans Telegram. Gardien : `tests/test_wiz_dashboard.py`.
 
+RELECTURE INDÉPENDANTE avant fusion (même jour) — aucun défaut qui touche
+le pipeline, mais trois façons de FIGER un avis rendu sur du vide, corrigées :
+- LiveScore n'envoie pas de bloc d'absents (`IS`) tant que la composition
+  n'est pas publiée (mesuré : Galatasaray–Rizespor, les deux camps réduits à
+  `Ps` + `Tnb`). Lu comme une liste vide, il « recoupait » zéro absent,
+  donnait un jaune, et le jaune était figé. Un bloc absent n'est plus zéro
+  absent : pas de recoupement, pas de couleur, pari réétudié.
+- Un modèle lu seul donnait un jaune figé ; les absents lus au run suivant
+  ne coloraient plus rien. Sur un pari qui a un camp, pas d'avis sans les
+  absents lus des deux sources.
+- Une source qui pèse muette UNE fois : la couleur n'est plus posée tant
+  qu'il reste un essai avant le coup d'envoi (`run_wiz.a_figer`).
+Et, dans le même correctif : plus aucune requête passé le budget de 3 min
+(il n'était vérifié qu'entre deux matchs) et étape coupée à 5 min — le
+groupe `predator-closing-line` est rendu bien avant le run suivant (un run
+toutes les 20 min, 12 à 22 s chacun, mesuré) ; budgets de Wiz jamais
+au-dessus de ceux du règlement sur le même site (le site voit la somme) ;
+faits bruts (noms des absents, votes) dans une colonne `faits` que la clé
+publique ne lit pas ; deux joueurs de même nom de famille ne se recoupent
+plus (Bernardo Silva / Thiago Silva).
+
 CE QUE CELA DONNE, dit d'avance : un TOTAL n'a pas de camp, il reste jaune ;
 sans clé BSD, seul un écart de 4 titulaires absents colore. La couleur est
 une HYPOTHÈSE affichée, pas un filtre : un rouge n'empêche rien, et les

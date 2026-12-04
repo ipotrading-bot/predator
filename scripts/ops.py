@@ -479,7 +479,8 @@ def wiz(args):
 
     print(f"\n{'':<26}{'avis':>5}  {'réglés':>6}  {'bilan':<7} {'réussite':>8}  {'Wilson 95 %':<15}  "
           f"{'pt mort':>7}  {'cote':>5}  {'z/annoncé':>6}")
-    for couleur in ("vert", "jaune", "rouge"):
+    from core.wiz_view import COULEURS                              # noqa: E402
+    for couleur in COULEURS:
         print(_ligne(couleur, [r for r in colores if r["couleur"] == couleur]))
     print(_ligne("sans couleur", [r for r in avis if not r.get("couleur")]))
     for famille in ("modele", "absents"):
@@ -523,7 +524,16 @@ def _wiz_essai(args):
         spent = staticmethod(lambda _b: 0)
         add = staticmethod(lambda _b, _n: None)
 
+    _bsd_reel = wiz_sources._bsd_lire
+
+    def _bsd_compte(url, cle):                                     # BSD sous le même plafond d'essai
+        if requetes["n"] >= WIZ_ESSAI_REQUETES:
+            return None
+        requetes["n"] += 1
+        return _bsd_reel(url, cle)
+
     wiz_sources._get_json = _lecture_directe
+    wiz_sources._bsd_lire = _bsd_compte
     wiz_sources.daily_quota = _SansCompteur
     wiz_sources.reset()
     lignes = sb_sql(f"select {run_wiz.COLONNES_SIGNAL} from signals "
