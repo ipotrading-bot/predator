@@ -379,6 +379,49 @@ LIGUES_RETIREES: dict[str, str] = {
     "soccer_brazil_campeonato": "2026-12-01 — décision opérateur : Série A 9-11, −4,79 u sur 20 réglés, marché contre nous (dérive −1,59 %)",
 }
 
+# Ligues SUSPENDUES : sorties de l'achat OddsAPI POUR UN TEMPS, avec la date à
+# laquelle la question de la réactivation est posée à l'opérateur. Différence
+# avec LIGUES_RETIREES : la clé RESTE dans SPORT_KEYS (Kelly, seuil, affichage,
+# règlement — rien ne bouge), elle n'est simplement plus appelée : ni pré-vol,
+# ni achat, ni achat différé, ni exemption de closing line (la garde est en
+# tête de la boucle d'achat de `fetch_odds`). Ses crédits ne sont pas
+# réservés : l'allocation du jour reste la même et va aux ligues encore
+# achetées, et son poids sort de `scan_windows.weekday_weight`.
+# RIEN ne se rouvre seul : retirer la ligne = instruction opérateur (règle 11).
+# `run_engine._demander_reactivation` pose la question UNE fois sur Telegram
+# à la date `revue`. Gardien : tests/test_nba_suspendue.py.
+LIGUES_SUSPENDUES: dict[str, dict[str, str]] = {
+    # DÉCISION OPÉRATEUR du 2026-12-04 (« suspendre NBA pour 1 mois car il
+    # perd toujours trop », puis « ne plus utiliser les tokens OddsAPI pour
+    # NBA, réallouer aux autres sports »), règle 11. Mesure du jour, NBA de
+    # saison régulière, recommandés, matchs depuis le 2026-10-20, mise plate,
+    # hors taxe : 31-32, −2,98 u, 49 % [Wilson 37–61] pour un point mort à
+    # 52,2 % ; 14 derniers jours 11-16, −5,66 u ; depuis la réouverture
+    # au-delà de T-6h (2026-12-01) 7-9, −2,53 u. PAS une preuve de perte
+    # (règle 7 : l'intervalle contient le point mort) — une décision de
+    # périmètre. Le juge du dépôt dit même l'inverse (`ops.py nba 30`, lu le
+    # 2026-12-04, 150/150 paris mesurés) : les 42 recommandés ont pris
+    # +0,62 point sur la ligne de clôture (t +2,6) pour un bilan de 20-22 ; les
+    # 108 fantômes +0,94 point (t +5,6), 62-46. À relire le jour de la revue.
+    # Pendant la suspension, tout signal NBA qu'une source gratuite
+    # présenterait encore (odds-api.io, Matchbook, Smarkets) est FANTÔME
+    # `nba_suspendue` (run_engine.NBA_SUSPENDUE) : mesuré, réglé, pas envoyé.
+    # REVUE le 2027-01-02 : poser la question à l'opérateur (réactiver ou non),
+    # chiffres des fantômes `nba_suspendue` à l'appui s'il y en a.
+    "basketball_nba": {
+        "libelle": "NBA",
+        "depuis": "2026-12-04",
+        "revue": "2027-01-02",
+        "motif": "décision opérateur : 31-32, −2,98 u sur 63 réglés de saison régulière",
+    },
+}
+
+
+def ligues_hors_achat() -> frozenset:
+    """Les clés que le scan payant n'appelle plus : retirées ou suspendues.
+    Dérivé des deux registres (règle 6), lu par la pondération des jours."""
+    return frozenset(LIGUES_RETIREES) | frozenset(LIGUES_SUSPENDUES)
+
 
 def sports_payes() -> frozenset:
     """Les sport-types que le scan peut réellement payer. Dérivé de
@@ -1258,7 +1301,13 @@ def fetch_odds(api_key: str | None = None, hours_ahead: int = 24,
     skipped_season = 0
     skipped_policy = 0
     skipped_phantom: list = []
+    suspendues: list = []
     for sport_key, sport_type in keys_to_scan.items():
+        if sport_key in LIGUES_SUSPENDUES:
+            # Avant TOUT appel : ni pré-vol, ni achat, ni différé, ni
+            # exemption de closing line (voir LIGUES_SUSPENDUES).
+            suspendues.append(sport_key)
+            continue
         if not _season_open(sport_key, now):
             skipped_season += 1
             continue
@@ -1316,6 +1365,9 @@ def fetch_odds(api_key: str | None = None, hours_ahead: int = 24,
                  "%d crédits économisés", skipped_empty, len(keys_to_scan),
                  len(skipped_phantom), PLAYABLE_MIN_MINUTES + PLAYABLE_MARGIN_MIN,
                  " ".join(skipped_phantom) or "—", saved)
+    if suspendues:
+        log.info("Suspendue(s) par l'opérateur : %s — 0 crédit, 0 appel "
+                 "(LIGUES_SUSPENDUES, réactivation sur instruction)", " ".join(suspendues))
     if skipped_season:
         log.info("Hors saison : %d ligue(s) avant leur date d'ouverture (SEASON_OPENS) — "
                  "0 crédit, 0 appel", skipped_season)

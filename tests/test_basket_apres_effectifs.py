@@ -40,9 +40,12 @@ class TestRaison:
         assert eng._shadow_reason(_sig("euroleague_basketball", minutes=480)) == "basket_avant_effectifs"
         assert eng._shadow_reason(_sig(minutes=eng.BASKET_AVANT_EFFECTIFS_MIN + 1)) == "basket_avant_effectifs"
 
-    def test_la_nba_de_saison_reguliere_est_rouverte(self):
+    def test_la_nba_de_saison_reguliere_est_rouverte(self, monkeypatch):
         """2026-12-01, instruction opérateur : critère de réouverture rempli
-        (87 fantômes, z +0,85, dérive +0,35 % depuis l'ouverture)."""
+        (87 fantômes, z +0,85, dérive +0,35 % depuis l'ouverture).
+        Hors suspension (NBA_SUSPENDUE, 2026-12-04) : c'est l'état que la NBA
+        retrouve à son retour — voir tests/test_nba_suspendue.py."""
+        monkeypatch.setattr(eng, "NBA_SUSPENDUE", False)
         for ligue in ("NBA", "USA - NBA"):
             assert eng._shadow_reason(_sig(minutes=600, league=ligue)) is None
             assert eng._shadow_reason(_sig(minutes=1400, league=ligue)) is None
@@ -70,9 +73,11 @@ class TestRaison:
         monkeypatch.setattr(eng, "NBA_AVANT_EFFECTIFS_ROUVERTE", False)
         assert eng._shadow_reason(_sig(minutes=600, league="NBA")) == "basket_avant_effectifs"
 
-    def test_un_fantome_nba_deja_en_base_est_promu_au_rescan(self):
+    def test_un_fantome_nba_deja_en_base_est_promu_au_rescan(self, monkeypatch):
         """Les fantômes NBA posés avant la réouverture ne restent pas
-        orphelins : le scan suivant qui les revoit à plus de 6 h les promeut."""
+        orphelins : le scan suivant qui les revoit à plus de 6 h les promeut.
+        Hors suspension (NBA_SUSPENDUE, 2026-12-04)."""
+        monkeypatch.setattr(eng, "NBA_SUSPENDUE", False)
         sb = _SB(shadow_reason_en_base="basket_avant_effectifs")
         s = _sig(minutes=500, league="NBA")
         raison = eng._shadow_reason(s)

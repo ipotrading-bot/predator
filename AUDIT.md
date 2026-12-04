@@ -94,6 +94,7 @@ C'est le tableau à consulter avant de toucher à quoi que ce soit.
 | Un match réel = UNE ligne de ledger : le jumeau inter-sources est refusé ou promu, jamais inséré (stock nettoyé par `sql/migrate_v10_10`) | `tests/test_ledger_jumeaux.py` |
 | Un match réel = UN pari par famille à l'émission : le jumeau d'une autre source (autre match_id) est refusé, `JUMEAU  |` au log | `tests/test_jumeaux_inter_sources.py` |
 | NHL en saison régulière seulement (décision opérateur 2026-09-30) : type de saison lu sur ESPN, présaison ou saison inconnue écartées | `tests/test_nhl_saison_reguliere.py` |
+| NBA SUSPENDUE (décision opérateur 2026-12-04, question de réactivation le 2027-01-02) : un seul registre `odds_api.LIGUES_SUSPENDUES` — clé gardée dans SPORT_KEYS, zéro appel OddsAPI, poids des jours retiré, signal qui serait parti fantôme `nba_suspendue`, rien ne se rouvre seul | `tests/test_nba_suspendue.py` |
 | NBA en saison régulière seulement (décision opérateur 2026-10-09) : libellé « Preseason » ou type de saison ESPN, présaison ou saison inconnue écartées | `tests/test_nba_saison_reguliere.py` |
 | Un match (match_id) = UN pari par famille côté/total, d'un scan à l'autre ; le premier annoncé tient | `tests/test_incident_2026_09_15.py::TestParisOpposes` |
 | Un seuil appris ne bouge qu'après 20 réglés neufs (`meta.learning_bases_v2`) ; un plafond exige une bande sous son point mort et n ≥ 10 | `tests/test_incident_2026_09_15.py::TestCliquet`, `::TestPlafondEtBandes` |
