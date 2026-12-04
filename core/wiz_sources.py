@@ -61,8 +61,9 @@ from core.score_sources import (ESPN_BASE, _LS_URL, _S365_URL, _apparie, _espn_p
 log = logging.getLogger("PREDATOR.wiz_sources")
 
 LU, INTROUVABLE, MUETTE, SANS_CLE = "lu", "introuvable", "muette", "sans_cle"
-# Match TROUVÉ, mais la source n'a pas encore publié ce qu'on lui demande
-# (LiveScore : bloc d'absents `IS`, qui vient avec la composition). Distinct
+# Match TROUVÉ, mais la source ne publie pas ce qu'on lui demande (LiveScore :
+# bloc d'absents `IS`, réservé aux grands championnats — voir
+# `absents_livescore`). Distinct
 # d'« introuvable » : le 2026-12-04 trois matchs que le règlement trouvait
 # sortaient « introuvable » ici, et rien ne disait qu'il suffisait d'attendre.
 PAS_PUBLIE = "pas_publie"
@@ -313,20 +314,29 @@ def _ls_liste(jour: str) -> list | None:
 
 
 def absents_livescore(composition: dict) -> dict | None:
-    """{"dom": [noms], "ext": [noms]} depuis une composition LiveScore (bloc
-    `IS` de chaque camp, `Tnb` 1 = domicile). None si la composition ne porte
-    pas les deux camps AVEC leur bloc `IS`. Pur.
+    """{"dom": [noms] | None, "ext": [noms] | None} depuis une composition
+    LiveScore (bloc `IS` de chaque camp, `Tnb` 1 = domicile). Un camp SANS
+    bloc vaut None — « pas dit », jamais « zéro absent ». None en tout si
+    aucun des deux camps n'a de bloc, ou s'il manque un camp. Pur.
 
-    Un bloc ABSENT n'est pas « zéro absent » (mesuré le 2026-12-04 :
-    Galatasaray–Rizespor, composition pas encore publiée, les deux camps
-    réduits à `Ps` + `Tnb`, sans `IS` ; Alavés–Espanyol et Bayern–Paderborn,
-    publiées, portent `IS` des deux côtés). Lu comme une liste vide, il
-    « recoupait » zéro absent, donnait un jaune, et le jaune était figé : le
-    pari n'était plus jamais réétudié. Même règle que `absents_365`."""
+    MESURÉ le 2026-12-04, 34 fiches lues :
+      · le bloc n'existe que dans les GRANDS championnats (Premier League,
+        Championship, LaLiga, Serie A, Bundesliga, Ligue 1, Eredivisie), et
+        il y est publié des heures avant le match ;
+      · ailleurs il n'arrive JAMAIS, composition sortie ou match en cours
+        (Süper Lig : Galatasaray à T-11 min, 22 joueurs listés, pas de
+        bloc ; Tchéquie, Pologne, Roumanie, Norvège, Arabie saoudite de
+        même). L'hypothèse « il vient avec la composition » était fausse ;
+      · dans un grand championnat, un camp sans absent n'a PAS de bloc
+        (Telstar–Groningen : Telstar sans bloc et 0 absent chez 365scores,
+        Groningen 3). `recouper` tranche ce cas avec la liste de 365scores.
+    Lu comme une liste vide, un bloc absent « recoupait » zéro absent,
+    donnait un jaune, et le jaune était figé."""
     camps = {t.get("Tnb"): t for t in composition.get("Lu") or [] if isinstance(t, dict)}
-    if any(n not in camps or not isinstance(camps[n].get("IS"), list) for n in (1, 2)):
+    if any(n not in camps for n in (1, 2)) or not any(isinstance(camps[n].get("IS"), list) for n in (1, 2)):
         return None
-    return {cle: [f"{j.get('Fn') or ''} {j.get('Ln') or ''}".strip() for j in camps[n].get("IS") or []]
+    return {cle: ([f"{j.get('Fn') or ''} {j.get('Ln') or ''}".strip() for j in camps[n]["IS"]]
+                  if isinstance(camps[n].get("IS"), list) else None)
             for cle, n in (("dom", 1), ("ext", 2))}
 
 
@@ -376,11 +386,21 @@ def meme_joueur(nom_a: str, nom_b: str) -> bool:
 
 def recouper(absents: dict, seconde: dict | None) -> dict:
     """Marque chaque absent de 365scores `recoupe` s'il figure aussi dans la
-    liste LiveScore du même camp ; `recoupe` (global) dit si la seconde liste
-    a pu être lue. Pur."""
-    sortie = {"recoupe": seconde is not None}
+    liste LiveScore du même camp ; `recoupe` (global) dit si les absents du
+    match sont CONFIRMÉS par la seconde source. Pur.
+
+    Un camp sans liste LiveScore (None) ne bloque pas si 365scores n'y
+    signale PERSONNE : il n'y a rien à confirmer, et le compte de ce camp
+    est zéro quelle que soit la seconde liste (on ne compte que les joueurs
+    vus des deux côtés). Si 365scores y signale quelqu'un, rien n'est
+    confirmé pour ce match. Sans aucune liste LiveScore : rien non plus."""
+    seconde = seconde or {}
+    listes = {cle: seconde.get(cle) for cle in ("dom", "ext")}
+    confirme = any(isinstance(liste, list) for liste in listes.values()) and all(
+        isinstance(listes[cle], list) or not (absents.get(cle) or []) for cle in ("dom", "ext"))
+    sortie = {"recoupe": confirme}
     for cle in ("dom", "ext"):
-        autres = (seconde or {}).get(cle) or []
+        autres = listes[cle] or []
         sortie[cle] = [{**a, "recoupe": any(meme_joueur(a.get("nom") or "", n) for n in autres)}
                        for a in absents.get(cle) or []]
     return sortie
@@ -528,6 +548,8 @@ def faits_du_match(sport: str, home: str, away: str, heure: str) -> tuple[dict, 
         if absents is not None:
             etats["livescore"], seconde = composition_livescore(home, away, jours)
             faits["absents"] = recouper(absents, seconde)
+            if seconde is not None and not faits["absents"]["recoupe"]:
+                etats["livescore"] = PAS_PUBLIE          # un camp sans bloc, où 365scores signale quelqu'un
         etats["bsd"], modele = pronostic_bsd(home, away, jours)
         if modele:
             faits["modele"] = modele

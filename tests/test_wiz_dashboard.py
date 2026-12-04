@@ -393,6 +393,14 @@ class TestLaPageExplique:
             for jargon in ("recoup", "poids", "score", "point mort", "Wilson", "Poisson", "edge", "écart z"):
                 assert jargon not in texte, (jargon, texte)
 
+    def test_la_page_ne_promet_pas_une_confirmation_avant_le_match(self):
+        """Mesuré le 2026-12-04 (34 fiches) : hors grands championnats, la
+        seconde source d'absents ne publie JAMAIS. La page l'avait promis
+        « une heure avant le match » sur la foi d'une seule fiche."""
+        for texte in (V.SANS_VERDICT_ABSENTS, V.SANS_VERDICT, *V.NOTES, *(s for _c, _m, s in V.LEGENDE)):
+            assert "avant le match" not in texte and "réessaie" not in texte, texte
+        assert "grands championnats" in V.SANS_VERDICT_ABSENTS
+
     def test_la_legende_couvre_les_trois_couleurs_et_labsence_davis(self):
         assert [c for c, _m, _s in V.LEGENDE] == [*V.COULEURS, None]
 

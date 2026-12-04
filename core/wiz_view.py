@@ -48,13 +48,15 @@ _ORDRE = {VERT: 3, JAUNE: 2, ROUGE: 1}   # rang d'affichage ; sans avis = 0, en 
 VERDICTS = {VERT: "Favorable : les faits appuient ce pari.",
             JAUNE: "Neutre : rien de net pour ou contre ce pari.",
             ROUGE: "Défavorable : les faits vont contre ce pari."}
-SANS_VERDICT_ABSENTS = ("Pas d'avis : les titulaires absents ne sont pas confirmés par une deuxième "
-                        "source. Elle arrive souvent avec la composition, une heure avant le match.")
+# Mesuré le 2026-12-04 : la seconde source d'absents ne couvre que les grands
+# championnats. Ne JAMAIS promettre ici une confirmation « avant le match ».
+SANS_VERDICT_ABSENTS = ("Pas d'avis : une seule source donne les absents de ce match. La deuxième ne "
+                        "suit que les grands championnats, et sans elle Wiz ne tranche pas.")
 SANS_VERDICT = "Pas d'avis : trop peu d'informations trouvées sur ce match."
 LEGENDE = ((VERT, "Favorable", "les faits appuient le pari."),
            (JAUNE, "Neutre", "rien de net, ni pour ni contre."),
            (ROUGE, "Défavorable", "les faits vont contre le pari."),
-           (None, "Pas d'avis", "il manque une information, Wiz réessaie avant le match."))
+           (None, "Pas d'avis", "il manque une information pour juger."))
 NOTES = ("Wiz étudie chaque pari de football envoyé, à part, sans rien changer aux paris.",
          "Deux choses comptent : les titulaires absents de chaque équipe, et le pronostic d'un "
          "modèle indépendant.",

@@ -5187,21 +5187,35 @@ publique ne lit pas ; deux joueurs de même nom de famille ne se recoupent
 plus (Bernardo Silva / Thiago Silva).
 
 PREMIER PASSAGE EN PRODUCTION (2026-12-04, 13:51 UTC) — 5 matchs, 6 avis
-écrits, les quatre sources jointes depuis les runners. Un défaut lu dans ce
-premier journal : la relance « après 3 h » manquait la composition. Trois
-paris à camp sur six restaient sans couleur (bloc `IS` pas encore publié),
-et Galatasaray (17:00), étudié à 13:51:16, n'aurait JAMAIS été réétudié —
-run de 16:50 à 30 s des 3 h, run suivant après le coup d'envoi. Une grille
-fixe ne vise pas une fenêtre d'une heure. Correctif : dans la dernière
-heure (`WIZ_FINAL_MIN`), un pari sans couleur est réétudié à chaque run
-(`run_wiz.essai_du`), et « il reste un essai » (`reste_un_essai`) suit la
-même horloge. Gardien : `tests/test_wiz_run.py` (cas Galatasaray rejoué).
-Deux lectures trompeuses corrigées avec lui : LiveScore sortait
-« introuvable » pour un match TROUVÉ dont les absents ne sont pas encore
-publiés (le règlement, lui, le trouvait : `ops.py noms`) — état
-`pas_publie` ; et `ops.py wiz` comptait les paris CRÉÉS depuis le premier
-avis (« 0 envoyé, 3 colorés ») au lieu des paris dont le match restait à
-venir.
+écrits, les quatre sources jointes depuis les runners. Trois paris à camp
+sur six restaient sans couleur, LiveScore sans bloc d'absents (`IS`).
+- UNE HYPOTHÈSE ÉCRITE COMME UN FAIT. La relecture du matin disait « le
+  bloc vient avec la composition » — déduit d'UNE fiche. J'ai d'abord
+  corrigé la relance sur cette foi (relire la dernière heure à chaque run),
+  puis MESURÉ, 34 fiches lues : le bloc n'existe que dans les grands
+  championnats (Premier League, Championship, LaLiga, Serie A, Bundesliga,
+  Ligue 1, Eredivisie), où il est publié des heures avant ; ailleurs il
+  n'arrive jamais, composition sortie ou match en cours (Galatasaray à
+  T-11 min : 22 joueurs listés, pas de bloc ; trois relances de dernière
+  heure, trois fois `pas_publie`). Conséquence dite à l'opérateur : hors
+  grands championnats, un pari sur une équipe n'aura PAS de couleur.
+- La relance garde ce qui tient sans l'hypothèse : une grille de 3 h ne
+  vise pas un coup d'envoi (Galatasaray, étudié à 13:51:16, run de 16:50 à
+  30 s des 3 h, suivant après le match) → UN dernier essai dans la dernière
+  heure, et un à chaque run seulement si une source qui pèse était muette
+  (`run_wiz.essai_du`).
+- Dans un grand championnat, LiveScore omet le bloc du camp sans absent
+  (Telstar–Groningen). Ce camp ne bloque plus si 365scores n'y signale
+  personne : il n'y a rien à confirmer (`wiz_sources.recouper`).
+- Deux lectures trompeuses : « introuvable » pour un match TROUVÉ sans
+  absents publiés (le règlement le trouvait : `ops.py noms`) → état
+  `pas_publie` ; et `ops.py wiz` comptait les paris CRÉÉS depuis le premier
+  avis (« 0 envoyé, 3 colorés ») au lieu de ceux dont le match restait à
+  venir.
+RÈGLE : ce qu'une source publie, et QUAND, se mesure sur plusieurs ligues
+et plusieurs heures avant d'entrer dans une docstring ou dans un texte
+montré à l'opérateur. Gardiens : `tests/test_wiz_run.py`,
+`tests/test_wiz_sources.py`.
 
 LA PAGE N'ÉTAIT PAS LISIBLE (même jour, capture de l'opérateur : « je ne
 comprends rien à ceci ») — les arguments sortaient en abrégé de moteur

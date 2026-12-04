@@ -22,9 +22,9 @@ requêtes de `daily_quota`). Jamais `signals`, jamais le ledger.
   - elle n'est PAS posée tant qu'une source qui pèse a été muette ce run et
     qu'il reste un essai avant le coup d'envoi (`a_figer`) : une panne d'un
     soir ne fige pas un avis rendu sur des faits incomplets ;
-  - un pari resté sans couleur est réétudié après WIZ_REESSAI_H, et à chaque
-    run de la dernière heure (WIZ_FINAL_MIN : c'est là que la composition
-    sort), tant que le match n'a pas commencé ;
+  - un pari resté sans couleur est réétudié après WIZ_REESSAI_H, une dernière
+    fois dans l'heure qui précède le match (WIZ_FINAL_MIN), et à chaque run
+    de cette heure si une source qui pèse était muette (`essai_du`) ;
   - au plus WIZ_MATCHS_PAR_RUN matchs et WIZ_BUDGET_S secondes par run, les
     coups d'envoi les plus proches d'abord.
 
@@ -79,19 +79,30 @@ def candidats(signaux: list, maintenant: datetime) -> list:
             and (heure_utc(sig.get("match_time")) or maintenant) > maintenant]
 
 
-def essai_du(vu: datetime | None, debut: datetime | None, maintenant: datetime) -> bool:
-    """Un pari resté sans couleur doit-il être réétudié ce run ? Oui après
-    WIZ_REESSAI_H ; et, dans la dernière heure avant le coup d'envoi
-    (WIZ_FINAL_MIN), à chaque run — sans jamais deux essais à moins de
-    WIZ_FINAL_PAS_MIN. La grille de 3 h seule manquait la composition : elle
-    sort dans la dernière heure, et un run à 30 s des 3 h passait son tour."""
+def essai_du(vu: datetime | None, debut: datetime | None, maintenant: datetime,
+             muette: bool = False) -> bool:
+    """Un pari resté sans couleur doit-il être réétudié ce run ?
+      · oui après WIZ_REESSAI_H ;
+      · dans la dernière heure avant le coup d'envoi (WIZ_FINAL_MIN) : UN
+        dernier essai — la grille de 3 h seule le manquait (2026-12-04 :
+        Galatasaray étudié à 13:51:16, run de 16:50 à 30 s des 3 h, suivant
+        après le coup d'envoi) ;
+      · et à chaque run de cette dernière heure si une source qui pèse était
+        MUETTE au dernier essai (panne : elle peut revenir), sans jamais deux
+        essais à moins de WIZ_FINAL_PAS_MIN.
+    Pas plus : mesuré le même jour, des absents que LiveScore ne publie pas
+    à T-3h ne viennent pas davantage avec la composition — relire trois
+    fois la dernière heure ne coûtait que des requêtes."""
     if vu is None:
         return True
     depuis = maintenant - vu
     if depuis >= timedelta(hours=C.WIZ_REESSAI_H):
         return True
-    derniere_heure = debut is not None and debut - maintenant <= timedelta(minutes=C.WIZ_FINAL_MIN)
-    return derniere_heure and depuis >= timedelta(minutes=C.WIZ_FINAL_PAS_MIN)
+    if debut is None or debut - maintenant > timedelta(minutes=C.WIZ_FINAL_MIN):
+        return False
+    if muette:
+        return depuis >= timedelta(minutes=C.WIZ_FINAL_PAS_MIN)
+    return vu < debut - timedelta(minutes=C.WIZ_FINAL_MIN)
 
 
 def reste_un_essai(debut: datetime | None, maintenant: datetime) -> bool:
@@ -113,7 +124,9 @@ def a_etudier(signaux: list, existants: dict, maintenant: datetime) -> list:
         if deja:
             if deja.get("couleur"):
                 continue
-            if not essai_du(heure_utc(deja.get("etudie_at")), debut, maintenant):
+            etats = deja.get("sources") if isinstance(deja.get("sources"), dict) else {}
+            muette = any(etats.get(s) == wiz_sources.MUETTE for s in SOURCES_QUI_PESENT)
+            if not essai_du(heure_utc(deja.get("etudie_at")), debut, maintenant, muette):
                 continue
         retenus.append((debut, sig))
     return [sig for _, sig in sorted(retenus, key=lambda x: (x[0], x[1].get("id") or 0))]
@@ -171,7 +184,7 @@ def _signaux_envoyes(sb) -> list:
 def _avis_existants(sb, ids: list) -> dict:
     if not ids:
         return {}
-    res = (sb.table(TABLE).select("signal_id, couleur, etudie_at, essais")
+    res = (sb.table(TABLE).select("signal_id, couleur, etudie_at, essais, sources")
            .in_("signal_id", ids).execute())
     return {r["signal_id"]: r for r in (res.data or [])}
 

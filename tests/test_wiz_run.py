@@ -167,29 +167,40 @@ class TestQuiEstEtudie:
         assert run_wiz.a_etudier([_sig(1)], recent, MAINTENANT) == []
         assert [s["id"] for s in run_wiz.a_etudier([_sig(1)], ancien, MAINTENANT)] == [1]
 
-    @pytest.mark.parametrize("dans_min, vu_il_y_a_min, du", [
-        (190, 179, False),     # hors dernière heure, moins de 3 h : on attend
-        (190, 181, True),      # 3 h passées
-        (50, 60, True),        # dernière heure : réétudié à chaque run
-        (10, 20, True),
-        (50, 5, False),        # deux runs collés (13:50 et 13:51 le 2026-12-04)
-        (61, 100, False),      # la dernière heure n'a pas commencé
+    @pytest.mark.parametrize("dans_min, vu_il_y_a_min, muette, du", [
+        (190, 179, False, False),   # hors dernière heure, moins de 3 h : on attend
+        (190, 181, False, True),    # 3 h passées
+        (50, 60, False, True),      # dernière heure, pas encore relu : UN dernier essai
+        (30, 20, False, False),     # … déjà fait dans cette heure : c'est tout
+        (30, 20, True, True),       # une source était muette : relu à chaque run
+        (50, 5, True, False),       # … mais pas deux fois en 15 min (runs collés)
+        (61, 100, True, False),     # la dernière heure n'a pas commencé
     ])
-    def test_la_derniere_heure_est_relue_a_chaque_run(self, dans_min, vu_il_y_a_min, du):
+    def test_la_derniere_heure(self, dans_min, vu_il_y_a_min, muette, du):
         """2026-12-04 : Galatasaray (17:00) étudié à 13:51:16 ; le run de
         16:50 tombait 30 s avant les 3 h, le suivant après le coup d'envoi.
-        La composition sort dans la dernière heure : c'est elle qu'on relit."""
-        deja = {1: {"couleur": None, "essais": 1,
+        Un dernier essai dans l'heure ; à chaque run seulement si une source
+        qui pèse était muette (les absents LiveScore, eux, ne viennent pas
+        avec la composition — mesuré le même jour)."""
+        sources = {"365scores": "lu", "livescore": "muette" if muette else "pas_publie", "espn": "muette"}
+        deja = {1: {"couleur": None, "essais": 1, "sources": sources,
                     "etudie_at": (MAINTENANT - timedelta(minutes=vu_il_y_a_min)).isoformat()}}
         retenus = run_wiz.a_etudier([_sig(1, dans_h=dans_min / 60)], deja, MAINTENANT)
         assert [s["id"] for s in retenus] == ([1] if du else [])
 
-    def test_le_cas_galatasaray_est_reetudie_avant_le_coup_denvoi(self):
+    def test_le_cas_galatasaray_a_un_dernier_essai_et_un_seul(self):
         debut = datetime(2026, 12, 4, 17, 0, tzinfo=timezone.utc)
+        heure = lambda h, m: datetime(2026, 12, 4, h, m, 46, tzinfo=timezone.utc)      # noqa: E731
         vu = datetime(2026, 12, 4, 13, 51, 16, tzinfo=timezone.utc)
-        runs = [datetime(2026, 12, 4, h, m, 46, tzinfo=timezone.utc)
-                for h, m in ((14, 10), (15, 50), (16, 10), (16, 30), (16, 50))]
-        assert [run_wiz.essai_du(vu, debut, r) for r in runs] == [False, False, True, True, True]
+        assert [run_wiz.essai_du(vu, debut, heure(h, m)) for h, m in ((14, 10), (15, 50), (16, 10))] == [
+            False, False, True]
+        assert [run_wiz.essai_du(heure(16, 11), debut, heure(h, m)) for h, m in ((16, 30), (16, 50))] == [
+            False, False]
+        assert run_wiz.essai_du(heure(16, 11), debut, heure(16, 30), muette=True) is True
+
+    def test_les_etats_des_sources_sont_lus_avec_les_avis(self):
+        import inspect
+        assert '"signal_id, couleur, etudie_at, essais, sources"' in inspect.getsource(run_wiz._avis_existants)
 
     def test_le_pas_de_la_derniere_heure_tient_dans_la_cadence(self):
         """Un run toutes les 20 min : le pas doit laisser passer CHAQUE run,

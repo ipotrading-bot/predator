@@ -298,8 +298,23 @@ class TestLesAbsents:
         pas_publiee = {"Lu": [{"Tnb": 1, "Ps": [{}]}, {"Tnb": 2, "Ps": [{}]}]}
         un_camp = {"Lu": [{"Tnb": 1, "IS": [{"Fn": "Harry", "Ln": "Kane"}], "Ps": []}, {"Tnb": 2, "Ps": []}]}
         assert S.absents_livescore(pas_publiee) is None
-        assert S.absents_livescore(un_camp) is None
+        assert S.absents_livescore(un_camp) == {"dom": ["Harry Kane"], "ext": None}      # « pas dit », pas zéro
         assert S.absents_livescore({"Lu": [{"Tnb": 1, "IS": []}, {"Tnb": 2, "IS": []}]}) == {"dom": [], "ext": []}
+
+    def test_un_camp_sans_bloc_ne_bloque_que_si_365scores_y_signale_quelquun(self):
+        """Mesuré le 2026-12-04 (Telstar–Groningen, Eredivisie) : LiveScore
+        omet le bloc du camp sans absent. Si 365scores n'y signale personne,
+        il n'y a rien à confirmer — le match est confirmé. S'il y signale
+        quelqu'un, rien ne l'est. Sans aucun bloc (Süper Lig) : rien."""
+        kane = {"nom": "Harry Kane", "titulaire": True}
+        personne_a_dom = {"dom": [], "ext": [kane]}
+        assert S.recouper(personne_a_dom, {"dom": None, "ext": ["Harry Kane"]}) == {
+            "recoupe": True, "dom": [], "ext": [{**kane, "recoupe": True}]}
+        quelquun_a_dom = {"dom": [kane], "ext": []}
+        sortie = S.recouper(quelquun_a_dom, {"dom": None, "ext": ["Autre Joueur"]})
+        assert sortie["recoupe"] is False and sortie["dom"][0]["recoupe"] is False
+        assert S.recouper(personne_a_dom, {"dom": None, "ext": None})["recoupe"] is False
+        assert S.recouper({"dom": [], "ext": []}, None)["recoupe"] is False
 
     @pytest.mark.parametrize("fiche, etat", [
         ({"Lu": [{"Tnb": 1, "Ps": [{}]}, {"Tnb": 2, "Ps": [{}]}]}, "pas_publie"),
