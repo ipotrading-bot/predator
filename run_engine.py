@@ -428,10 +428,13 @@ def _market_session(hour_utc: int) -> str:
 
 # ── helpers ──────────────────────────────────────────────────────────
 
-def _telegram(text):
+def _telegram(text) -> bool:
+    """Envoie `text`. True seulement si Telegram l'a accepté (HTTP 200) :
+    l'appelant qui ne doit PAS perdre son message s'en sert pour ne poser sa
+    clé de dédup qu'après un envoi réussi (_demander_reactivation)."""
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT:
         log.warning("Telegram non configuré — message non envoyé")
-        return
+        return False
     # MARKDOWN REFUSÉ → TEXTE BRUT (2026-10-29). Un « _ » hors entité ouvre un
     # italique jamais fermé : l'alerte « pool OddsAPI sous 20 % » (qui cite
     # core/scan_windows) a été refusée en HTTP 400 « can't parse entities » le
@@ -448,13 +451,14 @@ def _telegram(text):
             r = requests.post(url, json=corps, timeout=10)
         except Exception as e:
             log.error("Telegram: %s", e)
-            return
+            return False
         if r.status_code == 200:
             log.info("Telegram envoyé (%d chars)%s", len(text), " en texte brut" if brut else "")
-            return
+            return True
         log.error("Telegram HTTP %d: %s", r.status_code, r.text[:300])
         if not (r.status_code == 400 and "parse entities" in r.text):
-            return
+            return False
+    return False
 
 
 # Columns optional at DB level — strip only as last-resort fallback
@@ -1108,10 +1112,6 @@ def _dedup_signals_for_telegram(sb, signals: list) -> list:
     return fresh
 
 
-# Une question posée à l'opérateur ne se répète pas : dix ans de silence.
-_REACTIVATION_TTL_H = 24 * 365 * 10
-
-
 def _reactivations_dues(now) -> list[tuple[str, dict]]:
     """Les ligues suspendues dont la date de revue est atteinte. Pure."""
     jour = now.date().isoformat()
@@ -1119,19 +1119,43 @@ def _reactivations_dues(now) -> list[tuple[str, dict]]:
             if fiche.get("revue") and fiche["revue"] <= jour]
 
 
+def _question_posee(sb, key: str) -> bool | None:
+    """La question `key` a-t-elle déjà été REÇUE ? None si la base ne répond
+    pas : on ne sait pas, donc on se tait et on repasse au scan suivant."""
+    try:
+        res = sb.table("meta").select("value").eq("key", key).limit(1).execute()
+    except Exception as e:                                       # noqa: BLE001
+        log.warning("question [%s] : lecture meta impossible (%s) — reportée", key, str(e)[:80])
+        return None
+    return bool(res.data and (res.data[0] or {}).get("value"))
+
+
 def _demander_reactivation(sb, now) -> None:
     """« Demander réactivation le 2 janvier 2027 » (instruction opérateur du
-    2026-12-04) : à la date de revue d'une ligue suspendue, UNE question sur
-    Telegram, une seule fois (clé meta datée, `_REACTIVATION_TTL_H`). Rien ne
-    se rouvre ici : la réponse est une instruction opérateur (règle 11).
-    Sans Supabase, silence — `_alert_once` enverrait à chaque scan."""
+    2026-12-04) : à partir de la date de revue d'une ligue suspendue, UNE
+    question sur Telegram. Rien ne se rouvre ici : la réponse est une
+    instruction opérateur (règle 11).
+
+    PAS `_alert_once` : il pose son horodatage même quand Telegram refuse le
+    message (vécu les 28 et 29/10, voir _telegram). Pour une panne, le TTL de
+    6 h rattrape ; une question posée UNE fois serait perdue pour de bon, et
+    la ligue resterait suspendue sans que personne ne le sache. La clé meta
+    (datée par la revue) n'est donc posée qu'APRÈS un envoi accepté ; tant
+    qu'il échoue, chaque scan standard repose la question.
+    Sans Supabase, ou base muette : silence, on repasse au scan suivant."""
     if not sb:
         return
     for cle, fiche in _reactivations_dues(now):
-        _alert_once(sb, f"alert_reactivation_{cle}_{fiche['revue']}",
-                    f"⏸ {fiche.get('libelle') or cle} suspendue depuis le "
-                    f"{fiche.get('depuis', '?')} — la réactiver ?",
-                    ttl_h=_REACTIVATION_TTL_H)
+        key = f"alert_reactivation_{cle}_{fiche['revue']}"
+        if _question_posee(sb, key) is not False:
+            continue
+        text = (f"⏸ {fiche.get('libelle') or cle} suspendue depuis le "
+                f"{fiche.get('depuis', '?')} — la réactiver ?")
+        log.warning("QUESTION [%s] %s", key, text)
+        if _telegram(text):
+            _meta_stamp(sb, key, datetime.now(timezone.utc).isoformat())
+        else:
+            log.warning("QUESTION [%s] non reçue — reposée au prochain scan standard", key)
 
 
 def _alert_oddsapi_pool_if_dead(sb) -> None:
@@ -3655,6 +3679,10 @@ def run():
     # l'état nominal. Sans ça, Telegram recevrait « rotation requise » à
     # chaque scan, pour toujours (même leçon que le mode REPRICE muet).
     spend_policy = None           # lu plus bas par l'achat différé du sharp
+    if not REPRICE:
+        # Hors du bloc OddsAPI : la question doit partir même un jour où
+        # OddsAPI est éteint (pool mort). Jamais en reprice (tick horaire).
+        _demander_reactivation(sb, now)
     if ODDS_API_ENABLED and not REPRICE:
         spend_policy = _build_spend_policy(sb, now)
         oddsapi_events = fetch_odds(hours_ahead=hours_ahead, spend_policy=spend_policy)
@@ -3666,7 +3694,6 @@ def run():
             _oddsapi_note_demand(sb, now, spend_policy.engaged,
                                  spend_policy.refuse_plafond)
         _alert_oddsapi_pool_levels(sb)
-        _demander_reactivation(sb, now)
         if not oddsapi_events:
             _alert_oddsapi_pool_if_dead(sb)
         if oddsapi_events:
