@@ -16,6 +16,8 @@ scripts/ops.py — pilotage Supabase + Vercel depuis le terminal, sans CLI.
     python scripts/ops.py relecture                   # relecture du prix avant envoi (mode observation) : confirmés contre « auraient été retirés », lecture seule
     python scripts/ops.py marche [jours]              # par LIGUE : gagné contre annoncé (z) et dérive du marché (t) — lecture seule, 0 requête externe
     python scripts/ops.py nba [jours]                 # NBA : points pris sur la ligne de CLÔTURE (ESPN/DraftKings, ~110 req pour 30 j, lecture seule) — le juge à lire à la place du gagné/perdu
+    python scripts/ops.py wiz [jours]                 # Wiz : part des paris de football colorés, et par couleur gagné contre annoncé (Wilson, point mort, z) — lecture seule
+    python scripts/ops.py wiz essai [matchs]          # Wiz À BLANC sur les paris envoyés du moment : faits lus, arguments, couleur — n'écrit rien (~3 listes + 2 req par match)
     python scripts/ops.py ai                          # sonde CHAQUE fournisseur IA par une INFÉRENCE réelle (catalogue ≠ utilisable)
     python scripts/ops.py watchdog                    # le chien de garde Cloudflare fait-il son travail ? PAT, cron, invocations 24 h, incident Cloudflare, créneau dû
     python scripts/ops.py secrets-push [--run]        # recopie les clés du .env vers les secrets Actions (403 depuis un Codespace)
@@ -403,6 +405,155 @@ def secrets_prune(args):
         else:
             etat = f"ÉCHEC — {err[:90]}"
         print(f"  {k:<24} {etat}")
+
+
+def wiz(args):
+    """Wiz : l'avis indépendant sur chaque pari envoyé (core.constants, bloc
+    Wiz : la règle, les deux mesures qui la bornent, le critère fixé d'avance).
+
+    `ops.py wiz [jours]` — LA MESURE, lecture seule : part des paris de
+    football envoyés qui ont reçu une couleur, état des sources, puis par
+    couleur le gagné-perdu avec son intervalle de Wilson, le point mort à la
+    cote moyenne (règle 7) et l'écart z à l'ANNONCÉ du pipeline — le seul
+    juge : un rouge qui gagne moins parce que sa cote est plus haute ne
+    prouve rien.
+
+    `ops.py wiz essai [matchs]` — À BLANC : étudie les paris envoyés du
+    moment (5 matchs par défaut), affiche faits, arguments et couleur.
+    Lecture directe HORS budget des runners, plafonnée à WIZ_ESSAI_REQUETES ;
+    rien n'est écrit en base, ni avis ni compteur."""
+    from core import constants as C                                # noqa: E402
+    if args and args[0] == "essai":
+        return _wiz_essai(args[1:])
+    from core.learning_layer import calibration_stats              # noqa: E402
+    from core.stats_utils import p_breakeven, wilson_ci             # noqa: E402
+
+    try:
+        jours = int(args[0]) if args else 90
+    except ValueError:
+        die("usage : ops.py wiz [jours] | ops.py wiz essai [matchs]")
+    depuis = (datetime.now(timezone.utc) - timedelta(days=jours)).isoformat()
+    sports = ", ".join(f"'{x}'" for x in C.WIZ_SPORTS)
+    avis = sb_sql(
+        "select w.signal_id, w.couleur, w.score, w.cote_vue as odds, w.market_key, w.sources, "
+        "w.arguments, w.essais, w.version, coalesce(s.outcome, a.outcome) as outcome, "
+        "coalesce(s.sharp_prob, a.sharp_prob) as sharp_prob "
+        "from wiz_avis w left join signals s on s.id = w.signal_id "
+        f"left join signals_archive a on a.id = w.signal_id where w.etudie_at >= '{depuis}'") or []
+    premier = sb_sql("select min(etudie_at) as debut from wiz_avis") or [{}]
+    debut = (premier[0] or {}).get("debut")
+    print(f"── Wiz — avis des {jours} derniers jours (règle {C.WIZ_VERSION}, premier avis : {debut or 'aucun'}) ──")
+    if not avis or not debut:
+        print("Aucun avis écrit. Le job `wiz` tourne-t-il ? La migration v10_27 est-elle appliquée ?")
+        return
+    envoyes = sb_sql(
+        f"select count(*) as n from (select id from signals where is_shadow is false and sport in ({sports}) "
+        f"and created_at >= greatest('{depuis}'::timestamptz, '{debut}'::timestamptz) union all "
+        f"select id from signals_archive where is_shadow is false and sport in ({sports}) "
+        f"and created_at >= greatest('{depuis}'::timestamptz, '{debut}'::timestamptz)) t") or [{}]
+    n_envoyes = int((envoyes[0] or {}).get("n") or 0)
+    colores = [r for r in avis if r.get("couleur")]
+    part = 100 * len(colores) / n_envoyes if n_envoyes else 0.0
+    print(f"Paris de football envoyés depuis le premier avis : {n_envoyes} — colorés : {len(colores)} "
+          f"({part:.0f} %, critère ≥ 70 %) — étudiés sans couleur : {len(avis) - len(colores)}")
+    etats: dict = {}
+    for r in avis:
+        for source, etat in (r.get("sources") or {}).items():
+            etats.setdefault(source, {}).setdefault(etat, 0)
+            etats[source][etat] += 1
+    for source in sorted(etats):
+        print(f"  source {source:<10} " + ", ".join(f"{e} {n}" for e, n in sorted(etats[source].items())))
+
+    def _ligne(titre, rows):
+        regles = [r for r in rows if r.get("outcome") in ("WIN", "LOSS") and r.get("odds")]
+        if not regles:
+            return f"{titre:<26}{len(rows):>5}  {0:>6}  (aucun réglé)"
+        g, n = sum(1 for r in regles if r["outcome"] == "WIN"), len(regles)
+        bas, haut = wilson_ci(g, n)
+        cote = sum(float(r["odds"]) for r in regles) / n
+        cal = calibration_stats([r for r in regles if r.get("sharp_prob")])
+        z = "—" if cal.get("z") is None else f"{cal['z']:+.2f}"
+        return (f"{titre:<26}{len(rows):>5}  {n:>6}  {g:>3}-{n - g:<3} {100 * g / n:>5.1f} %  "
+                f"[{100 * bas:>4.1f} ; {100 * haut:>4.1f}]  {100 * p_breakeven(cote, C.TAX_RATE):>5.1f} %  "
+                f"{cote:>5.2f}  {z:>6}")
+
+    print(f"\n{'':<26}{'avis':>5}  {'réglés':>6}  {'bilan':<7} {'réussite':>8}  {'Wilson 95 %':<15}  "
+          f"{'pt mort':>7}  {'cote':>5}  {'z/annoncé':>6}")
+    for couleur in ("vert", "jaune", "rouge"):
+        print(_ligne(couleur, [r for r in colores if r["couleur"] == couleur]))
+    print(_ligne("sans couleur", [r for r in avis if not r.get("couleur")]))
+    for famille in ("modele", "absents"):
+        for sens in ("pour", "contre"):
+            rows = [r for r in avis if any(a.get("famille") == famille and a.get("sens") == sens
+                                           for a in (r.get("arguments") or []))]
+            print(_ligne(f"  {famille} {sens}", rows))
+    print("Critère fixé d'avance (REVUE le 2027-03-01) : ≥ 70 % de paris colorés ET, à 100 réglés par couleur, "
+          "z du rouge < z du vert → Wiz reste ; sinon il sort (WIZ_ACTIF = False).")
+
+
+WIZ_ESSAI_REQUETES = 60
+
+
+def _wiz_essai(args):
+    import urllib.request                                          # noqa: E402
+    import run_wiz                                                 # noqa: E402
+    from core import score_sources as ss                           # noqa: E402
+    from core import wiz_engine, wiz_sources                       # noqa: E402
+
+    try:
+        maxi = int(args[0]) if args else 5
+    except ValueError:
+        die("usage : ops.py wiz essai [matchs]")
+    requetes = {"n": 0}
+
+    def _lecture_directe(url, _bucket, _budget, source=None):
+        if requetes["n"] >= WIZ_ESSAI_REQUETES:
+            return None
+        requetes["n"] += 1
+        entetes = dict(ss._SOURCE_HEADERS.get(source or "", {"User-Agent": "PREDATOR/1.0"}))
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=entetes),
+                                        timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except Exception as e:                                     # noqa: BLE001
+            print(f"  (source muette : {url.split('?')[0]} — {e})")
+            return None
+
+    class _SansCompteur:                                           # ni lecture ni écriture de quota
+        spent = staticmethod(lambda _b: 0)
+        add = staticmethod(lambda _b, _n: None)
+
+    wiz_sources._get_json = _lecture_directe
+    wiz_sources.daily_quota = _SansCompteur
+    wiz_sources.reset()
+    lignes = sb_sql(f"select {run_wiz.COLONNES_SIGNAL} from signals "
+                    "where status = 'active' and is_shadow is false") or []
+    paris = run_wiz.a_etudier(lignes, {}, datetime.now(timezone.utc))
+    par_match: dict = {}
+    for sig in paris:
+        par_match.setdefault(run_wiz.cle_du_match(sig), []).append(sig)
+    print(f"── Wiz à blanc — {len(paris)} pari(s) envoyé(s) à venir sur {len(par_match)} match(s), "
+          f"{min(maxi, len(par_match))} étudié(s) ; rien n'est écrit ──")
+    for groupe in list(par_match.values())[:maxi]:
+        vue0 = wiz_engine.vue_du_signal(groupe[0])
+        if vue0 is None:
+            print(f"\n{groupe[0].get('match')} — pari illisible")
+            continue
+        faits, etats = wiz_sources.faits_du_match(vue0["sport"], vue0["home"], vue0["away"],
+                                                  groupe[0].get("match_time"))
+        print(f"\n{groupe[0].get('match')} — {str(groupe[0].get('match_time'))[:16]} — sources {etats}")
+        for sig in groupe:
+            vue = wiz_engine.vue_du_signal(sig)
+            if vue is None:
+                continue
+            a = wiz_engine.avis(vue, faits)
+            pastille = wiz_engine.PASTILLES.get(a["couleur"], "·")
+            print(f"  {pastille} {a['couleur'] or 'sans couleur':<12} ({a['score']:+d})  "
+                  f"{sig.get('market_key')} {sig.get('selection_name')} @ {sig.get('xbet_odd')}")
+            for arg in a["arguments"]:
+                print(f"       {arg['sens']:<6} {arg['poids']}  {arg['libelle']}  [{arg['source']}]")
+    print(f"\n{requetes['n']} requête(s) externes (plafond {WIZ_ESSAI_REQUETES}), sources coupées : "
+          f"{sorted(wiz_sources.coupees()) or 'aucune'}")
 
 
 def ai():
@@ -1444,6 +1595,8 @@ def main(argv):
         marche(rest)
     elif cmd == "nba":
         nba(rest)
+    elif cmd == "wiz":
+        wiz(rest)
     elif cmd == "ai":
         ai()
     elif cmd == "watchdog":

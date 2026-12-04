@@ -539,3 +539,75 @@ CORRECTION_FAVORI_PLEIN = 0.55
 # Émission à partir de laquelle `signals.sharp_prob` porte cette correction ;
 # la dérive sharp la RETIRE sur ces lignes (même raison que le domicile).
 CORRECTION_FAVORI_DEPUIS = "2026-12-01T16:00:00+00:00"
+
+
+# ── Wiz : un avis INDÉPENDANT sur chaque pari envoyé (2026-12-04) ─────────
+# DÉCISION OPÉRATEUR du 2026-12-04 : « refais la page wiz améliorée » (la
+# règle dure n°8 d'alors est levée par cette instruction), « gratuit », « il
+# me donne seulement la couleur, mais il doit avoir lui-même les arguments »,
+# couleur sur le dashboard seul (Telegram inchangé), des API qui rendent des
+# données prêtes plutôt que des pages lues par une IA.
+#
+# CE QUE WIZ FAIT : pour chaque pari ENVOYÉ d'un sport de WIZ_SPORTS, il lit
+# des faits sur le match (core/wiz_sources.py), en tire des arguments
+# (core/wiz_engine.py) et écrit UNE couleur dans la table `wiz_avis`
+# (run_wiz.py). Il n'écrit JAMAIS dans `signals` ni dans le ledger, aucun
+# module d'émission, de règlement ou d'apprentissage ne l'importe, et il ne
+# reçoit ni l'edge ni la probabilité de référence du pipeline : l'avis est
+# indépendant, et un rouge n'empêche RIEN. Aucune IA (l'ancien Wiz est mort
+# le 2026-08-26 de 79 études sur 79 « indisponible »).
+#
+# CE QUI PÈSE, ET POURQUOI SI PEU — deux mesures du 2026-12-04 sur six
+# saisons de football (scripts/etude_forme.py, ~57 000 matchs) :
+#   - la FORME est déjà dans le prix : parier sur une équipe en mauvaise
+#     série gagne autant que la clôture l'annonce (Pinnacle 30,7 % contre
+#     30,1 %). DÉCISION OPÉRATEUR : « continuer, forme neutre » — la forme,
+#     le bilan et les votes du public sont ENREGISTRÉS, poids 0 ;
+#   - un MODÈLE de buts qui s'écarte du prix a tort : là où il doute de
+#     10 points de plus que la clôture, le camp gagne PLUS que prévu
+#     (δ +0,079, z +3,6, 14 saisons sur 15). Donc aucun modèle maison, et le
+#     pronostic d'un modèle tiers (BSD) ne décide JAMAIS seul d'une couleur :
+#     il pèse 1, il en faut 2.
+# Restent les ABSENTS (non mesurables sur l'historique) : un titulaire
+# habituel absent, vu par DEUX sources. Un total n'a pas de camp : les
+# absents n'y pèsent pas, il reste donc jaune — c'est voulu, pas un défaut.
+#
+# La règle est une HYPOTHÈSE posée avant toute lecture de résultat. Les faits
+# bruts sont gardés avec chaque avis (`arguments.valeur`) : la revue peut
+# rejouer n'importe quelle autre règle sur les mêmes paris.
+# REVUE le 2027-03-01 (`python scripts/ops.py wiz`) — Wiz RESTE si au moins
+# 70 % des paris de football envoyés ont reçu une couleur ET si, à 100 paris
+# réglés par couleur, le rouge gagne moins que le vert CONTRE L'ANNONCÉ (un
+# rouge qui gagne moins parce que sa cote est plus haute ne prouve rien).
+# Sinon il sort : WIZ_ACTIF = False, puis retrait de la page et du job.
+WIZ_ACTIF = True
+WIZ_VERSION = "wiz-1"              # écrite avec chaque avis ; changer la règle = changer la version
+WIZ_SPORTS = ("soccer",)           # rien de mesuré ailleurs ; tennis : aucune source gratuite
+WIZ_SEUIL_COULEUR = 2              # score ≥ +2 → vert, ≤ −2 → rouge, sinon jaune
+WIZ_MODELE_ECART = 0.05            # modèle tiers à 5 points du prix → pèse 1 (jamais plus)
+WIZ_ABSENTS_NET = 2                # 2 titulaires absents de plus que l'adversaire → pèse 1
+WIZ_ABSENTS_NET_FORT = 4           # 4 de plus → pèse 2 (seul cas qui colore sans modèle)
+WIZ_TITULAIRE_PART = 0.5           # « titulaire habituel » : a joué la moitié des matchs
+WIZ_VOTES_MIN = 500                # sous 500 votes, le vote du public n'est pas noté
+WIZ_REESSAI_H = 3                  # un pari resté sans couleur est réétudié après 3 h
+WIZ_MATCHS_PAR_RUN = 12            # et un run n'étudie pas plus de 12 matchs
+WIZ_BUDGET_S = 240                 # ni plus de 4 minutes
+# BUDGETS (requêtes par jour, compteurs `daily_quota` PROPRES à Wiz — jamais
+# ceux du règlement, qui lit les mêmes sites). Par match : 1 fiche 365scores
+# + 1 composition LiveScore ; par run et par jour de match : 1 liste par
+# source. Une source qui refuse une fois est coupée pour le reste du run.
+WIZ_BUDGETS = {
+    "wiz_espn": 80,                # 1 liste « soccer/all » par jour de match et par run
+    "wiz_s365": 250,               # 1 liste + 1 fiche par match
+    "wiz_livescore": 150,          # 1 liste + 1 composition par match
+    # Bzzoiro Sports Data (BSD), NOUVELLE SOURCE (règle 13, AUDIT.md §3bis) :
+    # pronostics football d'un modèle tiers, gratuit sur inscription, clé
+    # `BSD_API_KEY` dans app_secrets (jamais dans la CI). Sans clé, Wiz
+    # tourne sans elle. 1 requête par jour de match et par run, plafond 60/j.
+    # CRITÈRE DE RETRAIT, REVUE le 2027-03-01 avec Wiz : BSD sort si, sur les
+    # paris réglés où son argument a pesé, il n'a pas raison plus souvent
+    # que l'annoncé (z ≤ 0), s'il couvre moins de 30 % des paris de football
+    # étudiés, ou si les runners ne le joignent pas. Gardien :
+    # tests/test_wiz_sources.py::TestBSD.
+    "wiz_bsd": 60,
+}

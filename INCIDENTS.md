@@ -5101,11 +5101,88 @@ Un catalogue lisible ne prouve RIEN : Cerebras/SambaNova/Chutes rendent 200 sur
 /models et 402 à l'inférence ; Scaleway rend 429 quota-zéro. `ops.py ai` fait le
 vrai appel — c'est le seul diagnostic qui tranche.
 
+### Wiz refait le 2026-12-04 — un avis indépendant, sans IA, et deux mesures qui lui ôtent presque tout son poids
+
+DEMANDE DE L'OPÉRATEUR : un « agent de pronostic » qui, à chaque pari envoyé,
+étudie ses chances indépendamment (résultats récents, statistiques, absents,
+pronostics tiers) et pose une couleur verte, jaune ou rouge. Puis : « refais
+la page wiz améliorée » (la règle dure n°8 — « ne pas réintroduire Wiz » —
+est LEVÉE par cette instruction), « gratuit », « il me donne seulement la
+couleur, mais il doit avoir lui-même les arguments », couleur sur le
+dashboard seul (Telegram inchangé), « des API qui font le travail ». Son
+exemple : « Manchester City a eu une mauvaise série, les signaux émis n'en
+tenaient pas compte, ça a engendré des pertes ».
+
+POURQUOI L'ANCIEN WIZ EST MORT (section suivante) : des sources sans faits
+(titres de presse) lues par des IA gratuites défaillantes — 79 études sur 79
+« indisponible ». Le nouveau ne dépend d'AUCUNE IA : des API qui rendent des
+faits structurés, une règle écrite.
+
+MESURÉ AVANT DE CONSTRUIRE, le 2026-12-04, six saisons, 16 championnats,
+~57 000 matchs (football-data.co.uk, `scripts/etude_forme.py`, rejouable) :
+
+1. **La forme est déjà dans le prix.** Parier SUR une équipe en mauvaise
+   série (≤ 4 points sur 5 matchs) gagne 30,7 % contre 30,1 % annoncés par
+   la clôture Pinnacle (n = 20 494, δ +0,034, z +2,1) ; le favori en méforme
+   47,4 % contre 46,2 % ; au handicap +2,5 points, 5 saisons sur 5. Betfair :
+   même sens, non significatif. Fenêtre de 10 matchs : zéro. Les séries de
+   buts n'apportent rien non plus. Le cas Manchester City, en base : 13 paris
+   envoyés sur ses matchs depuis septembre (8-4-1), dont 2 SUR City, perdus —
+   deux paris, pas une preuve. DÉCISION OPÉRATEUR : « continuer, forme
+   neutre » — la forme est notée, elle ne pèse rien.
+2. **Un modèle de buts qui s'écarte du prix a tort.** Modèle maison (buts
+   marqués et encaissés par match de la saison, Poisson, avantage du terrain
+   mesuré ×1,114 / ×0,886) : là où il est plus SCEPTIQUE que la clôture de
+   10 points, le camp gagne PLUS que prévu (62,7 % contre 61,0 %, δ +0,079,
+   z +3,6, 14 saisons sur 15) ; là où il est plus confiant, moins (δ −0,076,
+   z −2,9). Même sens chez Betfair et sur le Plus de 2,5 (δ +0,129, z +2,6
+   quand il doute). Un écart modèle/prix désigne l'erreur du modèle : un
+   rouge posé là-dessus aurait écarté des favoris qui gagnent plus que prévu.
+   Donc AUCUN modèle maison, et le pronostic d'un modèle tiers ne décide
+   jamais seul.
+
+CE QUI A ÉTÉ CONSTRUIT (`core/constants.py`, bloc Wiz, porte la règle) :
+- `core/wiz_sources.py` — faits lus chez ESPN (forme, bilan : le scoreboard
+  du jour, aucune fiche par match), 365scores (absents avec leur poids dans
+  l'équipe, votes du public), LiveScore (seconde liste d'absents) et Bzzoiro
+  Sports Data, source NOUVELLE (pronostic d'un modèle tiers, clé gratuite en
+  base ; sans clé, Wiz tourne sans). Compteurs `wiz_*` propres : Wiz lit les
+  mêmes sites que le règlement et ne lui prend pas une requête.
+- `core/wiz_engine.py` — pur. Modèle tiers : pèse 1 à 5 points d'écart du
+  prix, jamais plus. Absents : 2 titulaires habituels de plus dans un camp,
+  vus par DEUX sources, pèsent 1 ; 4 pèsent 2. Forme, bilan, votes : 0.
+  Score ≥ +2 vert, ≤ −2 rouge, sinon jaune ; aucune famille décisive lue →
+  PAS de couleur, le pari sera réétudié.
+- `run_wiz.py` + job `wiz` de `closing_line.yml` (hors du verrou d'écriture
+  des paris, `continue-on-error`, Supabase seul) — écrit `wiz_avis`
+  (`sql/migrate_v10_27_wiz_avis.sql`), une couleur posée est figée.
+- `ops.py wiz` (la mesure) et `ops.py wiz essai` (à blanc).
+
+CE QUE CELA DONNE, dit d'avance : un TOTAL n'a pas de camp, il reste jaune ;
+sans clé BSD, seul un écart de 4 titulaires absents colore. La couleur est
+une HYPOTHÈSE affichée, pas un filtre : un rouge n'empêche rien, et les
+faits bruts sont gardés avec chaque avis pour rejouer une autre règle.
+REVUE le 2027-03-01 : Wiz reste si ≥ 70 % des paris de football envoyés ont
+une couleur et si, à 100 réglés par couleur, le rouge fait moins bien que le
+vert CONTRE L'ANNONCÉ ; sinon il sort.
+
+RÈGLES QUI EN DÉCOULENT :
+- ne JAMAIS donner un poids à la forme, au bilan ou aux votes sans refaire
+  `etude_forme.py ensemble` ; ni ajouter un modèle maison sans refaire
+  `etude_forme.py modele` ;
+- avant tout « telle équipe est en méforme, on perd dessus » : la mesure ;
+- Wiz n'écrit JAMAIS dans `signals` ni le ledger, aucun module du pipeline
+  ne l'importe, il ne lit du pari que le coupon (ni edge ni probabilité de
+  référence) ; pas d'IA dans la couleur.
+Gardiens : `tests/test_wiz_engine.py`, `tests/test_wiz_sources.py`,
+`tests/test_wiz_run.py`, `tests/test_etude_forme.py`.
+
 ### Wiz a été SUPPRIMÉ le 2026-08-26 — et Mistral est entré au registre IA
 
 (page, moteur, workflow, tests, lane du
-routeur) — décision opérateur : « la page wiz ne me sert pas ». Ne pas le
-réintroduire par inadvertance en recréant `/wiz` ou `core/wiz_*`. La table
+routeur) — décision opérateur : « la page wiz ne me sert pas ». [REFAIT le
+2026-12-04 sur instruction de l'opérateur, sans IA et sous d'autres règles :
+section précédente. Ce qui suit décrit l'ANCIEN Wiz.] La table
 `wiz_analysis` a été SUPPRIMÉE de la base le 2026-08-26 (DROP, 748 lignes,
 décision opérateur explicite après présentation de l'option d'archivage —
 `sql/migrate_v10_6_drop_wiz.sql`, appliquée). Il n'existe AUCUNE archive :
