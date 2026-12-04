@@ -613,11 +613,30 @@ def _espn_competitions(ev: dict, fenetre: str | None = None) -> list:
     return out
 
 
+# Lettres que NFKD ne DÉCOMPOSE pas : ce ne sont pas « une lettre + un accent »
+# mais des lettres à part entière, que le retrait des diacritiques laisse donc
+# intactes. Le 2026-12-03, « Bitlis 1916 Futbol Spor Kulubu vs Kasimpasa
+# Istanbul » (Coupe de Turquie, signal 14091) est resté ACTIF 25 h : LiveScore
+# publiait le match, FT 0-3, sous « Bitlis 1916 vs Kasımpaşa ». Le « ş » se
+# décompose (s + cédille), le « ı » sans point (U+0131) non : « kasımpasa » ≠
+# « kasimpasa », un seul camp reconnu, rien réglé. ESPN écrit « Kasimpasa » :
+# le défaut ne se voit que sur un match que LiveScore est SEUL à lister.
+# MESURÉ sur trois journées LiveScore (2026-12-01 au 03, 892 noms de camps) :
+# le « ı » est la SEULE lettre qui survit au pliage, 1 nom sur 892.
+# ⛔ N'y entre qu'une lettre VUE sur une affiche réelle (règle « toujours
+# vérifier les noms ») : « ø », « ł », « ß » n'y sont pas, aucun nom mesuré
+# n'en porte. Gardien : tests/test_pliage_lettres.py.
+_LETTRES_SANS_DECOMPOSITION = str.maketrans({"ı": "i"})
+
+
 def _fold(s: str) -> str:
     """Sans diacritiques, en minuscules : « Tepatitlán » = « Tepatitlan ».
-    ESPN accentue (ou pas) à sa façon ; les sources de cotes aussi."""
+    ESPN accentue (ou pas) à sa façon ; les sources de cotes aussi.
+    Les lettres sans décomposition Unicode (« ı » turc) sont ramenées à leur
+    lettre latine par `_LETTRES_SANS_DECOMPOSITION`."""
     return "".join(c for c in unicodedata.normalize("NFKD", s or "")
-                   if not unicodedata.combining(c)).lower()
+                   if not unicodedata.combining(c)
+                   ).lower().translate(_LETTRES_SANS_DECOMPOSITION)
 
 
 # ── Exonymes : la même ville, deux langues ───────────────────────────
