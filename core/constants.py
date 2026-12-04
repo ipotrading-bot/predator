@@ -609,11 +609,13 @@ WIZ_BUDGETS = {
     # Bzzoiro Sports Data (BSD), NOUVELLE SOURCE (règle 13, AUDIT.md §3bis) :
     # pronostics football d'un modèle tiers, gratuit sur inscription, clé
     # `BSD_API_KEY` dans app_secrets (jamais dans la CI). Sans clé, Wiz
-    # tourne sans elle. 1 requête par jour de match et par run, plafond 60/j.
+    # tourne sans elle. 1 page par jour de match et par run (2 un samedi
+    # chargé : 200 pronostics par page, 177 mesurés le 2026-12-05), plafond
+    # 100/j — BSD en autorise 7 500 (en-tête `ratelimit-policy`, 2026-12-04).
     # CRITÈRE DE RETRAIT, REVUE le 2027-03-01 avec Wiz : BSD sort si, sur les
     # paris réglés où son argument a pesé, il n'a pas raison plus souvent
     # que l'annoncé (z ≤ 0), s'il couvre moins de 30 % des paris de football
     # étudiés, ou si les runners ne le joignent pas. Gardien :
     # tests/test_wiz_sources.py::TestBSD.
-    "wiz_bsd": 60,
+    "wiz_bsd": 100,
 }

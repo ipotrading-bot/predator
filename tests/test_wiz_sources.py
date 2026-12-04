@@ -353,6 +353,65 @@ class TestBSD:
         assert url.startswith(f"{S.BSD_BASE}/predictions/?") and "date_from=2026-12-05" in url
         assert cle == "cle-de-test"
 
+    def test_la_forme_reelle_de_bsd_est_lue(self):
+        """Premier appel réel, 2026-12-04 : tous les nombres arrivent en
+        CHAÎNES, les équipes sont des libellés nus."""
+        reel = {"id": "9380", "event": {"id": "656561", "event_date": "2026-12-04T03:00:00Z",
+                                        "home_team": "CF Monterrey", "away_team": "CD Guadalajara"},
+                "markets": {"match_result": {"prob_home": "35.9", "prob_draw": "29.1", "prob_away": "35.1"},
+                            "expected_goals": {"home": "1.44", "away": "1.35"},
+                            "over_under": {"prob_over_15": "70.6", "prob_over_25": "45.4"}},
+                "model": {"confidence": "0.3588", "version": "dc-blend-v1"}}
+        modele = S.modele_bsd(reel)
+        assert modele == pytest.approx({"source": "bsd", "p_dom": 0.359, "p_nul": 0.291, "p_ext": 0.351,
+                                        "buts_dom": 1.44, "buts_ext": 1.35, "plus_2_5": 0.454,
+                                        "confiance": 0.3588})
+
+    def test_les_pages_suivantes_sont_lues_tant_quelles_restent_chez_bsd(self, porte, monkeypatch):
+        """Mesuré le 2026-12-04 : 200 pronostics par page au plus, la suite
+        par un lien `next`. Un samedi en porte 177 ; sans suivre le lien, un
+        jour plus chargé perdait ses derniers matchs."""
+        porte({}, cle_bsd="cle-de-test")
+        autre = {**self.PRONOSTIC, "event": {"id": 1, "home_team": "Arsenal", "away_team": "Chelsea"}}
+        suite = f"{S.BSD_BASE}/predictions/?date_from=2026-12-05&limit=200&offset=200"
+        pages = {"offset": {"results": [self.PRONOSTIC], "next": None}}
+        vus = []
+
+        def lire(url, cle):
+            vus.append(url)
+            return pages["offset"] if "offset=" in url else {"results": [autre], "next": suite}
+        monkeypatch.setattr(S, "_bsd_lire", lire)
+        etat, modele = S.pronostic_bsd("Brentford", "Manchester City", ["2026-12-05"])
+        assert etat == "lu" and modele["p_ext"] == 0.48 and vus[1] == suite and len(vus) == 2
+
+    def test_un_lien_qui_sort_de_bsd_nest_jamais_suivi(self, porte, monkeypatch):
+        """La clé part dans l'en-tête de chaque requête : elle ne suit pas un
+        lien vers un autre hôte."""
+        porte({}, cle_bsd="cle-de-test")
+        vus = []
+        for ailleurs in ("https://exemple.invalid/api/v2/predictions/?offset=200",
+                         f"{S.BSD_BASE}.exemple.invalid/predictions/?offset=200", 7):
+            S.reset()
+            monkeypatch.setattr(S, "_bsd_lire", lambda url, cle: vus.append(url) or
+                                {"results": [self.PRONOSTIC], "next": ailleurs})
+            assert S.pronostic_bsd("Brentford", "Manchester City", ["2026-12-05"])[0] == "lu"
+        assert len(vus) == 3 and all(u.startswith(f"{S.BSD_BASE}/") for u in vus)
+
+    def test_une_page_qui_manque_rend_la_source_muette_pas_une_liste_partielle(self, porte, monkeypatch):
+        porte({}, cle_bsd="cle-de-test")
+        suite = f"{S.BSD_BASE}/predictions/?offset=200"
+        monkeypatch.setattr(S, "_bsd_lire", lambda url, cle: None if "offset=" in url else
+                            {"results": [self.PRONOSTIC], "next": suite})
+        assert S.pronostic_bsd("Brentford", "Manchester City", ["2026-12-05"]) == ("muette", None)
+
+    def test_les_pages_sont_bornees(self, porte, monkeypatch):
+        porte({}, cle_bsd="cle-de-test")
+        vus = []
+        suite = f"{S.BSD_BASE}/predictions/?offset=200"
+        monkeypatch.setattr(S, "_bsd_lire", lambda url, cle: vus.append(url) or {"results": [], "next": suite})
+        S.pronostic_bsd("Brentford", "Manchester City", ["2026-12-05"])
+        assert len(vus) == S.BSD_PAGES_MAX and S.BSD_PAGES_MAX * 3 <= C.WIZ_BUDGETS["wiz_bsd"]
+
     def test_un_pronostic_vide_ou_dun_autre_match_ne_dit_rien(self, porte, monkeypatch):
         porte({}, cle_bsd="cle-de-test")
         assert S.modele_bsd({"markets": {}}) is None

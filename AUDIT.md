@@ -659,8 +659,8 @@ Pronostics football d'un modèle tiers (1X2, buts attendus), gratuit sur
 inscription, licence 4.0 qui autorise l'usage et les analyses dérivées,
 aucune garantie de disponibilité. Elle n'alimente NI le prix NI l'émission :
 elle donne un argument à la couleur de Wiz, qui pèse 1 et ne décide jamais
-seul. Budget : compartiment `wiz_bsd`, 60 requêtes/jour (une par jour de
-match et par run), clé `BSD_API_KEY` dans `app_secrets`, jamais dans la CI.
+seul. Budget : compartiment `wiz_bsd`, 100 requêtes/jour (une page par jour
+de match et par run, deux un samedi chargé ; BSD en autorise 7 500), clé `BSD_API_KEY` dans `app_secrets`, jamais dans la CI.
 Critère de retrait, revue le 2027-03-01 avec Wiz : z ≤ 0 contre l'annoncé
 sur les paris réglés où son argument a pesé, moins de 30 % des paris de
 football étudiés couverts, ou runners qui ne la joignent pas. Gardien :

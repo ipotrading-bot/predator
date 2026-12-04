@@ -66,6 +66,7 @@ _S365_FICHE = "https://webws.365scores.com/web/game/"
 _LS_COMPO = "https://prod-public-api.livescore.com/v1/api/app/lineups/soccer"
 BSD_BASE = "https://sports.bzzoiro.com/api/v2"
 BSD_SECRET = "BSD_API_KEY"
+BSD_PAGES_MAX = 3                  # 200 pronostics par page : 600 pour une journée, large
 _TIMEOUT = 20
 _ECART_MAX_H = 12                    # entre l'heure du pari et celle de la source
 _S365_FOOT = 1
@@ -416,6 +417,12 @@ def _bsd_lire(url: str, cle: str) -> dict | list | None:
 
 
 def _bsd_liste(jour: str, cle: str) -> list | None:
+    """Les pronostics d'une journée (UTC). MESURÉ le 2026-12-04, premier
+    appel réel : `date_to` est EXCLU (jour → lendemain = la journée), la
+    page plafonne à 200 quel que soit `limit`, et la suite est donnée par un
+    lien `next` (`offset`). Un samedi en porte 177 : sans suivre `next`, un
+    jour plus chargé aurait perdu ses derniers matchs, rendus « introuvables ».
+    Une page qui manque = None (source muette), jamais une liste partielle."""
     cache = ("bsd", jour)
     if cache not in _CACHE:
         try:
@@ -423,11 +430,20 @@ def _bsd_liste(jour: str, cle: str) -> list | None:
         except ValueError:
             return []
         requete = urllib.parse.urlencode({"date_from": jour, "date_to": lendemain, "limit": 200})
-        data = _bsd_lire(f"{BSD_BASE}/predictions/?{requete}", cle)
-        if data is None:
-            return None
-        lignes = data.get("results") if isinstance(data, dict) else data
-        _CACHE[cache] = [x for x in (lignes or []) if isinstance(x, dict)]
+        url, lignes = f"{BSD_BASE}/predictions/?{requete}", []
+        for _ in range(BSD_PAGES_MAX):
+            data = _bsd_lire(url, cle)
+            if data is None:
+                return None
+            page = data.get("results") if isinstance(data, dict) else data
+            lignes.extend(x for x in (page or []) if isinstance(x, dict))
+            url = data.get("next") if isinstance(data, dict) else None
+            # On ne suit qu'un lien qui reste chez BSD : la clé part dans l'en-tête.
+            if not (isinstance(url, str) and url.startswith(f"{BSD_BASE}/")):
+                break
+        else:
+            log.warning("WIZ BSD | %s : plus de %d pages, journée lue en partie", jour, BSD_PAGES_MAX)
+        _CACHE[cache] = lignes
     return _CACHE[cache]
 
 
