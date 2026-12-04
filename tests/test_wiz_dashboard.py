@@ -197,11 +197,13 @@ class TestLaLectureEstIsolee:
         publiques = {c.strip() for c in re.search(
             r"GRANT SELECT \(([^)]*)\)\s+ON TABLE public\.wiz_avis TO anon", sql).group(1).split(",")}
         assert "faits" not in publiques
-        demandees = {c.strip() for c in V.COLONNES_AVIS.split(",")}
+        demandees = {c.strip() for c in (V.COLONNES_AVIS + ", " + V.COLONNES_COMPTEUR).split(",")}
         for liste in re.findall(r'table\("wiz_avis"\)\s*\.select\("([^"]+)"\)', INDEX_PY):
             demandees |= {c.strip() for c in liste.split(",")}
         assert demandees <= publiques and "*" not in demandees
-        assert INDEX_PY.count('table("wiz_avis")') == 2          # l'accueil et la page : les deux sont lues ci-dessus
+        # l'accueil (littéral), les paris de la page et son compteur (les deux listes de wiz_view) :
+        assert INDEX_PY.count('table("wiz_avis")') == 3
+        assert INDEX_PY.count('table("wiz_avis").select(_wiz_view.COLONNES_') == 2
 
 
 # ── 3. la page /wiz ───────────────────────────────────────────────────────
@@ -256,8 +258,8 @@ class TestParCouleur:
         assert sum(c["wins"] for c in V.par_couleur(self._avis(), 0.0)) == 4
 
     def test_la_page_passe_la_taxe_du_depot(self):
-        source = ast.get_source_segment(INDEX_PY, _route("/wiz"))
-        assert "par_couleur(avis, _TAX_RATE)" in source
+        assert "par_couleur(avis, _TAX_RATE)" in INDEX_PY[INDEX_PY.index("def _wiz_compteur"):
+                                                           INDEX_PY.index('@app.route("/wiz")')]
 
 
 class TestLesLignes:
@@ -382,8 +384,7 @@ class TestLaPageExplique:
 
     def test_aucun_jargon_dans_les_phrases(self):
         """Les mots du moteur ne sont pas ceux de l'opérateur."""
-        textes = [*V.VERDICTS.values(), V.SANS_VERDICT, V.SANS_VERDICT_ABSENTS, *V.NOTES, V.NOTE_COULEURS,
-                  *(f"{mot} {sens}" for _c, mot, sens in V.LEGENDE)]
+        textes = [*V.VERDICTS.values(), V.SANS_VERDICT, V.SANS_VERDICT_ABSENTS]
         for libelle in ("Modèle 37 % · cote 49 %", "Absents titulaires 2 · adverse 0 (1 source)",
                         "Absents titulaires 0 – 2", "Forme 2-0-3 · adverse 0-0-5",
                         "Saison 3-2-8 · adverse 2-2-9", "Votes 60 % (6 741)"):
@@ -397,24 +398,118 @@ class TestLaPageExplique:
         """Mesuré le 2026-12-04 (34 fiches) : hors grands championnats, la
         seconde source d'absents ne publie JAMAIS. La page l'avait promis
         « une heure avant le match » sur la foi d'une seule fiche."""
-        for texte in (V.SANS_VERDICT_ABSENTS, V.SANS_VERDICT, *V.NOTES, *(s for _c, _m, s in V.LEGENDE)):
+        for texte in (V.SANS_VERDICT_ABSENTS, V.SANS_VERDICT, *V.VERDICTS.values()):
             assert "avant le match" not in texte and "réessaie" not in texte, texte
         assert "grands championnats" in V.SANS_VERDICT_ABSENTS
 
-    def test_la_legende_couvre_les_trois_couleurs_et_labsence_davis(self):
-        assert [c for c, _m, _s in V.LEGENDE] == [*V.COULEURS, None]
-
-    def test_le_gabarit_rend_la_legende_le_verdict_et_les_phrases(self):
+    def test_le_gabarit_rend_le_verdict_et_les_phrases(self):
         html = _gabarit("wiz")
-        for champ in ("for couleur, mot, sens in legende", "for note in notes", "note_couleurs",
-                      "p.verdict", "a.titre", "a.effet", "a.texte"):
+        for champ in ("p.verdict", "a.titre", "a.effet", "a.texte"):
             assert champ in html, champ
-        for passe in ("legende=_wiz_view.LEGENDE", "notes=_wiz_view.NOTES",
-                      "note_couleurs=_wiz_view.NOTE_COULEURS"):
-            assert passe in INDEX_PY, passe
+
+    def test_comment_lire_et_le_titre_par_couleur_sont_masques(self):
+        """Demande opérateur du 2026-12-04 au soir, capture à l'appui :
+        « masquer comment lire et par couleur ». Ne pas les remettre."""
+        corps = re.sub(r"\{#.*?#\}", " ", _gabarit("wiz"), flags=re.DOTALL)
+        for masque in ("COMMENT LIRE", "PAR COULEUR", "legende", "note_couleurs", "for note in"):
+            assert masque not in corps, masque
+        for retire in ("LEGENDE", "NOTES", "NOTE_COULEURS"):
+            assert not hasattr(V, retire) and retire not in INDEX_PY, retire
 
     def test_le_detail_est_ouvert_tant_que_le_pari_nest_pas_regle(self):
         assert '<details class="wz"{% if not p.outcome %} open{% endif %}>' in _gabarit("wiz")
+
+
+class TestLeCompteurPermanent:
+    """« Garder le tableau réussite / avis / G–P comme compteur permanent
+    pour juger les résultats à terme » (opérateur, 2026-12-04). Permanent =
+    TOUS les avis depuis le premier, jamais une fenêtre qui glisse."""
+
+    class _Base:
+        """Fausse base : `wiz_avis` rend `n` avis par pages, le ledger une
+        issue par identifiant demandé. Journalise chaque requête."""
+        def __init__(self, n, plafond=None):
+            self.avis = [{"signal_id": i, "couleur": ("vert", "rouge", None)[i % 3], "cote_vue": 2.0}
+                         for i in range(1, n + 1)]
+            self.requetes = []
+            self.plafond = plafond
+
+        def table(self, nom):
+            base = self
+
+            class _Q:
+                def __init__(self):
+                    self.ops = {"table": nom}
+
+                def select(self, colonnes):
+                    self.ops["select"] = colonnes
+                    return self
+
+                def order(self, *a, **k):
+                    self.ops.setdefault("order", []).append((a, k))
+                    return self
+
+                def range(self, debut, fin):
+                    self.ops["range"] = (debut, fin)
+                    return self
+
+                def limit(self, n):
+                    self.ops["limit"] = n
+                    return self
+
+                def in_(self, colonne, valeurs):
+                    self.ops["in"] = list(valeurs)
+                    return self
+
+                def execute(self):
+                    base.requetes.append(self.ops)
+                    if nom == "wiz_avis" and "range" in self.ops:
+                        debut, fin = self.ops["range"]
+                        data = base.avis[debut:fin + 1]
+                    elif nom == "wiz_avis":
+                        data = []
+                    else:
+                        data = [{"signal_id": i, "outcome": "WIN" if i % 2 else "LOSS"} for i in self.ops["in"]]
+                    return type("R", (), {"data": data})()
+            return _Q()
+
+    def test_tous_les_avis_sont_comptes_page_apres_page(self):
+        base = self._Base(2300)
+        couleurs, etudies = dash._wiz_compteur(base)
+        assert etudies == 2300
+        assert {c["couleur"]: c["avis"] for c in couleurs} == {"vert": 766, "jaune": 0, "rouge": 767}
+        pages = [r["range"] for r in base.requetes if r["table"] == "wiz_avis"]
+        assert pages == [(0, 999), (1000, 1999), (2000, 2999)]
+        assert all(r["select"] == V.COLONNES_COMPTEUR for r in base.requetes if r["table"] == "wiz_avis")
+
+    def test_seuls_les_avis_colores_demandent_leur_issue(self):
+        base = self._Base(30)
+        couleurs, _n = dash._wiz_compteur(base)
+        demandes = [i for r in base.requetes if r["table"] == "ai_learning_ledger" for i in r["in"]]
+        assert sorted(demandes) == [a["signal_id"] for a in base.avis if a["couleur"]]
+        vert = next(c for c in couleurs if c["couleur"] == "vert")
+        assert vert["wins"] + vert["losses"] == vert["avis"] == 10
+
+    def test_le_plafond_atteint_se_dit(self, monkeypatch, caplog):
+        monkeypatch.setattr(dash, "_WIZ_PAGES_MAX", 2)
+        with caplog.at_level("ERROR"):
+            _c, etudies = dash._wiz_compteur(self._Base(2500))
+        assert etudies == 2000 and "TRONQUÉ" in caplog.text
+
+    def test_les_colonnes_du_compteur_sont_publiques_et_legeres(self):
+        compteur = {c.strip() for c in V.COLONNES_COMPTEUR.split(",")}
+        assert compteur < {c.strip() for c in V.COLONNES_AVIS.split(",")}
+        assert "arguments" not in compteur and "faits" not in compteur
+
+    def test_le_tableau_est_toujours_affiche_sans_titre(self):
+        """Hors du bloc des paris : il reste là même si la liste est vide."""
+        html = _gabarit("wiz")
+        assert html.index("{% if couleurs %}") < html.index("for c in couleurs") < html.index("{% if paris %}")
+
+    def test_une_panne_du_compteur_ne_vide_pas_les_paris(self):
+        route = INDEX_PY[INDEX_PY.index('@app.route("/wiz")'):INDEX_PY.index('@app.route("/system")')]
+        assert route.count("try:") == 2 and "_wiz_compteur(sb)" in route
+        assert ".limit(_wiz_view.LIGNES_MAX)" in route
 
 
 class TestLaPage:

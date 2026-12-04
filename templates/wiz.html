@@ -72,12 +72,6 @@ details.wz > summary::-webkit-details-marker { display: none; }
 .wz-fe { font-weight: 600; font-size: 10.5px; color: var(--t3); }
 .wz-fe.pos { color: var(--green); } .wz-fe.neg { color: var(--red); }
 .wz-fx { font-size: 12px; line-height: 1.5; color: var(--t2); margin-top: 1px; }
-.wz-aide { padding: 0 16px 6px; font-size: 12px; line-height: 1.55; color: var(--t2); }
-@media (min-width: 640px) { .wz-aide { padding: 0 24px 8px; } }
-.wz-aide p { margin: 0 0 6px; }
-.wz-aide .wz-l { display: flex; gap: 9px; align-items: baseline; margin-bottom: 5px; }
-.wz-aide .wz-l .wz-dot { margin-left: 0; flex-shrink: 0; position: relative; top: 1px; }
-.wz-aide b { color: var(--t1); font-weight: 700; }
 .perf-empty { text-align: center; padding: 60px 20px; color: var(--t2); font-size: 12px; }
 .perf-empty-icon { font-size: 32px; color: var(--bd2); margin-bottom: 14px; }
 </style>
@@ -102,27 +96,20 @@ details.wz > summary::-webkit-details-marker { display: none; }
   {# Wiz, refait le 2026-12-04 (décision opérateur) : un avis indépendant par
      pari envoyé, sans IA. Page EXPLIQUÉE en phrases simples (demande
      opérateur du même jour, exception au dashboard sobre) : tout texte
-     visible vient de core/wiz_view.py, le gabarit n'en invente aucun. #}
+     visible vient de core/wiz_view.py, le gabarit n'en invente aucun.
+     « Comment lire » et le titre « Par couleur » ont été MASQUÉS à sa
+     demande, le soir même : ne pas les remettre. #}
   <div class="page-hdr">
     <div class="page-title">&#9679; WIZ</div>
     <div class="page-sub">{{ sports|join(' &middot; ')|safe }} &middot; <b>{{ etudies }}</b> étudiés</div>
   </div>
-  <div class="sec-hdr">&#9632; COMMENT LIRE</div>
-  <div class="wz-aide">
-    {% for couleur, mot, sens in legende %}
-    <div class="wz-l"><span class="wz-dot wz-{{ couleur or 'nul' }}" role="img" aria-label="{{ mot }}"></span><span><b>{{ mot }}</b> : {{ sens }}</span></div>
-    {% endfor %}
-    {% for note in notes %}<p>{{ note }}</p>{% endfor %}
-  </div>
-  {% if paris %}
-
-  {# ── Par couleur — règle dure n°7 : jamais un taux nu. Sous la réussite,
-     l'intervalle de Wilson et le point mort ; la couleur du chiffre porte le
-     verdict (vert : démontré rentable, rouge : démontré perdant, neutre :
-     rien de démontré). Même noyau que /performance. #}
-  <div class="sec-hdr">&#9632; PAR COULEUR</div>
-  <div class="wz-aide"><p>{{ note_couleurs }}</p></div>
-  <div class="tbl-outer">
+  {# ── LE COMPTEUR PERMANENT (demande opérateur du 2026-12-04) : sans titre
+     ni mode d'emploi, toujours affiché, il compte TOUS les avis depuis le
+     premier — c'est sur lui que Wiz se juge à terme. Règle dure n°7 : jamais
+     un taux nu ; sous la réussite, l'intervalle de Wilson et le point mort,
+     et la couleur du chiffre porte le verdict. Même noyau que /performance. #}
+  {% if couleurs %}
+  <div class="tbl-outer" style="padding-top:12px">
     <table class="perf-table">
       <thead><tr><th title="Taux de réussite · IC 95 % · point mort">Réussite</th><th title="Avis rendus">Avis</th><th class="num" title="gagnés–perdus">G&ndash;P</th></tr></thead>
       <tbody>
@@ -138,7 +125,8 @@ details.wz > summary::-webkit-details-marker { display: none; }
       </tbody>
     </table>
   </div>
-
+  {% endif %}
+  {% if paris %}
   {# ── Les paris étudiés, du meilleur au pire (wiz_view.lignes). Un cercle
      vide = pas d'avis. Le détail est ouvert tant que le match n'est pas
      réglé, replié ensuite. Les pastilles sont dessinées par predator.css. #}

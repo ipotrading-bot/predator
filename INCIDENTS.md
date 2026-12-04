@@ -5229,6 +5229,14 @@ sous chaque pari, chaque information en clair avec le nom des équipes et
 du moteur dans `core/wiz_view.expliquer` (aucun chiffre inventé, un libellé
 inconnu rendu tel quel) ; paris classés du meilleur au pire. L'accueil
 reste sobre. Gardien : `tests/test_wiz_dashboard.py::TestLaPageExplique`.
+Le soir même, page relue par l'opérateur (« c'est très bien ») : le mode
+d'emploi « Comment lire » et le titre « Par couleur » sont MASQUÉS à sa
+demande, le tableau réussite / avis / G–P reste en tête comme COMPTEUR
+PERMANENT pour juger Wiz à terme. Permanent = tous les avis depuis le
+premier : la page lisait les 1 000 avis les plus récents, ce qui aurait
+tronqué le compteur sans le dire après quelques mois → lecture paginée de
+trois colonnes (`api/index.py::_wiz_compteur`), plafond de 20 000 avis
+signalé par un log ERROR. Gardien : `…::TestLeCompteurPermanent`.
 
 CE QUE CELA DONNE, dit d'avance : un TOTAL n'a pas de camp, il reste jaune ;
 sans clé BSD, seul un écart de 4 titulaires absents colore. La couleur est

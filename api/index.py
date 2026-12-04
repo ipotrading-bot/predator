@@ -1068,7 +1068,13 @@ def performance():
 # Le dashboard ne fait que LIRE `wiz_avis` (clé publique, sql/migrate_v10_27).
 # Tout ce qui suit est ISOLÉ : la table absente, une colonne mal formée, une
 # panne de lecture laissent l'accueil et ses paris intacts, sans pastille.
-_WIZ_AVIS_MAX = 1000      # avis lus par /wiz (plafond d'une réponse PostgREST)
+_WIZ_PAGE = 1000          # plafond d'une réponse PostgREST
+# Le compteur de /wiz est PERMANENT (demande opérateur du 2026-12-04) : il
+# lit tous les avis depuis le premier. Était une seule lecture de 1 000 avis,
+# qui aurait tronqué le compteur sans le dire après quelques mois. 20 000
+# avis ≈ cinq ans au rythme mesuré (~10 paris de football par jour).
+# Atteint → log ERROR.
+_WIZ_PAGES_MAX = 20
 _WIZ_LOT_IDS = 150        # identifiants par requête `in.(…)` vers le ledger
 
 
@@ -1101,31 +1107,55 @@ def _wiz_resultats(sb, ids: list) -> list:
     return lignes
 
 
+def _wiz_compteur(sb) -> tuple[list, int]:
+    """(réussite par couleur, nombre d'avis) sur TOUS les avis de Wiz, depuis
+    le premier : trois colonnes légères, page après page (requête neuve par
+    page, tri sur la clé pour des pages disjointes). Seuls les avis qui ont
+    une couleur demandent leur issue au ledger."""
+    avis: list = []
+    for page in range(_WIZ_PAGES_MAX):
+        debut = page * _WIZ_PAGE
+        lot = (sb.table("wiz_avis").select(_wiz_view.COLONNES_COMPTEUR)
+               .order("signal_id").range(debut, debut + _WIZ_PAGE - 1).execute().data or [])
+        avis.extend(lot)
+        if len(lot) < _WIZ_PAGE:
+            break
+    else:
+        log.error("Wiz : plafond de %d avis atteint, compteur TRONQUÉ — relever _WIZ_PAGES_MAX",
+                  _WIZ_PAGE * _WIZ_PAGES_MAX)
+    colores = [a["signal_id"] for a in avis if a.get("couleur")]
+    avis = _wiz_view.avec_resultat(avis, _wiz_resultats(sb, colores))
+    return _wiz_view.par_couleur(avis, _TAX_RATE), len(avis)
+
+
 @app.route("/wiz")
 def wiz():
-    """La page de Wiz : comment la lire, par couleur ce que les paris ont
-    donné (réussite avec Wilson et point mort, règle n°7), puis les paris
-    étudiés, du meilleur au pire, chaque information dite en clair
-    (core/wiz_view.py). Lecture seule ; état vide si la table n'existe pas."""
+    """La page de Wiz : en tête le COMPTEUR PERMANENT (réussite par couleur
+    sur tous les avis, avec Wilson et point mort, règle n°7), puis les paris
+    étudiés les plus récents, du meilleur au pire, chaque information dite
+    en clair (core/wiz_view.py). Lecture seule ; deux lectures isolées : une
+    panne de l'une ne vide pas l'autre."""
     couleurs: list = []
     paris: list = []
     etudies = 0
+    sb = None
     try:
         sb = _db()
         if sb:
-            avis = (sb.table("wiz_avis").select(_wiz_view.COLONNES_AVIS)
-                    .order("match_time", desc=True).limit(_WIZ_AVIS_MAX).execute().data or [])
-            avis = _wiz_view.avec_resultat(
-                avis, _wiz_resultats(sb, [a["signal_id"] for a in avis]))
-            couleurs = _wiz_view.par_couleur(avis, _TAX_RATE)
-            paris = _wiz_view.lignes(avis)
-            etudies = len(avis)
+            couleurs, etudies = _wiz_compteur(sb)
     except Exception as e:
-        log.error("Wiz: %s", e)
+        log.error("Wiz (compteur): %s", e)
+    try:
+        if sb:
+            recents = (sb.table("wiz_avis").select(_wiz_view.COLONNES_AVIS)
+                       .order("match_time", desc=True).limit(_wiz_view.LIGNES_MAX).execute().data or [])
+            recents = _wiz_view.avec_resultat(
+                recents, _wiz_resultats(sb, [a["signal_id"] for a in recents]))
+            paris = _wiz_view.lignes(recents)
+    except Exception as e:
+        log.error("Wiz (paris): %s", e)
     from core.constants import WIZ_SPORTS
     return render_template("wiz.html", couleurs=couleurs, paris=paris, etudies=etudies,
-                           legende=_wiz_view.LEGENDE, notes=_wiz_view.NOTES,
-                           note_couleurs=_wiz_view.NOTE_COULEURS,
                            sports=[_SPORT_LABEL.get(s, s) for s in WIZ_SPORTS],
                            sport_emoji=_SPORT_EMOJI)
 

@@ -15,7 +15,10 @@ RÈGLE DE LA PAGE /wiz — EXCEPTION au dashboard sobre, demandée par
 l'opérateur le 2026-12-04, capture à l'appui (« je ne comprends rien à ceci,
 texte explicatif avec toutes les infos, lisible ») : chaque information est
 dite en PHRASES simples, avec le nom des équipes, et dit si elle compte pour
-ou contre le pari. Les phrases sont TRADUITES ici depuis les libellés du
+ou contre le pari. En tête, SANS titre ni mode d'emploi (masqués à sa
+demande le même jour), le tableau réussite / avis / gagnés–perdus : c'est
+le COMPTEUR PERMANENT, tous les avis depuis le premier, pour juger Wiz à
+terme. Les phrases sont TRADUITES ici depuis les libellés du
 moteur (`expliquer`) : aucun chiffre n'est inventé, un libellé non reconnu
 est rendu tel quel. Pas de jargon (recoupé, poids, point mort…). L'accueil,
 lui, reste sobre : la pastille seule.
@@ -40,6 +43,9 @@ LIGNES_MAX = 100                   # paris listés sur /wiz, les plus récents d
 # gardien de la migration (tests/test_wiz_dashboard.py) lisent la même.
 COLONNES_AVIS = ("signal_id, match, selection_name, market_key, sport, league, "
                  "match_time, cote_vue, couleur, score, arguments")
+# Le COMPTEUR (réussite par couleur) lit TOUS les avis, depuis le premier :
+# trois colonnes légères, page après page (api/index.py::_wiz_compteur).
+COLONNES_COMPTEUR = "signal_id, couleur, cote_vue"
 _DECISIFS = ("WIN", "LOSS")
 _ORDRE = {VERT: 3, JAUNE: 2, ROUGE: 1}   # rang d'affichage ; sans avis = 0, en dernier
 
@@ -53,19 +59,6 @@ VERDICTS = {VERT: "Favorable : les faits appuient ce pari.",
 SANS_VERDICT_ABSENTS = ("Pas d'avis : une seule source donne les absents de ce match. La deuxième ne "
                         "suit que les grands championnats, et sans elle Wiz ne tranche pas.")
 SANS_VERDICT = "Pas d'avis : trop peu d'informations trouvées sur ce match."
-LEGENDE = ((VERT, "Favorable", "les faits appuient le pari."),
-           (JAUNE, "Neutre", "rien de net, ni pour ni contre."),
-           (ROUGE, "Défavorable", "les faits vont contre le pari."),
-           (None, "Pas d'avis", "il manque une information pour juger."))
-NOTES = ("Wiz étudie chaque pari de football envoyé, à part, sans rien changer aux paris.",
-         "Deux choses comptent : les titulaires absents de chaque équipe, et le pronostic d'un "
-         "modèle indépendant.",
-         "La forme, la saison et le vote du public sont montrés pour information : ils sont déjà "
-         "dans la cote.",
-         "La couleur n'empêche rien : le pari est envoyé de toute façon.")
-NOTE_COULEURS = ("Ce que les paris de chaque couleur ont donné une fois le match joué. Si Wiz voit "
-                 "juste, le vert gagne plus souvent que le rouge. Sous le pourcentage : la marge "
-                 "d'erreur, puis le seuil à dépasser pour être rentable.")
 _NE_COMPTE_PAS = "ne change pas la couleur"
 
 _RE_MODELE = re.compile(r"^Modèle (\d+) % · cote (\d+) %$")
