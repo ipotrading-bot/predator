@@ -590,6 +590,13 @@ WIZ_ABSENTS_NET_FORT = 4           # 4 de plus → pèse 2 (seul cas qui colore 
 WIZ_TITULAIRE_PART = 0.5           # « titulaire habituel » : a joué la moitié des matchs
 WIZ_VOTES_MIN = 500                # sous 500 votes, le vote du public n'est pas noté
 WIZ_REESSAI_H = 3                  # un pari resté sans couleur est réétudié après 3 h
+# DERNIÈRE HEURE : la composition (donc les absents de LiveScore) sort souvent
+# dans l'heure qui précède le match. Une grille de 3 h la manque : mesuré le
+# 2026-12-04, Galatasaray étudié à 13:51:16, run de 16:50 à 30 s des 3 h, run
+# suivant après le coup d'envoi → jamais réétudié. Dans la dernière heure un
+# pari sans couleur est donc réétudié à CHAQUE run (un toutes les 20 min).
+WIZ_FINAL_MIN = 60                 # fenêtre de la dernière heure, en minutes
+WIZ_FINAL_PAS_MIN = 15             # jamais deux essais à moins de 15 min (deux runs collés)
 WIZ_MATCHS_PAR_RUN = 12            # et un run n'étudie pas plus de 12 matchs
 WIZ_BUDGET_S = 180                 # ni plus de 3 minutes : passé ce délai, plus une requête ne part
 # BUDGETS (requêtes par jour, compteurs `daily_quota` PROPRES à Wiz — jamais

@@ -5186,6 +5186,17 @@ faits bruts (noms des absents, votes) dans une colonne `faits` que la clé
 publique ne lit pas ; deux joueurs de même nom de famille ne se recoupent
 plus (Bernardo Silva / Thiago Silva).
 
+PREMIER PASSAGE EN PRODUCTION (2026-12-04, 13:51 UTC) — 5 matchs, 6 avis
+écrits, les quatre sources jointes depuis les runners. Un défaut lu dans ce
+premier journal : la relance « après 3 h » manquait la composition. Trois
+paris à camp sur six restaient sans couleur (bloc `IS` pas encore publié),
+et Galatasaray (17:00), étudié à 13:51:16, n'aurait JAMAIS été réétudié —
+run de 16:50 à 30 s des 3 h, run suivant après le coup d'envoi. Une grille
+fixe ne vise pas une fenêtre d'une heure. Correctif : dans la dernière
+heure (`WIZ_FINAL_MIN`), un pari sans couleur est réétudié à chaque run
+(`run_wiz.essai_du`), et « il reste un essai » (`reste_un_essai`) suit la
+même horloge. Gardien : `tests/test_wiz_run.py` (cas Galatasaray rejoué).
+
 CE QUE CELA DONNE, dit d'avance : un TOTAL n'a pas de camp, il reste jaune ;
 sans clé BSD, seul un écart de 4 titulaires absents colore. La couleur est
 une HYPOTHÈSE affichée, pas un filtre : un rouge n'empêche rien, et les

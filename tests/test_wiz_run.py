@@ -167,6 +167,36 @@ class TestQuiEstEtudie:
         assert run_wiz.a_etudier([_sig(1)], recent, MAINTENANT) == []
         assert [s["id"] for s in run_wiz.a_etudier([_sig(1)], ancien, MAINTENANT)] == [1]
 
+    @pytest.mark.parametrize("dans_min, vu_il_y_a_min, du", [
+        (190, 179, False),     # hors dernière heure, moins de 3 h : on attend
+        (190, 181, True),      # 3 h passées
+        (50, 60, True),        # dernière heure : réétudié à chaque run
+        (10, 20, True),
+        (50, 5, False),        # deux runs collés (13:50 et 13:51 le 2026-12-04)
+        (61, 100, False),      # la dernière heure n'a pas commencé
+    ])
+    def test_la_derniere_heure_est_relue_a_chaque_run(self, dans_min, vu_il_y_a_min, du):
+        """2026-12-04 : Galatasaray (17:00) étudié à 13:51:16 ; le run de
+        16:50 tombait 30 s avant les 3 h, le suivant après le coup d'envoi.
+        La composition sort dans la dernière heure : c'est elle qu'on relit."""
+        deja = {1: {"couleur": None, "essais": 1,
+                    "etudie_at": (MAINTENANT - timedelta(minutes=vu_il_y_a_min)).isoformat()}}
+        retenus = run_wiz.a_etudier([_sig(1, dans_h=dans_min / 60)], deja, MAINTENANT)
+        assert [s["id"] for s in retenus] == ([1] if du else [])
+
+    def test_le_cas_galatasaray_est_reetudie_avant_le_coup_denvoi(self):
+        debut = datetime(2026, 12, 4, 17, 0, tzinfo=timezone.utc)
+        vu = datetime(2026, 12, 4, 13, 51, 16, tzinfo=timezone.utc)
+        runs = [datetime(2026, 12, 4, h, m, 46, tzinfo=timezone.utc)
+                for h, m in ((14, 10), (15, 50), (16, 10), (16, 30), (16, 50))]
+        assert [run_wiz.essai_du(vu, debut, r) for r in runs] == [False, False, True, True, True]
+
+    def test_le_pas_de_la_derniere_heure_tient_dans_la_cadence(self):
+        """Un run toutes les 20 min : le pas doit laisser passer CHAQUE run,
+        et « il reste un essai » doit couvrir au moins un run à venir."""
+        assert 0 < C.WIZ_FINAL_PAS_MIN < 20 < 2 * C.WIZ_FINAL_PAS_MIN <= C.WIZ_FINAL_MIN
+        assert C.WIZ_FINAL_MIN < C.WIZ_REESSAI_H * 60
+
     def test_les_coups_denvoi_proches_dabord(self):
         signaux = [_sig(1, dans_h=20), _sig(2, dans_h=3), _sig(3, dans_h=9)]
         assert [s["id"] for s in run_wiz.a_etudier(signaux, {}, MAINTENANT)] == [2, 3, 1]
@@ -224,7 +254,8 @@ class TestLEcriture:
         ({"365scores": "lu", "livescore": "lu", "bsd": "sans_cle"}, 20, True),
         ({"365scores": "lu", "livescore": "lu", "bsd": "muette"}, 20, False),   # il reste un essai : on attend
         ({"365scores": "muette"}, 20, False),
-        ({"365scores": "lu", "livescore": "lu", "bsd": "muette"}, 2, True),     # dernier essai : avec ce qui est lu
+        ({"365scores": "lu", "livescore": "lu", "bsd": "muette"}, 2, False),    # la dernière heure sera relue
+        ({"365scores": "lu", "livescore": "lu", "bsd": "muette"}, 0.4, True),   # dernier essai : avec ce qui est lu
         ({"espn": "muette", "365scores": "lu", "livescore": "lu"}, 20, True),   # ESPN ne pèse pas
         ({"365scores": "lu", "livescore": "introuvable"}, 20, True),            # le moteur a déjà tranché
     ])

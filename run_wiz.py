@@ -22,8 +22,9 @@ requêtes de `daily_quota`). Jamais `signals`, jamais le ledger.
   - elle n'est PAS posée tant qu'une source qui pèse a été muette ce run et
     qu'il reste un essai avant le coup d'envoi (`a_figer`) : une panne d'un
     soir ne fige pas un avis rendu sur des faits incomplets ;
-  - un pari resté sans couleur est réétudié après WIZ_REESSAI_H, tant que le
-    match n'a pas commencé ;
+  - un pari resté sans couleur est réétudié après WIZ_REESSAI_H, et à chaque
+    run de la dernière heure (WIZ_FINAL_MIN : c'est là que la composition
+    sort), tant que le match n'a pas commencé ;
   - au plus WIZ_MATCHS_PAR_RUN matchs et WIZ_BUDGET_S secondes par run, les
     coups d'envoi les plus proches d'abord.
 
@@ -78,10 +79,33 @@ def candidats(signaux: list, maintenant: datetime) -> list:
             and (heure_utc(sig.get("match_time")) or maintenant) > maintenant]
 
 
+def essai_du(vu: datetime | None, debut: datetime | None, maintenant: datetime) -> bool:
+    """Un pari resté sans couleur doit-il être réétudié ce run ? Oui après
+    WIZ_REESSAI_H ; et, dans la dernière heure avant le coup d'envoi
+    (WIZ_FINAL_MIN), à chaque run — sans jamais deux essais à moins de
+    WIZ_FINAL_PAS_MIN. La grille de 3 h seule manquait la composition : elle
+    sort dans la dernière heure, et un run à 30 s des 3 h passait son tour."""
+    if vu is None:
+        return True
+    depuis = maintenant - vu
+    if depuis >= timedelta(hours=C.WIZ_REESSAI_H):
+        return True
+    derniere_heure = debut is not None and debut - maintenant <= timedelta(minutes=C.WIZ_FINAL_MIN)
+    return derniere_heure and depuis >= timedelta(minutes=C.WIZ_FINAL_PAS_MIN)
+
+
+def reste_un_essai(debut: datetime | None, maintenant: datetime) -> bool:
+    """Un autre run étudiera-t-il encore ce match avant son coup d'envoi ?
+    Oui tant qu'il reste plus de deux pas (30 min) : la dernière heure est
+    relue à chaque run, et un run passe toutes les 20 min."""
+    return debut is not None and debut - maintenant > timedelta(minutes=2 * C.WIZ_FINAL_PAS_MIN)
+
+
 def a_etudier(signaux: list, existants: dict, maintenant: datetime) -> list:
     """Les paris à étudier ce run : sport couvert, match À VENIR, et soit
-    jamais étudiés, soit restés sans couleur depuis WIZ_REESSAI_H. Une
-    couleur posée ne se réétudie jamais. Coups d'envoi proches d'abord."""
+    jamais étudiés, soit restés sans couleur et dus pour un essai
+    (`essai_du`). Une couleur posée ne se réétudie jamais. Coups d'envoi
+    proches d'abord."""
     retenus = []
     for sig in candidats(signaux, maintenant):
         debut = heure_utc(sig.get("match_time"))
@@ -89,8 +113,7 @@ def a_etudier(signaux: list, existants: dict, maintenant: datetime) -> list:
         if deja:
             if deja.get("couleur"):
                 continue
-            vu = heure_utc(deja.get("etudie_at"))
-            if vu and maintenant - vu < timedelta(hours=C.WIZ_REESSAI_H):
+            if not essai_du(heure_utc(deja.get("etudie_at")), debut, maintenant):
                 continue
         retenus.append((debut, sig))
     return [sig for _, sig in sorted(retenus, key=lambda x: (x[0], x[1].get("id") or 0))]
@@ -99,14 +122,13 @@ def a_etudier(signaux: list, existants: dict, maintenant: datetime) -> list:
 def a_figer(avis: dict, etats: dict, debut: datetime | None, maintenant: datetime) -> bool:
     """La couleur de cet avis peut-elle être POSÉE (donc figée) ? Non si une
     source qui pèse a été muette ce run ET qu'il reste un essai avant le coup
-    d'envoi : le pari reste sans couleur et sera réétudié après
-    WIZ_REESSAI_H. Au dernier essai, l'avis sort avec ce qui a été lu — le
+    d'envoi (`reste_un_essai`) : le pari reste sans couleur et sera
+    réétudié. Au dernier essai, l'avis sort avec ce qui a été lu — le
     moteur a déjà refusé toute couleur sans le minimum de faits."""
     if not avis.get("couleur"):
         return False
     muette = any(etats.get(s) == wiz_sources.MUETTE for s in SOURCES_QUI_PESENT)
-    reste_un_essai = debut is not None and debut - maintenant > timedelta(hours=C.WIZ_REESSAI_H)
-    return not (muette and reste_un_essai)
+    return not (muette and reste_un_essai(debut, maintenant))
 
 
 def ligne_avis(sig: dict, avis: dict, etats: dict, essais: int, maintenant: datetime) -> dict:
