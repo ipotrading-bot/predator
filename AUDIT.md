@@ -273,6 +273,10 @@ C'est le tableau à consulter avant de toucher à quoi que ce soit.
 | Forme, bilan, votes : poids 0 ; un modèle ne colore jamais seul ; pas de famille décisive lue → pas de couleur | `tests/test_wiz_engine.py::TestCeQuiPese`, `…::TestLaCouleur` |
 | Wiz ne prend aucune requête au règlement (compartiments `wiz_*`, aucune lecture du règlement importée) | `tests/test_wiz_sources.py::TestLesBudgetsSontCeuxDeWiz` |
 | `wiz_avis` : RLS, écriture `service_role`, pas de clé étrangère, colonnes = celles que le run écrit | `tests/test_wiz_run.py::TestLaMigration` |
+| Dashboard et Wiz : lecture de `wiz_avis` ISOLÉE (table absente = accueil intact, sans pastille), `select` seul, rien dans `/api/signals`, l'affichage n'importe pas le moteur | `tests/test_wiz_dashboard.py::TestLaLectureEstIsolee` |
+| Accueil : la couleur et un titre court, jamais les arguments, jamais une couleur fabriquée | `tests/test_wiz_dashboard.py::TestLaPastille` |
+| `/wiz` : réussite par couleur avec Wilson et point mort (règle 7), page sobre (≤ 4 mots par texte), aucun jugement du pipeline | `tests/test_wiz_dashboard.py::TestParCouleur`, `…::TestLaPage` |
+| Menus haut et bas : quatre entrées, même ordre, sur les six gabarits | `tests/test_wiz_dashboard.py::TestLaPage::test_les_deux_menus_portent_les_quatre_entrees_dans_lordre` |
 | Le serveur MCP Supabase est épinglé (pas de `@latest`) et `--read-only` | `…::TestLeServeurMcpEstEpingle` |
 | Règle n°1 mécanique : `toJSON(secrets)` refusé à l'écriture d'un workflow | `…::TestGuardWorkflows` + `.claude/hooks/guard_workflows.sh` |
 | Règle n°3 mécanique : nom de modèle IA refusé hors `ai_router.py`/tests | `…::TestGuardAiModels` + `.claude/hooks/guard_ai_models.sh` |
@@ -352,6 +356,9 @@ une copie propre.
   > ensuite été **volontairement masqués des DEUX menus**, qui portent
   > désormais trois entrées dans l'ordre **Accueil · Sys · Perf**
   > (Wiz retiré le 2026-08-26 avec sa page et son moteur).
+  > **Depuis le 2026-12-04** (Wiz refait sur décision opérateur) : quatre
+  > entrées, **Accueil · Sys · Wiz · Perf**, gardées sur les six gabarits
+  > et dans les deux menus par `tests/test_wiz_dashboard.py`.
   > Les deux pages restent servies et rendent normalement : elles ne sont
   > simplement plus liées, et s'atteignent par URL directe. Ce n'est donc
   > plus un défaut à « réparer » en les remettant — la skill

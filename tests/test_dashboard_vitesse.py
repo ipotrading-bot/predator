@@ -116,7 +116,7 @@ class TestLectureDuLedgerMemorisee:
 
 
 class TestPolitiqueDeCache:
-    @pytest.mark.parametrize("chemin", ["/", "/performance", "/ledger", "/audit",
+    @pytest.mark.parametrize("chemin", ["/", "/performance", "/ledger", "/audit", "/wiz",
                                         "/api/signals", "/api/health", "/api/scan"])
     def test_aucune_donnee_n_est_mise_en_cache(self, chemin):
         """Un signal périmé affiché comme actif est un faux pari : ni le

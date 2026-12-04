@@ -5157,6 +5157,13 @@ CE QUI A ÉTÉ CONSTRUIT (`core/constants.py`, bloc Wiz, porte la règle) :
   des paris, `continue-on-error`, Supabase seul) — écrit `wiz_avis`
   (`sql/migrate_v10_27_wiz_avis.sql`), une couleur posée est figée.
 - `ops.py wiz` (la mesure) et `ops.py wiz essai` (à blanc).
+- Dashboard (`core/wiz_view.py`, léger : l'affichage n'importe pas le moteur,
+  donc pas le règlement) — une pastille par pari sur l'accueil, la couleur
+  et un titre court en `title=`, lue par `_poser_wiz` sous son PROPRE
+  try/except (table absente = accueil intact, sans pastille) ; page `/wiz`
+  sobre : réussite par couleur avec Wilson et point mort, paris étudiés,
+  arguments dépliables. Menu à quatre entrées. Rien dans `/api/signals`,
+  rien dans Telegram. Gardien : `tests/test_wiz_dashboard.py`.
 
 CE QUE CELA DONNE, dit d'avance : un TOTAL n'a pas de camp, il reste jaune ;
 sans clé BSD, seul un écart de 4 titulaires absents colore. La couleur est

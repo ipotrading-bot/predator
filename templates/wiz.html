@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#00E87F">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PREDATOR">
+<title>PREDATOR · WIZ</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
+<link rel="shortcut icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="192x192" href="/static/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/predator.css?v={{ version }}">
+<style>
+.wrap { max-width: none; padding: 0 0 calc(72px + var(--sbot)); }
+@media (min-width: 640px) { .wrap { padding-bottom: 52px; } }
+.nav-pages a.on, .bnav a.on { color: var(--green); }
+
+.page-hdr { padding: 14px 16px 0; }
+@media (min-width: 640px) { .page-hdr { padding: 18px 24px 0; } }
+
+.sec-hdr { font-size: 10px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: var(--t2);
+  padding: 16px 16px 8px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sec-hdr::after { content: ''; flex: 1; height: 1px; background: var(--bd); min-width: 12px; }
+.sec-hdr em { color: var(--blue); font-style: normal; font-family: var(--font-data); }
+@media (min-width: 640px) { .sec-hdr { padding: 20px 24px 10px; } }
+
+/* Mêmes tableaux resserrés que /performance : aucune largeur minimale, la
+   colonne du libellé est la seule qui s'étire. */
+.tbl-outer { padding: 0 12px 14px; }
+@media (min-width: 640px) { .tbl-outer { padding: 0 24px 22px; } }
+.perf-table { width: 100%; min-width: 0; border-collapse: collapse; table-layout: auto; }
+.perf-table thead th { font-size: 8.5px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: var(--t2);
+  padding: 6px 6px; border-bottom: 1px solid var(--bd); background: var(--bg1); text-align: left; white-space: nowrap; }
+.perf-table thead th.num, .perf-table td.num { text-align: right; font-family: var(--font-data); white-space: nowrap; }
+.perf-table tbody tr { border-bottom: 1px solid var(--bd); }
+.perf-table tbody tr:last-child { border-bottom: none; }
+.perf-table td { padding: 6px 6px; vertical-align: top; font-size: 12px; line-height: 1.3; }
+.perf-table td.lbl { color: var(--t1); word-break: break-word; }
+.perf-table td.rate { font-weight: 700; white-space: nowrap; font-family: var(--font-data); }
+.ci { display: block; color: var(--t3); font-size: 8.5px; font-family: var(--font-data); font-weight: 400; margin-top: 1px; }
+.pos { color: var(--green); font-weight: 700; } .neg { color: var(--red); font-weight: 700; }
+.gp { white-space: nowrap; font-family: var(--font-data); font-size: 11px; }
+.wz-n { font-family: var(--font-data); font-weight: 700; color: var(--t1); margin-left: 8px; }
+
+.oc-win, .oc-loss, .oc-push { display: inline-block; padding: 2px 6px; border-radius: 100px; font-size: 8px; font-weight: 700; letter-spacing: .3px; white-space: nowrap; }
+.oc-win  { background: rgba(0,232,127,.08);  color: var(--green); border: 1px solid rgba(0,232,127,.2); }
+.oc-loss { background: rgba(251,78,110,.08); color: var(--red);   border: 1px solid rgba(251,78,110,.2); }
+.oc-push { color: var(--t2); border: 1px solid var(--bd2); }
+.h-match { color: var(--t1); font-weight: 700; }
+.h-sub { color: var(--t3); font-size: 10px; margin-top: 1px; }
+.h-sub b { color: var(--t2); font-weight: 600; }
+
+/* Les arguments se déplient sous le pari : libellés courts, un par ligne,
+   le poids devant quand il y en a un. */
+.wz-p { width: 1%; white-space: nowrap; text-align: center; }
+.wz-p .wz-dot, td.lbl > .wz-dot { margin-left: 0; }
+details.wz > summary { cursor: pointer; list-style: none; }
+details.wz > summary::-webkit-details-marker { display: none; }
+.wz-args { margin-top: 6px; padding-left: 8px; border-left: 2px solid var(--bd2); }
+.wz-args div { font-size: 10.5px; color: var(--t2); font-family: var(--font-data); line-height: 1.7; }
+
+.perf-empty { text-align: center; padding: 60px 20px; color: var(--t2); font-size: 12px; }
+.perf-empty-icon { font-size: 32px; color: var(--bd2); margin-bottom: 14px; }
+</style>
+</head>
+<body>
+
+<nav class="topnav">
+  <a href="/" class="nav-logo"><img src="/static/icons/icon-96.png" alt="PREDATOR"> PREDATOR</a>
+  <div class="nav-pages">
+    <a href="/">ACCUEIL</a>
+    <a href="/system">SYSTÈME</a>
+    <a href="/wiz" class="on">WIZ</a>
+    <a href="/performance">PERF</a>
+  </div>
+  <div class="nav-right">
+    <span id="clock" title="Heure locale">—</span>
+  </div>
+</nav>
+
+<div class="wrap">
+
+  {# Wiz, refait le 2026-12-04 (décision opérateur) : un avis indépendant par
+     pari envoyé, sans IA. La page ne montre que la COULEUR et des chiffres
+     (règle du dashboard sobre) ; les arguments sont les libellés écrits par
+     core/wiz_engine.py, dépliés sous le pari. Tout vient de core/wiz_view.py. #}
+  <div class="page-hdr">
+    <div class="page-title">&#9679; WIZ</div>
+    <div class="page-sub">{{ sports|join(' &middot; ')|safe }} &middot; <b>{{ etudies }}</b> étudiés</div>
+  </div>
+
+  {% if paris %}
+
+  {# ── Par couleur — règle dure n°7 : jamais un taux nu. Sous la réussite,
+     l'intervalle de Wilson et le point mort ; la couleur du chiffre porte le
+     verdict (vert : démontré rentable, rouge : démontré perdant, neutre :
+     rien de démontré). Même noyau que /performance. #}
+  <div class="sec-hdr">&#9632; PAR COULEUR</div>
+  <div class="tbl-outer">
+    <table class="perf-table">
+      <thead><tr><th title="Taux de réussite · IC 95 % · point mort">Réussite</th><th title="Avis rendus">Avis</th><th class="num" title="gagnés–perdus">G&ndash;P</th></tr></thead>
+      <tbody>
+        {% for c in couleurs %}
+        <tr>
+          {% if c.win_rate is none %}<td class="rate" style="color:var(--t3)">&mdash;</td>
+          {% else %}<td class="rate" style="color:{{ 'var(--green)' if c.above_breakeven else ('var(--red)' if c.below_breakeven else 'var(--t1)') }}" title="IC 95 % {{ "%.0f"|format(c.win_rate_lo) }}–{{ "%.0f"|format(c.win_rate_hi) }} %{% if c.p_breakeven is not none %} · point mort {{ "%.0f"|format(c.p_breakeven) }} %{% endif %}{% if not c.above_breakeven and not c.below_breakeven %} · rien de démontré{% endif %}">{{ "%.0f"|format(c.win_rate) }}%
+            <span class="ci">{{ "%.0f"|format(c.win_rate_lo) }}&ndash;{{ "%.0f"|format(c.win_rate_hi) }}{% if c.p_breakeven is not none %} &middot; seuil {{ "%.0f"|format(c.p_breakeven) }}{% endif %}</span></td>{% endif %}
+          <td class="lbl"><span class="wz-dot wz-{{ c.couleur }}" role="img" aria-label="{{ c.couleur }}" title="{{ c.couleur }}"></span><span class="wz-n">{{ c.avis }}</span></td>
+          <td class="num gp" title="gagnés–perdus"><span class="pos">{{ c.wins }}</span>&ndash;<span class="neg">{{ c.losses }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {# ── Les paris étudiés, coup d'envoi le plus récent d'abord. Un cercle vide
+     = étudié sans qu'une famille qui pèse ait pu être lue : pas d'avis.
+     Les pastilles sont dessinées par predator.css (`.wz-dot`). #}
+  <div class="sec-hdr">&#9632; PARIS <em>{{ paris|length }}</em></div>
+  <div class="tbl-outer">
+    <table class="perf-table">
+      <thead><tr><th>Avis</th><th>Match &middot; pari</th><th class="num">Cote</th><th class="num">Issue</th></tr></thead>
+      <tbody>
+        {% for p in paris %}
+        <tr>
+          <td class="wz-p">{% if p.couleur %}<span class="wz-dot wz-{{ p.couleur }}" role="img" aria-label="{{ p.couleur }}" title="{{ p.couleur }} · score {{ '%+d'|format(p.score or 0) }}"></span>{% else %}<span class="wz-dot wz-nul" role="img" aria-label="sans avis" title="étudié, pas d'avis"></span>{% endif %}</td>
+          <td class="lbl">
+            <details class="wz">
+              <summary><div class="h-match">{{ sport_emoji.get(p.sport or '', '🎯') }} {{ p.match or '—' }}</div>
+                <div class="h-sub"><b>{{ p.selection or '—' }}</b>{% if p.league %} &middot; {{ p.league }}{% endif %}</div></summary>
+              {% if p.arguments %}<div class="wz-args">{% for a in p.arguments %}<div>{% if a.signe %}<span class="{{ 'pos' if a.signe.startswith('+') else 'neg' }}">{{ a.signe }}</span> {% endif %}{{ a.libelle }}</div>{% endfor %}</div>{% endif %}
+            </details>
+          </td>
+          <td class="num" style="color:var(--t1);font-weight:700">{{ "%.2f"|format(p.cote|float) if p.cote else '—' }}{% if p.match_time %}<span class="ci" title="coup d'envoi {{ p.match_time[11:16] }} UTC">{{ p.match_time[8:10] ~ '/' ~ p.match_time[5:7] }}</span>{% endif %}</td>
+          <td class="num">{% if p.outcome == 'WIN' %}<span class="oc-win">GAGNÉ</span>{% elif p.outcome == 'LOSS' %}<span class="oc-loss">PERDU</span>{% elif p.outcome == 'PUSH' %}<span class="oc-push">REMB.</span>{% else %}&mdash;{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% else %}
+  <div class="perf-empty">
+    <div class="perf-empty-icon">&#9634;</div>
+    <div>Aucun pari étudié.</div>
+  </div>
+  {% endif %}
+
+</div>
+
+<footer>PREDATOR WIZ v{{ version }}</footer>
+
+<nav class="bnav">
+  <a href="/" aria-label="Accueil">
+    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+    Accueil
+  </a>
+  <a href="/system" aria-label="Système">
+    <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="currentColor" stroke="none"/></svg>
+    Sys
+  </a>
+  <a href="/wiz" class="on" aria-label="Wiz">
+    <svg viewBox="0 0 24 24"><circle cx="6" cy="14" r="4"/><circle cx="18" cy="14" r="4"/><path d="M10 14c.6-1 3.4-1 4 0"/><path d="M2 12l1.5-4H7"/><path d="M22 12l-1.5-4H17"/></svg>
+    Wiz
+  </a>
+  <a href="/performance" aria-label="Performance">
+    <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/><circle cx="12" cy="5" r="1" fill="currentColor" stroke="none"/></svg>
+    Perf
+  </a>
+</nav>
+
+<script>
+// Heure locale HH:MM, comme l'accueil — la date anglaise longue en UTC
+// prenait la moitié de la barre sur téléphone.
+(function tick(){
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  document.getElementById('clock').textContent = p(d.getHours())+':'+p(d.getMinutes());
+  setTimeout(tick,1000);
+})();
+</script>
+</body>
+</html>

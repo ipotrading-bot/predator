@@ -161,9 +161,9 @@ nav:not(.bnav) {
    modernes, visibles »). Icones 26px au lieu de 20, barre 64px au lieu de
    56, libelle 11px au lieu de 9. L'entree active porte une PASTILLE : un
    simple changement de couleur ne se voyait pas d'un coup d'oeil sur un
-   ecran de telephone en plein soleil. Trois entrees depuis la suppression
-   de Wiz (Accueil, Sys, Perf) : /ledger et /audit restent MASQUES
-   (decision operateur 2026-08-22), toujours servis, jamais lies. */
+   ecran de telephone en plein soleil. Quatre entrees depuis le retour de
+   Wiz le 2026-12-04 (Accueil, Sys, Wiz, Perf) : /ledger et /audit restent
+   MASQUES (decision operateur 2026-08-22), toujours servis, jamais lies. */
 .bnav {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 60;
   background: rgba(3,3,5,.94);
@@ -394,6 +394,16 @@ nav:not(.bnav) {
 .sig-odd  { font-size: 13px; font-weight: 700; color: var(--blue);   flex-shrink: 0; font-family: var(--font-data); }
 /* Book qui cote ce prix (signals.soft_book, 2026-09-08) — par ligne, jamais global */
 .sig-book { font-size: 10px; font-weight: 600; color: var(--t2); margin-left: 4px; text-transform: uppercase; letter-spacing: .02em; }
+/* Wiz (2026-12-04) : la pastille est DESSINÉE, pas un emoji. À 10 px un
+   emoji de couleur est illisible, et les ronds vert et jaune n'existent pas
+   dans les polices des téléphones d'avant 2019 : la couleur est tout ce que
+   l'opérateur lit, elle ne peut pas dépendre d'une police. `wz-nul` = pari
+   étudié sans avis (cercle vide, page /wiz seulement). */
+.wz-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-left: 6px; vertical-align: -1px; flex-shrink: 0; }
+.wz-vert  { background: var(--green);  box-shadow: 0 0 6px rgba(0,232,127,.45); }
+.wz-jaune { background: var(--yellow); box-shadow: 0 0 6px rgba(245,197,24,.35); }
+.wz-rouge { background: var(--red);    box-shadow: 0 0 6px rgba(251,78,110,.45); }
+.wz-nul   { border: 1px solid var(--t3); }
 .sig-edge { font-size: 13px; font-weight: 700; flex-shrink: 0; min-width: 44px; text-align: right; font-family: var(--font-data); }
 .e-high { color: var(--green); }
 .e-mid  { color: var(--yellow); }

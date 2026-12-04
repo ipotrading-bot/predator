@@ -35,7 +35,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from core import constants as C
-from core import wiz_engine, wiz_sources
+from core import wiz_engine, wiz_sources, wiz_view
 
 log = logging.getLogger("PREDATOR.wiz")
 
@@ -198,7 +198,7 @@ def run(a_blanc: bool = False) -> int:
             log.info("WIZ AVIS | %s | %s %s @ %s | %s (%+d) | %s | sources %s",
                      sig.get("match"), sig.get("market_key"), sig.get("selection_name"),
                      sig.get("xbet_odd"), avis["couleur"] or "sans couleur", avis["score"],
-                     wiz_engine.titre_court(avis["arguments"]) or "aucun fait", etats)
+                     wiz_view.titre_court(avis["arguments"]) or "aucun fait", etats)
             if not a_blanc and _ecrire(sb, ligne, existe=bool(deja)):
                 ecrits += 1
     log.info("WIZ BILAN | %d match(s), %d pari(s) étudié(s), %d avis écrit(s)%s | %s | sources coupées : %s",

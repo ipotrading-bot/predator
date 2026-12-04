@@ -308,6 +308,6 @@ class TestLaMigration:
         assert colonnes == declarees
 
     def test_seules_les_trois_couleurs_sont_admises(self):
-        from core import wiz_engine
+        from core import wiz_view
         admises = set(re.findall(r"'(\w+)'", self.CODE[self.CODE.index("CHECK"):self.CODE.index("score")]))
-        assert admises == set(wiz_engine.COULEURS)
+        assert admises == set(wiz_view.COULEURS)

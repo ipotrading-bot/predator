@@ -1,0 +1,317 @@
+"""
+tests/test_wiz_dashboard.py — ce que le dashboard montre de Wiz.
+
+Trois engagements pris envers l'opérateur le 2026-12-04, gardés ici :
+
+  1. ZÉRO PERTURBATION — la lecture de `wiz_avis` est isolée : la table
+     absente ou une panne laissent l'accueil et ses paris intacts, sans
+     pastille. Le dashboard ne fait que LIRE, et l'API des signaux ne porte
+     rien de Wiz.
+  2. LA COULEUR SEULE — sur l'accueil un pari reçoit une pastille et un titre
+     court, jamais les arguments ; jamais une couleur fabriquée.
+  3. JAMAIS UN TAUX NU (règle dure n°7) — la réussite d'une couleur sort avec
+     Wilson et le point mort.
+
+Tests purs : aucun réseau, aucun rendu de gabarit (les gabarits sont lus
+comme du texte). Le rendu réel est l'affaire de la skill
+`predator-dashboard-check`.
+"""
+from __future__ import annotations
+
+import ast
+import pathlib
+import re
+
+import pytest
+
+import api.index as dash
+from core import constants as C
+from core import wiz_view as V
+
+RACINE = pathlib.Path(__file__).resolve().parent.parent
+GABARITS = ("index", "audit", "ledger", "system", "performance", "wiz")
+MENU = ["/", "/system", "/wiz", "/performance"]
+INDEX_PY = (RACINE / "api/index.py").read_text(encoding="utf-8")
+
+
+def _gabarit(nom: str) -> str:
+    return (RACINE / "templates" / f"{nom}.html").read_text(encoding="utf-8")
+
+
+def _fonction(nom: str) -> ast.FunctionDef:
+    for noeud in ast.walk(ast.parse(INDEX_PY)):
+        if isinstance(noeud, ast.FunctionDef) and noeud.name == nom:
+            return noeud
+    raise AssertionError(f"api/index.py n'a plus de fonction {nom}")
+
+
+def _route(chemin: str) -> ast.FunctionDef:
+    """La fonction servie à ce chemin, trouvée par son décorateur."""
+    for noeud in ast.walk(ast.parse(INDEX_PY)):
+        if isinstance(noeud, ast.FunctionDef) and any(
+                isinstance(d, ast.Call) and d.args and getattr(d.args[0], "value", None) == chemin
+                for d in noeud.decorator_list):
+            return noeud
+    raise AssertionError(f"api/index.py ne sert plus {chemin}")
+
+
+def _avis(signal_id, couleur, **plus):
+    return {"signal_id": signal_id, "match": f"A{signal_id} vs B{signal_id}", "sport": "soccer",
+            "selection_name": f"A{signal_id}", "market_key": "h2h", "league": "Ligue",
+            "match_time": f"2026-12-{signal_id:02d}T19:00:00+00:00", "cote_vue": 2.0,
+            "couleur": couleur, "score": 0,
+            "arguments": [{"famille": "absents", "sens": "contre", "poids": 2, "lu": True,
+                           "libelle": "Absents titulaires 4 · adverse 0", "valeur": {"dom": ["X"]}},
+                          {"famille": "forme", "sens": "neutre", "poids": 0,
+                           "libelle": "Forme 1-1-3 · adverse 4-1-0"}], **plus}
+
+
+class _BaseQuiLeve:
+    def __init__(self):
+        self.appels = 0
+
+    def table(self, nom):
+        self.appels += 1
+        raise RuntimeError(f'relation "public.{nom}" does not exist')
+
+
+# ── 1. la pastille de l'accueil ───────────────────────────────────────────
+
+class TestLaPastille:
+    def test_un_pari_colore_recoit_sa_pastille_et_un_titre_court(self):
+        paris = [{"id": 1, "match": "A1 vs B1"}]
+        assert V.poser(paris, [_avis(1, "rouge")]) == 1
+        assert paris[0]["wiz"] == "rouge"
+        assert paris[0]["wiz_titre"] == "Absents titulaires 4 · adverse 0 · Forme 1-1-3 · adverse 4-1-0"
+
+    def test_rien_dautre_nest_attache_au_pari(self):
+        """L'accueil recopie chaque pari dans son script : ni les arguments
+        ni leurs chiffres bruts n'y partent."""
+        paris = [{"id": 1}]
+        V.poser(paris, [_avis(1, "vert")])
+        assert set(paris[0]) == {"id", "wiz", "wiz_titre"}
+
+    @pytest.mark.parametrize("couleur", [None, "", "bleu"])
+    def test_jamais_une_couleur_fabriquee(self, couleur):
+        paris = [{"id": 1}, {"id": 2}]
+        assert V.poser(paris, [_avis(1, couleur)]) == 0
+        assert paris == [{"id": 1}, {"id": 2}]
+
+    def test_les_trois_couleurs_ont_une_pastille_et_une_seule_definition(self):
+        assert V.COULEURS == ("vert", "jaune", "rouge") and set(V.PASTILLES) == set(V.COULEURS)
+        moteur = (RACINE / "core/wiz_engine.py").read_text(encoding="utf-8")
+        assert "from core.wiz_view import" in moteur
+        assert not re.search(r'^VERT\s*,|^PASTILLES\s*=', moteur, re.MULTILINE)
+
+    def test_le_gabarit_dessine_la_pastille_et_porte_son_titre(self):
+        html = _gabarit("index")
+        assert "{% if s.wiz %}" in html and 'class="wz-dot wz-{{ s.wiz }}"' in html and "s.wiz_titre" in html
+
+    def test_la_pastille_est_dessinee_jamais_un_emoji(self):
+        """La couleur est tout ce que l'opérateur lit : elle ne dépend pas
+        d'une police d'emojis. Une classe CSS par couleur, aucune en trop."""
+        css = (RACINE / "api/static/css/predator.css").read_text(encoding="utf-8")
+        for couleur in V.COULEURS:
+            assert re.search(rf"^\.wz-{couleur}\s*\{{[^}}]*background", css, re.MULTILINE), couleur
+        assert not set(V.PASTILLES.values()) & set(_gabarit("wiz"))
+        pastille = re.search(r"\{% if s\.wiz %\}.*?\{% endif %\}</span>", _gabarit("index")).group(0)
+        assert not set(V.PASTILLES.values()) & set(pastille) and "{{ s.wiz }}" in pastille
+
+
+# ── 2. la lecture est isolée ──────────────────────────────────────────────
+
+class TestLaLectureEstIsolee:
+    def test_une_table_absente_ne_touche_pas_les_paris(self):
+        paris = [{"id": 1, "sport": "soccer", "match": "A vs B"}]
+        base = _BaseQuiLeve()
+        assert dash._poser_wiz(base, paris) is None
+        assert base.appels == 1 and paris == [{"id": 1, "sport": "soccer", "match": "A vs B"}]
+
+    def test_aucune_requete_quand_rien_nest_a_lire(self):
+        base = _BaseQuiLeve()
+        dash._poser_wiz(base, [{"id": 1, "sport": "tennis"}, {"sport": "soccer"}])
+        dash._poser_wiz(base, [])
+        assert base.appels == 0
+
+    def test_aucune_requete_quand_wiz_est_eteint(self, monkeypatch):
+        monkeypatch.setattr(C, "WIZ_ACTIF", False)
+        base = _BaseQuiLeve()
+        dash._poser_wiz(base, [{"id": 1, "sport": "soccer"}])
+        assert base.appels == 0
+
+    def test_le_corps_entier_est_sous_son_propre_try(self):
+        """Le try/except de la route viderait la page d'accueil : celui de
+        `_poser_wiz` est le sien, et il couvre TOUT son corps."""
+        corps = [n for n in _fonction("_poser_wiz").body
+                 if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+        assert len(corps) == 1 and isinstance(corps[0], ast.Try)
+        attrapes = [h.type.id for h in corps[0].handlers if isinstance(h.type, ast.Name)]
+        assert attrapes == ["Exception"]
+
+    def test_laccueil_pose_la_pastille_une_fois_et_en_dernier(self):
+        appels = [n for n in ast.walk(_fonction("dashboard"))
+                  if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_poser_wiz"]
+        assert len(appels) == 1
+
+    def test_lapi_des_signaux_ne_porte_rien_de_wiz(self):
+        source = ast.get_source_segment(INDEX_PY, _route("/api/signals"))
+        assert source and "wiz" not in source.lower()
+
+    def test_le_dashboard_ne_fait_que_lire_la_table(self):
+        code = "\n".join(l for l in INDEX_PY.splitlines() if not l.lstrip().startswith("#"))
+        acces = re.findall(r'table\("wiz_avis"\)\s*\.(\w+)', code)
+        assert acces and set(acces) == {"select"}
+
+    def test_laffichage_ne_charge_pas_le_reglement(self):
+        """Une pastille ne doit pas faire importer le moteur (donc le
+        règlement) à la fonction Vercel : `wiz_view` reste léger."""
+        arbre = ast.parse((RACINE / "core/wiz_view.py").read_text(encoding="utf-8"))
+        modules = {n.module for n in ast.walk(arbre) if isinstance(n, ast.ImportFrom)} | \
+                  {a.name for n in ast.walk(arbre) if isinstance(n, ast.Import) for a in n.names}
+        assert modules == {"__future__", "core.perf_view"}
+        importes = {a.name for n in ast.walk(ast.parse(INDEX_PY)) if isinstance(n, ast.ImportFrom)
+                    and n.module == "core" for a in n.names}
+        assert "wiz_view" in importes and not importes & {"wiz_engine", "wiz_sources"}
+        assert "wiz_engine" not in INDEX_PY and "wiz_sources" not in INDEX_PY and "run_wiz" not in INDEX_PY
+
+    def test_les_colonnes_lues_existent_dans_la_migration(self):
+        sql = (RACINE / "sql/migrate_v10_27_wiz_avis.sql").read_text(encoding="utf-8")
+        declarees = set(re.findall(r"^\s{4}(\w+)\s+(?:bigint|text|timestamptz|numeric|integer|jsonb)",
+                                   sql, re.MULTILINE))
+        lues = {c.strip() for c in V.COLONNES_AVIS.split(",")}
+        assert lues <= declarees and {"signal_id", "couleur", "arguments"} <= lues
+
+
+# ── 3. la page /wiz ───────────────────────────────────────────────────────
+
+class TestLeResultat:
+    def test_lissue_vient_du_ledger_par_identifiant(self):
+        avis = V.avec_resultat([_avis(1, "vert"), _avis(2, "rouge")],
+                               [{"signal_id": 1, "outcome": "WIN"}, {"signal_id": 9, "outcome": "LOSS"}])
+        assert [a["outcome"] for a in avis] == ["WIN", None]
+
+    def test_une_issue_decisive_nest_pas_ecrasee(self):
+        ledger = [{"signal_id": 1, "outcome": "LOSS"}, {"signal_id": 1, "outcome": "closed"}]
+        assert V.avec_resultat([_avis(1, "vert")], ledger)[0]["outcome"] == "LOSS"
+        assert V.avec_resultat([_avis(1, "vert")], list(reversed(ledger)))[0]["outcome"] == "LOSS"
+
+    def test_les_avis_lus_ne_sont_pas_modifies(self):
+        lu = [_avis(1, "vert")]
+        V.avec_resultat(lu, [{"signal_id": 1, "outcome": "WIN"}])
+        assert "outcome" not in lu[0]
+
+
+class TestParCouleur:
+    def _avis(self):
+        return V.avec_resultat(
+            [_avis(i, "vert") for i in range(1, 7)] + [_avis(7, "rouge"), _avis(8, None), _avis(9, "jaune")],
+            [{"signal_id": i, "outcome": "WIN"} for i in range(1, 5)]
+            + [{"signal_id": 5, "outcome": "LOSS"}, {"signal_id": 6, "outcome": "PUSH"},
+               {"signal_id": 8, "outcome": "WIN"}])
+
+    def test_une_ligne_par_couleur_dans_lordre(self):
+        assert [c["couleur"] for c in V.par_couleur(self._avis(), 0.0)] == list(V.COULEURS)
+
+    def test_jamais_un_taux_nu(self):
+        """Règle dure n°7 : la réussite sort avec Wilson et le point mort."""
+        vert = V.par_couleur(self._avis(), 0.0)[0]
+        assert (vert["wins"], vert["losses"], vert["avis"]) == (4, 1, 6)
+        assert vert["win_rate"] == 80.0
+        assert 0 < vert["win_rate_lo"] < 80.0 < vert["win_rate_hi"] <= 100
+        assert vert["p_breakeven"] == 50.0
+        # 4-1 ne démontre rien : l'intervalle enjambe le point mort.
+        assert not vert["above_breakeven"] and not vert["below_breakeven"]
+
+    def test_le_point_mort_suit_la_taxe(self):
+        assert V.par_couleur(self._avis(), 0.20)[0]["p_breakeven"] > 50.0
+
+    def test_une_couleur_sans_pari_regle_na_pas_de_taux(self):
+        rouge = V.par_couleur(self._avis(), 0.0)[2]
+        assert rouge["avis"] == 1 and rouge["n"] == 0 and rouge["win_rate"] is None
+
+    def test_un_pari_sans_couleur_nentre_dans_aucune_ligne(self):
+        assert sum(c["avis"] for c in V.par_couleur(self._avis(), 0.0)) == 8
+        assert sum(c["wins"] for c in V.par_couleur(self._avis(), 0.0)) == 4
+
+    def test_la_page_passe_la_taxe_du_depot(self):
+        source = ast.get_source_segment(INDEX_PY, _route("/wiz"))
+        assert "par_couleur(avis, _TAX_RATE)" in source
+
+
+class TestLesLignes:
+    def test_le_coup_denvoi_le_plus_recent_dabord_et_un_plafond(self):
+        lignes = V.lignes([_avis(i, "jaune") for i in (3, 1, 2)], limite=2)
+        assert [l["signal_id"] for l in lignes] == [3, 2]
+
+    def test_un_argument_se_reduit_a_son_signe_et_son_libelle(self):
+        ligne = V.lignes([_avis(1, "rouge")])[0]
+        assert ligne["arguments"] == [{"signe": "−2", "libelle": "Absents titulaires 4 · adverse 0"},
+                                      {"signe": "", "libelle": "Forme 1-1-3 · adverse 4-1-0"}]
+        pour = _avis(2, "vert", arguments=[{"sens": "pour", "poids": 1, "libelle": "Modèle 61 % · cote 49 %"}])
+        assert V.lignes([pour])[0]["arguments"][0]["signe"] == "+1"
+
+    @pytest.mark.parametrize("couleur", [None, "bleu"])
+    def test_un_pari_sans_avis_na_pas_de_couleur(self, couleur):
+        assert V.lignes([_avis(1, couleur)])[0]["couleur"] is None
+        assert "wz-nul" in _gabarit("wiz")
+
+    @pytest.mark.parametrize("mal_forme", [None, "texte", {"a": 1}, ["texte", 3]])
+    def test_une_colonne_mal_formee_ne_casse_rien(self, mal_forme):
+        avis = _avis(1, "jaune", arguments=mal_forme)
+        assert V.lignes([avis])[0]["arguments"] == []
+        assert V.titre_court(mal_forme) == ""
+
+
+class TestLaPage:
+    def test_la_route_existe_et_nest_jamais_mise_en_cache(self):
+        assert _route("/wiz").name == "wiz"
+        assert dash._politique_de_cache("/wiz")["Cache-Control"] == "no-cache, no-store, must-revalidate"
+
+    @pytest.mark.parametrize("nom", GABARITS)
+    def test_les_deux_menus_portent_les_quatre_entrees_dans_lordre(self, nom):
+        """Le menu du bas a déjà dérivé du menu du haut (AUDIT.md §3.3) : les
+        deux sont lus, sur chaque gabarit."""
+        html = _gabarit(nom)
+        haut = re.search(r'<div class="nav-pages">(.*?)</div>', html, re.DOTALL).group(1)
+        bas = re.search(r'<nav class="bnav">(.*?)</nav>', html, re.DOTALL).group(1)
+        assert re.findall(r'href="([^"]+)"', haut) == MENU
+        assert re.findall(r'href="([^"]+)"', bas) == MENU
+
+    def test_la_page_wiz_sallume_dans_son_menu(self):
+        html = _gabarit("wiz")
+        assert '<a href="/wiz" class="on">WIZ</a>' in html
+        assert '<a href="/wiz" class="on" aria-label="Wiz">' in html
+
+    def test_la_reussite_est_rendue_avec_wilson_et_le_point_mort(self):
+        html = _gabarit("wiz")
+        for champ in ("c.win_rate_lo", "c.win_rate_hi", "c.p_breakeven", "c.above_breakeven"):
+            assert champ in html, champ
+
+    def test_la_page_est_sobre(self):
+        """Des chiffres et des libellés courts, zéro phrase (règle du
+        dashboard, demandée trois fois) : aucun texte visible de plus de
+        quatre mots. Les explications vivent dans les `title=`."""
+        html = _gabarit("wiz")
+        corps = html[html.index("<body>"):]
+        corps = re.sub(r"\{#.*?#\}|<script>.*?</script>|<svg.*?</svg>", " ", corps, flags=re.DOTALL)
+        corps = re.sub(r"\{\{.*?\}\}|\{%.*?%\}", " § ", corps, flags=re.DOTALL)
+        corps = re.sub(r"&\w+;|&#\d+;", " ", corps)
+        for morceau in re.split(r"<[^>]+>|§", corps):
+            mots = re.findall(r"[A-Za-zÀ-ÿ]{2,}", morceau)
+            assert len(mots) <= 4, f"texte trop long sur /wiz : {morceau.strip()!r}"
+
+    def test_aucun_jugement_du_pipeline_sur_la_page(self):
+        """L'avis est indépendant : la page ne montre ni l'avantage calculé
+        par le pipeline ni sa probabilité de référence."""
+        html = _gabarit("wiz")
+        for interdit in ("edge_pct", "sharp_prob", "kelly", "consensus"):
+            assert interdit not in html, interdit
+
+    def test_la_version_est_injectee(self):
+        assert "v{{ version }}" in _gabarit("wiz")
+        assert not re.search(r"v\d+\.\d+", _gabarit("wiz")[_gabarit("wiz").index("<body>"):])
+
+    def test_le_smoke_test_et_la_skill_connaissent_la_route(self):
+        hook = (RACINE / ".claude/hooks/dashboard_smoketest.sh").read_text(encoding="utf-8")
+        skill = (RACINE / ".claude/skills/predator-dashboard-check/SKILL.md").read_text(encoding="utf-8")
+        assert re.search(r"for p in [^;]*/wiz", hook) and re.search(r"for p in [^;]*/wiz", skill)

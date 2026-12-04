@@ -29,7 +29,7 @@ broken `{% %}` blocks) throw 500s even with no data.
 3. Hit every route and confirm status codes — anything other than 200 (or an
    expected 503/404 for unwired routes) needs investigation:
    ```bash
-   for p in / /ledger /audit /performance /manifest.json /favicon.ico /api/health /api/signals; do
+   for p in / /ledger /audit /performance /wiz /system /manifest.json /favicon.ico /api/health /api/signals; do
      code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:5099$p")
      echo "$p -> $code"
    done
@@ -41,7 +41,8 @@ broken `{% %}` blocks) throw 500s even with no data.
    ```
 5. Nav-bar parity check — every page's `<div class="nav-pages">` block AND its
    `<nav class="bnav">` (mobile) block should list the same four links, in the
-   same order: **ACCUEIL / SYSTÈME / PERF** (four since 2026-09-09).
+   same order: **ACCUEIL / SYSTÈME / WIZ / PERF** (four since 2026-12-04, when
+   Wiz was rebuilt on operator decision; three between 2026-09-09 and then).
 
    `/ledger` and `/audit` are deliberately **hidden from both menus** (operator
    decision, 2026-08-22). The pages are still served and still render — they
@@ -53,7 +54,7 @@ broken `{% %}` blocks) throw 500s even with no data.
    `.nav-pages` is hidden under 640px. Check both blocks, not just the desktop
    one:
    ```bash
-   for f in index performance system bank; do
+   for f in index performance system wiz; do
      echo "=== $f.html ==="
      awk '/<div class="nav-pages">/,/<\/div>/' templates/$f.html
    done
@@ -61,7 +62,7 @@ broken `{% %}` blocks) throw 500s even with no data.
 6. Local asset check — confirm every `src="/..."` / `href="/..."` on each page
    actually resolves:
    ```bash
-   for p in / /ledger /audit /performance; do
+   for p in / /ledger /audit /performance /wiz; do
      curl -s "http://127.0.0.1:5099$p" | grep -oP '(?<=src=")[^"]+|(?<=href=")[^"]+' \
        | grep -E "^/" | sort -u | while read -r path; do
          code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:5099${path%%#*}")

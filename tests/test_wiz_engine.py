@@ -19,6 +19,7 @@ import pytest
 
 from core import constants as C
 from core import wiz_engine as W
+from core import wiz_view as V
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 
@@ -79,7 +80,7 @@ class TestIndependance:
         modules = {n.module for n in ast.walk(arbre) if isinstance(n, ast.ImportFrom)} | \
                   {a.name for n in ast.walk(arbre) if isinstance(n, ast.Import) for a in n.names}
         assert modules == {"__future__", "math", "core", "core.paim_engine", "core.settlement",
-                           "core.stats_utils"}
+                           "core.stats_utils", "core.wiz_view"}
 
 
 class TestLaProbabiliteDunModele:
@@ -222,8 +223,8 @@ class TestLaCouleur:
 
     def test_le_titre_court_enchaine_les_libelles(self):
         a = W.avis(_pari("h2h", "Brentford"), {"absents": _absents(0, 2), "forme": {"dom": "WDDLW", "ext": "LLDWW"}})
-        assert W.titre_court(a["arguments"]) == "Absents titulaires 0 · adverse 2 · Forme 2-2-1 · adverse 2-1-2"
-        assert W.titre_court(None) == ""
+        assert V.titre_court(a["arguments"]) == "Absents titulaires 0 · adverse 2 · Forme 2-2-1 · adverse 2-1-2"
+        assert V.titre_court(None) == ""
 
     def test_les_couleurs_et_leurs_pastilles(self):
-        assert W.COULEURS == ("vert", "jaune", "rouge") and set(W.PASTILLES) == set(W.COULEURS)
+        assert V.COULEURS == ("vert", "jaune", "rouge") and set(V.PASTILLES) == set(V.COULEURS)

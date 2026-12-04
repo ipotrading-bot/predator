@@ -40,10 +40,8 @@ from core import constants as C
 from core.paim_engine import resolve_selection_side
 from core.settlement import determine_outcome
 from core.stats_utils import p_breakeven
+from core.wiz_view import JAUNE, ROUGE, VERT   # UNE définition, côté affichage
 
-VERT, JAUNE, ROUGE = "vert", "jaune", "rouge"
-COULEURS = (VERT, JAUNE, ROUGE)
-PASTILLES = {VERT: "🟢", JAUNE: "🟡", ROUGE: "🔴"}
 POUR, CONTRE, NEUTRE = "pour", "contre", "neutre"
 
 # Les familles qui PEUVENT peser. Une couleur exige qu'au moins l'une d'elles
@@ -299,7 +297,3 @@ def avis(vue: dict, faits: dict) -> dict:
         couleur = JAUNE
     return {"couleur": couleur, "score": total, "arguments": args, "version": C.WIZ_VERSION}
 
-
-def titre_court(args) -> str:
-    """Les libellés, bout à bout : l'explication d'une pastille (`title=`)."""
-    return " · ".join(str(a.get("libelle") or "") for a in (args or []) if a.get("libelle"))

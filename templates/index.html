@@ -36,6 +36,7 @@
   <div class="nav-pages">
     <a href="/" class="on">ACCUEIL</a>
     <a href="/system">SYSTÈME</a>
+    <a href="/wiz">WIZ</a>
     <a href="/performance">PERF</a>
   </div>
   {# « top » = les seuls TOP VALEUR (HIGH_VALUE), même définition que le badge
@@ -172,7 +173,7 @@
           {% endif %}
         </div>
         <div class="leg-l2">
-          <span class="sig-odd">@ {{ "%.2f"|format(s.xbet_odd) }}{% if s.soft_book %} <span class="sig-book" title="Book qui cote ce prix{% if s.hors_ref %} — pas jouable chez {{ execution_book }} (ligne absente ou prix insuffisant){% elif s.soft_book != execution_book %} — meilleur prix, le match existe chez {{ execution_book }}{% endif %}">{{ s.soft_book }}{% if s.hors_ref %} ⚠{% endif %}</span>{% endif %}{% if s.bande_cote %} <span class="sig-book" title="Tranche de cote 1,50-1,75 : proposée même sous T-2h (décision du 27/09), non démontrée">🎯</span>{% endif %}</span>
+          <span class="sig-odd">@ {{ "%.2f"|format(s.xbet_odd) }}{% if s.soft_book %} <span class="sig-book" title="Book qui cote ce prix{% if s.hors_ref %} — pas jouable chez {{ execution_book }} (ligne absente ou prix insuffisant){% elif s.soft_book != execution_book %} — meilleur prix, le match existe chez {{ execution_book }}{% endif %}">{{ s.soft_book }}{% if s.hors_ref %} ⚠{% endif %}</span>{% endif %}{% if s.bande_cote %} <span class="sig-book" title="Tranche de cote 1,50-1,75 : proposée même sous T-2h (décision du 27/09), non démontrée">🎯</span>{% endif %}{% if s.wiz %}<span class="wz-dot wz-{{ s.wiz }}" role="img" aria-label="Wiz {{ s.wiz }}" title="Wiz {{ s.wiz }}{% if s.wiz_titre %} · {{ s.wiz_titre }}{% endif %}"></span>{% endif %}</span>
           <span class="sig-edge {% if is_suspect %}e-sus{% elif s.edge_pct >= 5 %}e-high{% elif s.edge_pct >= 2.5 %}e-mid{% else %}e-low{% endif %}">
             +{{ "%.1f"|format(s.edge_pct) }}%
           </span>
@@ -216,6 +217,10 @@
   <a href="/system" aria-label="Système">
     <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="currentColor" stroke="none"/></svg>
     Sys
+  </a>
+  <a href="/wiz" aria-label="Wiz">
+    <svg viewBox="0 0 24 24"><circle cx="6" cy="14" r="4"/><circle cx="18" cy="14" r="4"/><path d="M10 14c.6-1 3.4-1 4 0"/><path d="M2 12l1.5-4H7"/><path d="M22 12l-1.5-4H17"/></svg>
+    Wiz
   </a>
   <a href="/performance" aria-label="Performance">
     <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/><circle cx="12" cy="5" r="1" fill="currentColor" stroke="none"/></svg>

@@ -498,7 +498,7 @@ def _wiz_essai(args):
     import urllib.request                                          # noqa: E402
     import run_wiz                                                 # noqa: E402
     from core import score_sources as ss                           # noqa: E402
-    from core import wiz_engine, wiz_sources                       # noqa: E402
+    from core import wiz_engine, wiz_sources, wiz_view             # noqa: E402
 
     try:
         maxi = int(args[0]) if args else 5
@@ -547,7 +547,7 @@ def _wiz_essai(args):
             if vue is None:
                 continue
             a = wiz_engine.avis(vue, faits)
-            pastille = wiz_engine.PASTILLES.get(a["couleur"], "·")
+            pastille = wiz_view.PASTILLES.get(a["couleur"], wiz_view.SANS_AVIS)
             print(f"  {pastille} {a['couleur'] or 'sans couleur':<12} ({a['score']:+d})  "
                   f"{sig.get('market_key')} {sig.get('selection_name')} @ {sig.get('xbet_odd')}")
             for arg in a["arguments"]:
