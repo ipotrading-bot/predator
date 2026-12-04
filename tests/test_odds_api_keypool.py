@@ -55,6 +55,14 @@ def _wire(monkeypatch, dead: set, odds_payload=None):
 
 
 @pytest.fixture(autouse=True)
+def _aucune_suspension(monkeypatch):
+    """Ces tests portent sur la MÉCANIQUE d'achat et prennent la NBA comme
+    ligue d'exemple ; sa suspension (LIGUES_SUSPENDUES, 2026-12-04) est une
+    décision de périmètre, gardée par tests/test_nba_suspendue.py."""
+    monkeypatch.setattr(odds_api, "LIGUES_SUSPENDUES", {})
+
+
+@pytest.fixture(autouse=True)
 def _clean_pool():
     odds_api.reset_pool()
     yield

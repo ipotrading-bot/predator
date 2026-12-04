@@ -526,12 +526,13 @@ class TestPoidsParJour:
 
     def test_le_poids_est_recalculable_depuis_la_carte_et_le_cron(self):
         from core.scan_windows import _WINDOWS, is_favorable, standard_slot_hours
-        from core.odds_api import LIGUES_RETIREES
+        from core.odds_api import ligues_hors_achat
+        hors_achat = ligues_hors_achat()        # retirées + suspendues
         heures = standard_slot_hours()
         lundi = _utc(2026, 9, 21, 0)
         for d in range(7):
             jour = lundi + timedelta(days=d)
-            attendu = sum(1 for k in _WINDOWS if k not in LIGUES_RETIREES
+            attendu = sum(1 for k in _WINDOWS if k not in hors_achat
                           for h in heures if is_favorable(k, jour.replace(hour=h)))
             assert weekday_weight(jour.weekday()) == float(attendu)
 

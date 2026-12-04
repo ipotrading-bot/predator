@@ -305,8 +305,8 @@ def standard_slot_hours() -> list[int]:
 # ensuite sur 9 jours (+9/j) au lieu de les rendre au samedi suivant.
 # Le poids d'un jour est le nombre de couples (ligue × créneau standard) en
 # fenêtre favorable ce jour-là : DÉRIVÉ de `_WINDOWS` et du cron (règle n°6),
-# jamais une table écrite à la main, et les ligues retirées du scan payant
-# (core.odds_api.LIGUES_RETIREES) n'y comptent pas. Il vaut aujourd'hui 60
+# jamais une table écrite à la main, et les ligues retirées ou suspendues
+# du scan payant (core.odds_api.ligues_hors_achat) n'y comptent pas. Il vaut aujourd'hui 60
 # le samedi et le dimanche, 44 le lundi, 42 le mardi et le mercredi — soit
 # ×1.21 contre ×0.85. C'est une pondération STRUCTURELLE (quelles ligues ont
 # une fenêtre ce jour-là), pas un comptage de matchs : elle ne rend qu'une
@@ -322,15 +322,16 @@ def weekday_weight(weekday: int) -> float:
     """Poids de demande du jour `weekday` (0=lundi … 6=dimanche) : couples
     (ligue × créneau standard) en fenêtre favorable. Dérivé, jamais écrit."""
     try:
-        from core.odds_api import LIGUES_RETIREES      # import tardif : cycle
+        from core.odds_api import ligues_hors_achat    # import tardif : cycle
+        hors_achat = ligues_hors_achat()               # retirées + suspendues
     except Exception:                                   # pragma: no cover
-        LIGUES_RETIREES = {}
+        hors_achat = frozenset()
     hours = tuple(standard_slot_hours())
-    cle = (weekday % 7, hours, frozenset(LIGUES_RETIREES))
+    cle = (weekday % 7, hours, hors_achat)
     if cle not in _POIDS_CACHE:
         jour = _LUNDI_DE_REFERENCE + timedelta(days=weekday % 7)
         _POIDS_CACHE[cle] = float(sum(
-            1 for k in _WINDOWS if k not in LIGUES_RETIREES
+            1 for k in _WINDOWS if k not in hors_achat
             for h in hours if is_favorable(k, jour.replace(hour=h))))
     return _POIDS_CACHE[cle]
 

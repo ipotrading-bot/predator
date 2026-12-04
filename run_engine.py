@@ -63,7 +63,8 @@ from core.score_sources import SPORTS_SANS_ESPN as _SPORTS_SANS_ESPN
 from core.score_sources import saison_espn as _saison_espn, ESPN_PRESAISON as _ESPN_PRESAISON
 from core.score_sources import (fixtures_espn as _fixtures_espn, fixture_connue as _fixture_connue,
                                 sports_reglables as _sports_reglables)
-from core.odds_api import (SPORT_KEYS, fetch_odds, pool_status as _odds_pool_status,
+from core.odds_api import (SPORT_KEYS, LIGUES_SUSPENDUES as _LIGUES_SUSPENDUES,
+                           fetch_odds, pool_status as _odds_pool_status,
                            pool_counters as _odds_pool_counters,
                            pool_totals as _odds_pool_totals,
                            pool_total_remaining as _odds_pool_total_remaining,
@@ -235,6 +236,23 @@ BASKET_SPORTS_EFFECTIFS = frozenset({"basketball", "euroleague_basketball"})
 # z < −1 ou dérive < 0 depuis l'ouverture (ligne « calibration » 6-24h du
 # rapport hebdo) → proposer de refermer. Refermer = False, sur instruction.
 NBA_AVANT_EFFECTIFS_ROUVERTE = True
+
+# NBA SUSPENDUE (2026-12-04, instruction opérateur « suspendre NBA pour 1 mois
+# car il perd toujours trop… demander réactivation le 2 janvier 2027 », règle
+# 11). La décision, sa mesure et sa date vivent en UN endroit,
+# core.odds_api.LIGUES_SUSPENDUES, qui coupe l'achat OddsAPI ; ce drapeau en
+# est DÉRIVÉ (règle 6) et tient l'autre moitié : un signal NBA qu'une source
+# gratuite présenterait encore, et que rien d'autre n'écarte, est fantôme
+# `nba_suspendue` — persisté, réglé, mesuré, PAS envoyé (même raison d'être
+# que le fantôme du baseball après le retrait de ses clés). Il passe APRÈS
+# toutes les autres raisons (_shadow_reason) : ses lignes sont exactement
+# « ce qui serait parti », la mesure à lire le jour de la revue.
+# Ce qui ne change pas : un pari NBA déjà envoyé reste recommandé (drapeau
+# figé à la première insertion) et se règle comme avant ; l'Euroleague n'est
+# pas concernée ; NBA_AVANT_EFFECTIFS_ROUVERTE garde sa valeur pour le retour.
+# Réactivation : retirer la ligne de LIGUES_SUSPENDUES, sur instruction — les
+# fantômes `nba_suspendue` encore actifs sont alors promus au scan suivant.
+NBA_SUSPENDUE = "basketball_nba" in _LIGUES_SUSPENDUES
 
 # ── Global Timeout Handler (Safety Net) ──────────────────────────────
 # Prevents Engine from hanging GitHub Actions (5+ min on Tier 2/3 fallback)
@@ -467,6 +485,11 @@ _OUVERTURE = frozenset({"ouverture_sharp_prob", "ouverture_cote"})
 # filtré en base sur ces raisons — aucune autre ligne fantôme ne peut basculer.
 _FIGES_AU_RAFRAICHISSEMENT = frozenset({"is_shadow", "shadow_reason"}) | _OUVERTURE
 _RAISON_PROMOUVABLE = "basket_avant_effectifs"
+# NBA suspendue par l'opérateur (NBA_SUSPENDUE, 2026-12-04). Promouvable pour
+# le RETOUR seulement : tant que la suspension tient, aucun signal NBA n'arrive
+# sans raison de fantôme, donc rien n'est promu ; le jour où elle est levée,
+# les lignes encore actives redeviennent des paris au scan qui les revoit.
+_RAISON_NBA_SUSPENDUE = "nba_suspendue"
 
 # Refus du plafond d'edge appris : FANTÔME mesuré, plus un DISCARD (2026-11-17).
 # Un signal jeté n'est ni réglé ni appris : la bande haute ne recevait plus une
@@ -496,7 +519,8 @@ _CLE_PLAFOND = "_au_dessus_du_plafond"
 _CLE_REFUS = "_refus_de_justesse"
 _CLE_ECART = "_ecart_a_la_barre"     # points d'EV manquants pour passer la barre
 _REFUS_DU_SCAN: list = []
-_RAISONS_PROMOUVABLES = (_RAISON_PROMOUVABLE, _RAISON_PLAFOND) + tuple(_RAISONS_REFUS)
+_RAISONS_PROMOUVABLES = ((_RAISON_PROMOUVABLE, _RAISON_PLAFOND, _RAISON_NBA_SUSPENDUE)
+                         + tuple(_RAISONS_REFUS))
 # Lignes de MESURE : elles ne tiennent aucune famille contre un vrai pari.
 _RAISONS_DE_MESURE = (_RAISON_PLAFOND,) + tuple(_RAISONS_REFUS)
 _LOG_MUET = logging.getLogger("run_engine.mesure")
@@ -1082,6 +1106,32 @@ def _dedup_signals_for_telegram(sb, signals: list) -> list:
         _meta_stamp(sb, key, datetime.now(timezone.utc).isoformat())
         fresh.append(s)
     return fresh
+
+
+# Une question posée à l'opérateur ne se répète pas : dix ans de silence.
+_REACTIVATION_TTL_H = 24 * 365 * 10
+
+
+def _reactivations_dues(now) -> list[tuple[str, dict]]:
+    """Les ligues suspendues dont la date de revue est atteinte. Pure."""
+    jour = now.date().isoformat()
+    return [(cle, fiche) for cle, fiche in _LIGUES_SUSPENDUES.items()
+            if fiche.get("revue") and fiche["revue"] <= jour]
+
+
+def _demander_reactivation(sb, now) -> None:
+    """« Demander réactivation le 2 janvier 2027 » (instruction opérateur du
+    2026-12-04) : à la date de revue d'une ligue suspendue, UNE question sur
+    Telegram, une seule fois (clé meta datée, `_REACTIVATION_TTL_H`). Rien ne
+    se rouvre ici : la réponse est une instruction opérateur (règle 11).
+    Sans Supabase, silence — `_alert_once` enverrait à chaque scan."""
+    if not sb:
+        return
+    for cle, fiche in _reactivations_dues(now):
+        _alert_once(sb, f"alert_reactivation_{cle}_{fiche['revue']}",
+                    f"⏸ {fiche.get('libelle') or cle} suspendue depuis le "
+                    f"{fiche.get('depuis', '?')} — la réactiver ?",
+                    ttl_h=_REACTIVATION_TTL_H)
 
 
 def _alert_oddsapi_pool_if_dead(sb) -> None:
@@ -3157,12 +3207,16 @@ def _shadow_reason(s: dict) -> str | None:
     Les raisons de ZONE d'abord (_raison_de_zone), puis `plafond_edge` : un
     signal au-dessus du plafond d'edge appris (marqué par _emit), que rien
     d'autre n'écarte — exception de la bande de cote comprise. L'ordre garde
-    à un basket d'avant les effectifs sa raison promouvable d'origine."""
+    à un basket d'avant les effectifs sa raison promouvable d'origine.
+    En DERNIER, `nba_suspendue` (NBA_SUSPENDUE, décision opérateur du
+    2026-12-04) : elle ne prend que les signaux NBA qui seraient partis."""
     raison = _raison_de_zone(s)
     if raison is None and s.get(_CLE_REFUS):
         return s[_CLE_REFUS]          # filet : un refus de justesse n'est jamais recommandé
     if raison is None and s.get(_CLE_PLAFOND):
         return _RAISON_PLAFOND
+    if raison is None and NBA_SUSPENDUE and _ligue_nba(s.get("sport"), s.get("league")):
+        return _RAISON_NBA_SUSPENDUE
     return raison
 
 
@@ -3612,6 +3666,7 @@ def run():
             _oddsapi_note_demand(sb, now, spend_policy.engaged,
                                  spend_policy.refuse_plafond)
         _alert_oddsapi_pool_levels(sb)
+        _demander_reactivation(sb, now)
         if not oddsapi_events:
             _alert_oddsapi_pool_if_dead(sb)
         if oddsapi_events:
