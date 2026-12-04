@@ -18,6 +18,7 @@ de football-data.co.uk déjà utilisés par scripts/etude_biais_cloture.py :
 
     python scripts/etude_biais_cloture.py telecharger <dossier>
     python scripts/etude_forme.py ensemble <dossier> [PS|BFE] [fenetre]
+    python scripts/etude_forme.py modele <dossier> [PS|BFE] [matchs_min]
 
 `ensemble` : pour chaque match dont les deux équipes ont déjà joué `fenetre`
 matchs (5 par défaut) dans la saison, range l'équipe SUR LAQUELLE on parierait
@@ -26,6 +27,11 @@ réussite à la probabilité de clôture dévigée (Pinnacle PS, ou Betfair
 Exchange BFE) : 1X2, handicap asiatique à demi-ligne, et Plus de 2,5 buts
 selon la série de buts des deux équipes. δ en logit (0 = le prix contient
 déjà tout), erreur-type, z, et signe saison par saison.
+
+`modele` : la même question posée à un MODÈLE MAISON (buts marqués et
+encaissés par match depuis le début de la saison, loi de Poisson, avantage du
+terrain MODELE_DOMICILE / MODELE_EXTERIEUR). Quand ce modèle s'écarte de la
+clôture, qui a raison ? Rangé par écart (modèle − clôture, en points).
 
 ⚠️ LECTURE. La forme est comptée DANS la saison : les premières journées n'y
 sont pas. Un écart isolé ne vaut rien (une quinzaine de tests : ~0,7 dépasse
@@ -37,6 +43,7 @@ peut pas en tirer un avantage sur le prix — seulement une alerte de lecture.
 from __future__ import annotations
 
 import glob
+import math
 import os
 import sys
 from collections import defaultdict, deque
@@ -61,6 +68,12 @@ FENETRE = 5
 MAUVAISE_MAX, BONNE_MIN = 4, 10
 # Série de buts : matchs à plus de 2,5 buts parmi les 10 derniers (5 + 5).
 SERIE_HAUTE_MIN, SERIE_BASSE_MAX = 7, 3
+# Modèle maison. Avantage du terrain MESURÉ sur les 56 585 matchs de l'étude :
+# 1,509 but à domicile, 1,199 à l'extérieur, soit ×1,114 et ×0,886 de la
+# moyenne des deux. Une équipe n'est jugée qu'après MODELE_MATCHS_MIN matchs.
+MODELE_DOMICILE, MODELE_EXTERIEUR = 1.114, 0.886
+MODELE_MATCHS_MIN = 8
+MODELE_BUTS_MAX = 10                 # grille de scores 0..10 : la queue pèse < 1e-6
 
 
 # ── briques pures ──────────────────────────────────────────────────────────
@@ -243,9 +256,144 @@ def ensemble(dossier: str, ref: str = "PS", fenetre: int = FENETRE) -> None:
           "δ < 0 = l'équipe gagne MOINS que le prix ne l'annonce.")
 
 
+# ── le modèle maison (2026-12-04) ──────────────────────────────────────────
+
+def avec_bilan(matchs: list[dict], minimum: int = MODELE_MATCHS_MIN):
+    """Comme `avec_forme`, mais sur TOUTE la saison écoulée : rend
+    `(match, bilan_dom, bilan_ext)` où un bilan est `(joués, marqués,
+    encaissés)` AVANT le jour du match, None sous `minimum` matchs."""
+    passe: dict = defaultdict(lambda: [0, 0, 0])
+    ordonnes = sorted(matchs, key=lambda m: m["jour"])
+    i = 0
+    while i < len(ordonnes):
+        j = i
+        while j < len(ordonnes) and ordonnes[j]["jour"] == ordonnes[i]["jour"]:
+            j += 1
+        du_jour = ordonnes[i:j]
+        for m in du_jour:
+            bd, be = passe[m["dom"]], passe[m["ext"]]
+            yield (m, tuple(bd) if bd[0] >= minimum else None,
+                   tuple(be) if be[0] >= minimum else None)
+        for m in du_jour:
+            for equipe, pour, contre in ((m["dom"], m["bd"], m["be"]), (m["ext"], m["be"], m["bd"])):
+                passe[equipe][0] += 1
+                passe[equipe][1] += pour
+                passe[equipe][2] += contre
+        i = j
+
+
+def buts_attendus(bilan_dom: tuple, bilan_ext: tuple) -> tuple[float, float]:
+    """Buts attendus (domicile, extérieur) : moyenne de l'attaque de l'un et
+    de la défense de l'autre, par match, corrigée de l'avantage du terrain."""
+    jd, pd, cd = bilan_dom
+    je, pe, ce = bilan_ext
+    return ((pd / jd + ce / je) / 2 * MODELE_DOMICILE,
+            (pe / je + cd / jd) / 2 * MODELE_EXTERIEUR)
+
+
+def probas_poisson(lam_dom: float, lam_ext: float) -> tuple[float, float, float]:
+    """(victoire domicile, victoire extérieur, plus de 2,5 buts) pour deux
+    lois de Poisson indépendantes."""
+    def loi(lam):
+        return [math.exp(-lam) * lam ** k / math.factorial(k) for k in range(MODELE_BUTS_MAX + 1)]
+    ld, le = loi(lam_dom), loi(lam_ext)
+    dom = ext = plus = 0.0
+    for i, pi in enumerate(ld):
+        for j, pj in enumerate(le):
+            p = pi * pj
+            dom += p if i > j else 0.0
+            ext += p if j > i else 0.0
+            plus += p if i + j > 2.5 else 0.0
+    return dom, ext, plus
+
+
+TRANCHES_MODELE = ((0.10, "modèle PLUS confiant que le prix, ≥ +10 points"),
+                   (0.05, "modèle plus confiant, +5 à +10"),
+                   (-0.05, "modèle d'accord à ±5 points"),
+                   (-0.10, "modèle plus sceptique, −10 à −5"),
+                   (-9.0, "modèle PLUS sceptique que le prix, ≤ −10 points"))
+
+
+def tranche_modele(ecart: float) -> str:
+    for borne, nom in TRANCHES_MODELE:
+        if ecart >= borne:
+            return nom
+    return TRANCHES_MODELE[-1][1]
+
+
+def collecter_modele(dossier: str, ref: str = "PS", minimum: int = MODELE_MATCHS_MIN) -> dict:
+    """{marché|tranche: [(saison, probabilité de clôture, gagné 0/1)]}."""
+    from core.math_engine import devig
+    obs: dict = defaultdict(list)
+
+    def saison_(lignes, saison, principal):
+        for m, bd, be in avec_bilan(lire_matchs(lignes, principal), minimum):
+            if not (bd and be):
+                continue
+            r = m["ligne"]
+            ch, cd, ca = cote(r.get(f"{ref}CH")), cote(r.get(f"{ref}CD")), cote(r.get(f"{ref}CA"))
+            ld, le = buts_attendus(bd, be)
+            if not (ch and cd and ca) or ld <= 0 or le <= 0:
+                continue
+            ph, _nul, pa = devig([ch, cd, ca])
+            md, me, mplus = probas_poisson(ld, le)
+            marge = m["bd"] - m["be"]
+            for pm, pc, gagne in ((md, ph, int(marge > 0)), (me, pa, int(marge < 0))):
+                obs[f"1X2 — {tranche_modele(pm - pc)}"].append((saison, pc, gagne))
+            if not principal:
+                continue
+            co, cu = (cote(r.get("PC>2.5")), cote(r.get("PC<2.5"))) if ref == "PS" else \
+                     (cote(r.get("BFEC>2.5")), cote(r.get("BFEC<2.5")))
+            if co and cu:
+                po = devig([co, cu])[0]
+                obs[f"Plus de 2,5 — {tranche_modele(mplus - po)}"].append(
+                    (saison, po, int(m["bd"] + m["be"] > 2.5)))
+
+    for chemin in sorted(glob.glob(os.path.join(dossier, "main_*.csv"))):
+        _, saison, _div = os.path.basename(chemin)[:-4].split("_")
+        saison_(lire(chemin), saison, True)
+    for chemin in sorted(glob.glob(os.path.join(dossier, "extra_*.csv"))):
+        par_saison: dict = defaultdict(list)
+        for r in lire(chemin):
+            saison = (r.get("Season") or "").strip()
+            if saison[:4] >= "2021":
+                par_saison[saison].append(r)
+        for saison, lignes in sorted(par_saison.items()):
+            saison_(lignes, saison, False)
+    return obs
+
+
+def modele(dossier: str, ref: str = "PS", minimum: int = MODELE_MATCHS_MIN) -> None:
+    obs = collecter_modele(dossier, ref, minimum)
+    obs = {k: [(s, p, g) for s, p, g in v if 0.0 < p < 1.0] for k, v in obs.items()}
+    print(f"RÉFÉRENCE : clôture {'Pinnacle' if ref == 'PS' else 'Betfair Exchange'} — modèle maison "
+          f"(buts par match de la saison, Poisson), équipes à ≥ {minimum} matchs")
+    print(f"{'test':<62}{'n':>7}  {'observé':>8} {'annoncé':>8}  {'δ logit':>16}  {'z':>6}  saisons")
+    for marche in ("1X2", "Plus de 2,5"):
+        for _, nom in TRANCHES_MODELE:
+            cle = f"{marche} — {nom}"
+            lignes = obs.get(cle, [])
+            d, se = delta_logit([(p, g) for _, p, g in lignes])
+            if d is None:
+                print(f"{cle:<62}{len(lignes):>7}  (trop peu)")
+                continue
+            n = len(lignes)
+            signes = "".join(
+                ("+" if (delta_logit([(p, g) for s, p, g in lignes if s == sa])[0] or 0) > 0 else "−")
+                for sa in sorted({s for s, _, _ in lignes})
+                if sum(1 for s, _, _ in lignes if s == sa) >= 50)
+            print(f"{cle:<62}{n:>7}  {100 * sum(g for *_, g in lignes) / n:>7.1f}% "
+                  f"{100 * sum(p for _, p, _ in lignes) / n:>7.1f}%  {d:>+8.3f} ± {se:.3f}  {d / se:>+6.2f}  {signes}")
+    print("\nδ > 0 = le camp gagne PLUS que le prix ne l'annonce. Un modèle qui apporterait "
+          "quelque chose\naurait δ > 0 là où il est plus confiant, δ < 0 là où il est plus sceptique.")
+
+
 def main(argv: list[str]) -> int:
     if len(argv) >= 2 and argv[0] == "ensemble":
         ensemble(argv[1], argv[2] if len(argv) > 2 else "PS", int(argv[3]) if len(argv) > 3 else FENETRE)
+    elif len(argv) >= 2 and argv[0] == "modele":
+        modele(argv[1], argv[2] if len(argv) > 2 else "PS",
+               int(argv[3]) if len(argv) > 3 else MODELE_MATCHS_MIN)
     else:
         print(__doc__)
         return 2

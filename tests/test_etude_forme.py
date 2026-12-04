@@ -81,6 +81,36 @@ class TestLecture:
         assert (m["dom"], m["ext"], m["bd"], m["be"]) == ("A", "B", 1, 1)
 
 
+class TestModeleMaison:
+    """Le « modèle maison » mesuré le 2026-12-04 : là où il doute plus que le
+    prix, l'équipe gagne PLUS que prévu (Pinnacle δ +0,079, z +3,6, 14 saisons
+    sur 15). Il n'a donc aucun poids dans Wiz ; ces briques rendent la mesure
+    rejouable."""
+
+    def test_le_bilan_ne_lit_que_le_passe(self):
+        matchs = [_m(1, "A", "B", 2, 0), _m(2, "A", "B", 1, 1), _m(3, "A", "B", 0, 4)]
+        sorties = list(etude.avec_bilan(matchs, minimum=2))
+        assert sorties[0][1] is None and sorties[1][1] is None      # pas assez de matchs
+        assert sorties[2][1] == (2, 3, 1) and sorties[2][2] == (2, 1, 3)   # le 0-4 du jour n'y est pas
+
+    def test_les_buts_attendus_croisent_attaque_et_defense(self):
+        dom, ext = etude.buts_attendus((10, 20, 10), (10, 10, 20))
+        assert abs(dom - 2.0 * etude.MODELE_DOMICILE) < 1e-9
+        assert abs(ext - 1.0 * etude.MODELE_EXTERIEUR) < 1e-9
+
+    def test_poisson_est_une_loi(self):
+        dom, ext, plus = etude.probas_poisson(1.5, 1.5)
+        assert abs(dom - ext) < 1e-9 and 0.0 < dom < 0.5
+        assert 0.55 < plus < 0.60                                    # P(total ≥ 3 | λ = 3) = 0,577
+        fort, faible, _ = etude.probas_poisson(2.5, 0.5)
+        assert fort > 0.75 and faible < 0.07
+
+    def test_les_tranches_decart_sont_celles_ecrites(self):
+        assert "≥ +10" in etude.tranche_modele(0.12) and "+5 à +10" in etude.tranche_modele(0.07)
+        assert "±5" in etude.tranche_modele(0.0) and "−10 à −5" in etude.tranche_modele(-0.07)
+        assert "≤ −10" in etude.tranche_modele(-0.30)
+
+
 class TestHorsDuPipeline:
     def test_aucun_scan_ni_workflow_ne_lappelle(self):
         for chemin in list((RACINE / ".github").rglob("*.yml")) + [RACINE / "run_engine.py"]:
