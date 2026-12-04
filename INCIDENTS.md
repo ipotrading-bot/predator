@@ -2997,6 +2997,96 @@ Gardiens : `tests/test_closing_line_exchange.py::test_tennis_en_retard_se_clotur
 À relever : les lignes `CLOSE HEURE` et le délai entre clôture et vrai début
 (ESPN) sur les matchs de tennis réglés d'ici le 2026-11-16 (revue ATP/WTA 500).
 
+### Le pliage des noms laissait passer le « ı » turc : un match fini restait actif (2026-12-04)
+
+Symptôme : le signal 14091, « Bitlis 1916 Futbol Spor Kulubu vs Kasimpasa
+Istanbul » (Turkiye - Turkiye Kupasi, football, marché SOC PS -1.0, sélection
+Kasimpasa Istanbul -1.0 @ 1,91 chez 1xbet, émis au scan du 2026-12-03 03:11
+UTC, coup d'envoi le 2026-12-03 à 10:00 UTC), encore `active` 25 h après le
+coup d'envoi. L'audit du 2026-12-04 à 11:18 UTC (run 47322826724)
+journalisait « ALIAS AMBIGU livescore | … | 2 evenements a un seul camp
+reconnu (Bitlis 1916 vs Kasımpaşa ; Port FC vs Kashima Antlers) — rien
+propose », puis « RETRY LATER … settlement failed, signal left active ».
+`ops.py noms` disait la même chose : « AUCUN candidat à deux camps ».
+
+Cause (prouvée) : `core/score_sources._fold` plie par NFKD, retrait des
+caractères combinants, puis minuscules. Le « ş » se décompose (s + cédille)
+et perd sa cédille ; le « ı » sans point (U+0131) n'a PAS de décomposition
+Unicode et survivait. `_fold("Kasımpaşa")` rendait « kasımpasa », que
+`strict_team_match` ne rapprochait pas de « kasimpasa istanbul » :
+`_apparie("Kasimpasa Istanbul", "Kasımpaşa")` = False, alors que
+`_apparie("Kasimpasa Istanbul", "Kasimpasa")` = True. Un seul camp reconnu,
+donc rien de réglé. LiveScore publiait bien le match : journée 20261203,
+« Turkiye - Turkiye Cup: Qualification », « Bitlis 1916 vs Kasımpaşa »,
+statut `FT`, 0-3 (Tr1OR/Tr2OR 0-3). ESPN écrit « Kasimpasa » sans « ı » : le
+défaut ne se voit que sur un match que LiveScore est SEUL à lister — ici une
+coupe nationale, absente d'ESPN.
+
+MESURÉ le 2026-12-04 :
+- trois journées LiveScore football réelles (2026-12-01, 02, 03 : 169 + 163
+  + 114 événements, 892 noms de camps) : le « ı » est la SEULE lettre non
+  ASCII qui survit au pliage, sur 1 nom (Kasımpaşa). Aucun « ø », « ł »,
+  « ß » relevé ;
+- rejeu sur la journée LiveScore réelle enregistrée, correctif posé :
+  `result_from_livescore` rend 0-3, source `livescore` ;
+  `core.settlement.determine_outcome('soccer', 'spreads_away', 'Kasimpasa
+  Istanbul -1.0', …, 0, 3)` = WIN.
+
+Correctif : table FIXE `_LETTRES_SANS_DECOMPOSITION = str.maketrans({"ı":
+"i"})`, appliquée à la fin de `_fold` (après `.lower()`). Le contrat des
+voies de score ne bouge pas : les deux camps, un candidat unique, un match
+terminé.
+
+Rien n'a été écrit en base à la main pour le 14091 : il est laissé à
+l'audit, qui le règle au premier passage après la mise en production du
+correctif — règlement à constater dans le log (« SETTLE livescore »).
+
+Effet sur l'ÉMISSION, dit en clair : `_fold` sert aussi `livescore_connait`
+(élargissement du périmètre à LiveScore, décision opérateur du 2026-09-21,
+« La porte d'émission était plus stricte que le règlement »). Un match que
+LiveScore est seul à lister et dont un camp porte un « ı » y redevient
+« connu » à deux camps, donc admissible, comme tout autre match de cet
+élargissement. Volume mesuré : 1 nom sur 892 en trois jours.
+
+Ce qui n'a PAS été fait, et pourquoi :
+- le 14091 avait été ADMIS au scan par un homonyme : en football
+  `run_engine._reglable` se contente d'UN camp sur ESPN (`fixture_connue`,
+  `min_sides=1`, sans la règle des restes), et « Kasimpasa Istanbul »
+  s'apparie à « Kashima Antlers » (J-League ; ESPN : « Port FC vs Kashima
+  Antlers », « JEF United Ichihara-Chiba vs Kashima Antlers »). Compromis
+  connu et documenté (un seul camp suffit en football, mesuré le 2026-09-03
+  et le 2026-09-15) : NON touché ici. Le règlement, lui, exige toujours les
+  deux camps ;
+- les autres pliages du dépôt (`core/source_adapter.py`, `core/odds_api.py`,
+  `core/match_reel.py`) n'ont pas été modifiés. Ils plient par le même NFKD
+  sans table (lu dans le code) ; ce qu'un « ı » y coûte n'a PAS été mesuré ;
+- aucune autre lettre ajoutée à la table : seules les lettres VUES sur une
+  affiche réelle y entrent.
+
+Le même jour, sans défaut de code : signal 13945, « Greenock Morton FC vs Ayr
+United FC » (Scotland - Championship, Under 2.5 @ 1,84, prévu le 2026-12-01 à
+19:45 UTC), `closed` sans issue le 2026-12-03 à 09:31 UTC. Le match a été
+REPORTÉ : terrain gorgé d'eau, inspection de 14 h 30 (annonce du club
+gmfc.net et Greenock Telegraph, « postponed again » — c'était déjà le report
+du 24 octobre). Absent d'ESPN `sco.2` le 12-01 (un seul match listé,
+Arbroath at Dunfermline) et de LiveScore les 12-01, 02 et 03. Il n'existe
+toujours aucun chemin « reporté / abandonné » dans le règlement (voir le
+12600 du 2026-11-13 et le 10927 du 2026-10-11, réglés PUSH à la main sur
+instruction) : l'issue est une décision opérateur. Décision du 2026-12-04,
+sur question : PUSH (remboursé). Écrit à la main à 11:37 UTC par le code de
+l'audit (`update_signal_fields` + `log_to_ledger`, pas `settle_signal` : il
+n'y a aucun score à injecter) ; la ligne de ledger existante est passée de
+`closed` à `PUSH` (promotion de `_ledger_deja_ecrit`), sans seconde ligne.
+
+⛔ N'entre dans `_LETTRES_SANS_DECOMPOSITION` qu'une lettre VUE sur une
+affiche réelle, avec le match qui l'a montrée dans le test gardien.
+⚠️ « Un seul camp reconnu » chez LiveScore n'est pas toujours un alias ou un
+sponsor : comparer d'abord les deux écritures LETTRE À LETTRE (`_fold` des
+deux noms).
+Gardien : `tests/test_pliage_lettres.py` (`TestPliage`,
+`TestContratDeReglement` — deux camps, candidat unique, match terminé —,
+`TestPerimetre`, `TestTable`).
+
 ### Un pays porte trois noms selon la source : « Czech Republic », « Czechia », « République tchèque » (2026-10-02)
 
 Règle opérateur du 2026-10-02 : « toujours vérifier cet aspect des noms, ainsi
