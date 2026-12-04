@@ -5203,6 +5203,19 @@ publiés (le règlement, lui, le trouvait : `ops.py noms`) — état
 avis (« 0 envoyé, 3 colorés ») au lieu des paris dont le match restait à
 venir.
 
+LA PAGE N'ÉTAIT PAS LISIBLE (même jour, capture de l'opérateur : « je ne
+comprends rien à ceci ») — les arguments sortaient en abrégé de moteur
+(« Absents titulaires 2 · adverse 0 (1 source) », « Forme 2-0-3 »), en
+chasse fixe de 10 px, sans dire à quelle équipe va quel chiffre ni si le
+fait compte. La règle du dashboard sobre, appliquée telle quelle à une page
+dont l'objet est d'EXPLIQUER un avis, produisait une page muette. /wiz est
+depuis une EXCEPTION demandée : légende des couleurs, phrase de verdict
+sous chaque pari, chaque information en clair avec le nom des équipes et
+« compte pour / contre le pari ». Les phrases sont traduites des libellés
+du moteur dans `core/wiz_view.expliquer` (aucun chiffre inventé, un libellé
+inconnu rendu tel quel) ; paris classés du meilleur au pire. L'accueil
+reste sobre. Gardien : `tests/test_wiz_dashboard.py::TestLaPageExplique`.
+
 CE QUE CELA DONNE, dit d'avance : un TOTAL n'a pas de camp, il reste jaune ;
 sans clé BSD, seul un écart de 4 titulaires absents colore. La couleur est
 une HYPOTHÈSE affichée, pas un filtre : un rouge n'empêche rien, et les

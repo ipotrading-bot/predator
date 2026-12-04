@@ -1103,9 +1103,10 @@ def _wiz_resultats(sb, ids: list) -> list:
 
 @app.route("/wiz")
 def wiz():
-    """La page de Wiz : par couleur, ce que les paris ont donné (réussite
-    avec Wilson et point mort, règle n°7), puis les paris étudiés et leurs
-    arguments. Lecture seule ; état vide si la table n'existe pas encore."""
+    """La page de Wiz : comment la lire, par couleur ce que les paris ont
+    donné (réussite avec Wilson et point mort, règle n°7), puis les paris
+    étudiés, du meilleur au pire, chaque information dite en clair
+    (core/wiz_view.py). Lecture seule ; état vide si la table n'existe pas."""
     couleurs: list = []
     paris: list = []
     etudies = 0
@@ -1123,6 +1124,8 @@ def wiz():
         log.error("Wiz: %s", e)
     from core.constants import WIZ_SPORTS
     return render_template("wiz.html", couleurs=couleurs, paris=paris, etudies=etudies,
+                           legende=_wiz_view.LEGENDE, notes=_wiz_view.NOTES,
+                           note_couleurs=_wiz_view.NOTE_COULEURS,
                            sports=[_SPORT_LABEL.get(s, s) for s in WIZ_SPORTS],
                            sport_emoji=_SPORT_EMOJI)
 

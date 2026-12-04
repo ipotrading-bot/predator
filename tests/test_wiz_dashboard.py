@@ -176,7 +176,7 @@ class TestLaLectureEstIsolee:
         arbre = ast.parse((RACINE / "core/wiz_view.py").read_text(encoding="utf-8"))
         modules = {n.module for n in ast.walk(arbre) if isinstance(n, ast.ImportFrom)} | \
                   {a.name for n in ast.walk(arbre) if isinstance(n, ast.Import) for a in n.names}
-        assert modules == {"__future__", "core.perf_view"}
+        assert modules == {"__future__", "re", "core.perf_view"}
         importes = {a.name for n in ast.walk(ast.parse(INDEX_PY)) if isinstance(n, ast.ImportFrom)
                     and n.module == "core" for a in n.names}
         assert "wiz_view" in importes and not importes & {"wiz_engine", "wiz_sources"}
@@ -284,10 +284,10 @@ class TestLesLignes:
     def test_un_score_illisible_ne_casse_pas_le_tri(self, score):
         assert len(V.lignes([_avis(1, "jaune", score=score), _avis(2, "jaune", score=1)])) == 2
 
-    def test_un_argument_se_reduit_a_son_signe_et_son_libelle(self):
+    def test_un_argument_garde_son_signe_et_son_libelle(self):
         ligne = V.lignes([_avis(1, "rouge")])[0]
-        assert ligne["arguments"] == [{"signe": "−2", "libelle": "Absents titulaires 4 · adverse 0"},
-                                      {"signe": "", "libelle": "Forme 1-1-3 · adverse 4-1-0"}]
+        assert [(a["signe"], a["libelle"]) for a in ligne["arguments"]] == [
+            ("−2", "Absents titulaires 4 · adverse 0"), ("", "Forme 1-1-3 · adverse 4-1-0")]
         pour = _avis(2, "vert", arguments=[{"sens": "pour", "poids": 1, "libelle": "Modèle 61 % · cote 49 %"}])
         assert V.lignes([pour])[0]["arguments"][0]["signe"] == "+1"
 
@@ -301,6 +301,112 @@ class TestLesLignes:
         avis = _avis(1, "jaune", arguments=mal_forme)
         assert V.lignes([avis])[0]["arguments"] == []
         assert V.titre_court(mal_forme) == ""
+
+
+class TestLaPageExplique:
+    """Demande opérateur du 2026-12-04, capture de /wiz à l'appui : « je ne
+    comprends rien à ceci, texte explicatif avec toutes les infos, lisible ».
+    Chaque information est dite en phrases, avec le nom des équipes."""
+    KONYA = {"match": "Konyaspor vs Gaziantep FK", "selection_name": "Konyaspor", "market_key": "h2h"}
+
+    def _dit(self, libelle, avis=None, **arg):
+        return V.expliquer({"libelle": libelle, "sens": "neutre", "poids": 0, **arg}, avis or self.KONYA)
+
+    def test_les_absents_sont_dits_avec_le_nom_des_equipes(self):
+        e = self._dit("Absents titulaires 2 · adverse 0 (1 source)")
+        assert e["titre"] == "Titulaires absents" and e["effet"] == "ne change pas la couleur"
+        assert e["texte"].startswith("Konyaspor : 2 · Gaziantep FK : 0.") and "Une seule source" in e["texte"]
+        contre = self._dit("Absents titulaires 6 · adverse 0", sens="contre", poids=2)
+        assert contre["sens"] == "contre" and contre["effet"] == "compte contre le pari (−2)"
+        assert "Confirmé par deux sources" in contre["texte"]
+
+    def test_lequipe_jouee_est_nommee_meme_a_lexterieur(self):
+        ext = {**self.KONYA, "selection_name": "Gaziantep FK"}
+        assert self._dit("Absents titulaires 1 · adverse 3", ext)["texte"].startswith("Gaziantep FK : 1 · Konyaspor : 3.")
+        handicap = {"match": "Bayern Munich vs SC Paderborn", "selection_name": "SC Paderborn +2.5",
+                    "market_key": "spreads_away"}
+        assert self._dit("Forme 0-3-2 · adverse 2-2-1", handicap)["texte"].startswith("SC Paderborn : 0 victoire")
+
+    def test_un_nom_qui_nest_pas_sur_nest_jamais_devine(self):
+        flou = {"match": "A Club vs B Club", "selection_name": "Arsenal", "market_key": "h2h"}
+        assert self._dit("Absents titulaires 1 · adverse 3", flou)["texte"].startswith("Équipe jouée : 1 · Adversaire : 3.")
+        assert self._dit("Absents titulaires 1 – 3", {"match": "illisible"})["texte"].startswith("Domicile : 1 · Extérieur : 3.")
+
+    def test_un_total_dit_domicile_puis_exterieur(self):
+        total = {**self.KONYA, "selection_name": "Under 2.5", "market_key": "totals_under"}
+        e = self._dit("Absents titulaires 0 – 2", total)
+        assert e["texte"].startswith("Konyaspor : 0 · Gaziantep FK : 2.") and "aucune équipe" in e["texte"]
+        assert self._dit("Forme 4-1-0 / 2-2-1", total)["titre"] == "Forme · 5 derniers matchs"
+
+    def test_le_modele_dit_les_deux_chiffres_et_leur_sens(self):
+        e = self._dit("Modèle 37 % · cote 49 %", sens="contre", poids=1)
+        assert "37 % de chances" in e["texte"] and "49 % du temps" in e["texte"]
+        assert e["effet"] == "compte contre le pari (−1)" and "moins que la cote" in e["texte"]
+        assert "trop petit" in self._dit("Modèle 67 % · cote 69 %")["texte"]
+
+    def test_un_libelle_inconnu_est_rendu_tel_quel(self):
+        e = self._dit("Chose nouvelle 3")
+        assert e == {"titre": "", "texte": "Chose nouvelle 3", "sens": "", "traduit": False,
+                     "effet": "ne change pas la couleur"}
+
+    def test_chaque_libelle_du_moteur_est_traduit(self):
+        """Le lien entre les deux fichiers : tout argument que le moteur sait
+        écrire, sur un pari à camp comme sur un total, a sa phrase ici. Un
+        nouveau libellé sans traduction fait échouer ce test."""
+        from core import wiz_engine as W
+        un = lambda i: {"nom": f"J{i}", "titulaire": True, "recoupe": True}      # noqa: E731
+        vus = set()
+        for recoupe in (True, False):
+            faits = {"modele": {"source": "bsd", "p_dom": 0.40, "p_nul": 0.25, "p_ext": 0.35,
+                                "buts_dom": 1.4, "buts_ext": 1.2, "confiance": 0.6},
+                     "absents": {"recoupe": recoupe, "dom": [un(1), un(2)], "ext": []},
+                     "forme": {"dom": "WDLLW", "ext": "LLDWW"}, "bilan": {"dom": "8-2-3", "ext": "10-1-2"},
+                     "votes": {"n": 6741, "dom": 60.0, "nul": 20.0, "ext": 20.0}}
+            for marche, choix in (("h2h", "Brentford"), ("h2h", "Manchester City"),
+                                  ("spreads_away", "Manchester City -0.5"), ("totals_over", "Over 2.5")):
+                sig = {"match": "Brentford vs Manchester City", "sport": "soccer", "market_key": marche,
+                       "selection_name": choix, "xbet_odd": 2.0}
+                for arg in W.arguments(W.vue_du_signal(sig), faits):
+                    e = V.expliquer(arg, sig)
+                    assert e["traduit"] and e["titre"] and e["texte"] != arg["libelle"], arg["libelle"]
+                    vus.add(arg["famille"])
+        assert vus == {"modele", "absents", "forme", "bilan", "votes"}
+
+    def test_le_verdict_dit_la_couleur_ou_pourquoi_il_ny_en_a_pas(self):
+        assert V.verdict({"couleur": "vert"}).startswith("Favorable")
+        assert V.verdict({"couleur": "rouge"}).startswith("Défavorable")
+        attend = {"couleur": None, "arguments": [{"libelle": "Absents titulaires 2 · adverse 0 (1 source)"}]}
+        assert V.verdict(attend) == V.SANS_VERDICT_ABSENTS
+        assert V.verdict({"couleur": None, "arguments": "mal formé"}) == V.SANS_VERDICT
+        assert V.lignes([_avis(1, "jaune")])[0]["verdict"] == V.VERDICTS["jaune"]
+
+    def test_aucun_jargon_dans_les_phrases(self):
+        """Les mots du moteur ne sont pas ceux de l'opérateur."""
+        textes = [*V.VERDICTS.values(), V.SANS_VERDICT, V.SANS_VERDICT_ABSENTS, *V.NOTES, V.NOTE_COULEURS,
+                  *(f"{mot} {sens}" for _c, mot, sens in V.LEGENDE)]
+        for libelle in ("Modèle 37 % · cote 49 %", "Absents titulaires 2 · adverse 0 (1 source)",
+                        "Absents titulaires 0 – 2", "Forme 2-0-3 · adverse 0-0-5",
+                        "Saison 3-2-8 · adverse 2-2-9", "Votes 60 % (6 741)"):
+            e = self._dit(libelle)
+            textes += [e["titre"], e["texte"], e["effet"]]
+        for texte in textes:
+            for jargon in ("recoup", "poids", "score", "point mort", "Wilson", "Poisson", "edge", "écart z"):
+                assert jargon not in texte, (jargon, texte)
+
+    def test_la_legende_couvre_les_trois_couleurs_et_labsence_davis(self):
+        assert [c for c, _m, _s in V.LEGENDE] == [*V.COULEURS, None]
+
+    def test_le_gabarit_rend_la_legende_le_verdict_et_les_phrases(self):
+        html = _gabarit("wiz")
+        for champ in ("for couleur, mot, sens in legende", "for note in notes", "note_couleurs",
+                      "p.verdict", "a.titre", "a.effet", "a.texte"):
+            assert champ in html, champ
+        for passe in ("legende=_wiz_view.LEGENDE", "notes=_wiz_view.NOTES",
+                      "note_couleurs=_wiz_view.NOTE_COULEURS"):
+            assert passe in INDEX_PY, passe
+
+    def test_le_detail_est_ouvert_tant_que_le_pari_nest_pas_regle(self):
+        assert '<details class="wz"{% if not p.outcome %} open{% endif %}>' in _gabarit("wiz")
 
 
 class TestLaPage:
@@ -328,10 +434,10 @@ class TestLaPage:
         for champ in ("c.win_rate_lo", "c.win_rate_hi", "c.p_breakeven", "c.above_breakeven"):
             assert champ in html, champ
 
-    def test_la_page_est_sobre(self):
-        """Des chiffres et des libellés courts, zéro phrase (règle du
-        dashboard, demandée trois fois) : aucun texte visible de plus de
-        quatre mots. Les explications vivent dans les `title=`."""
+    def test_le_gabarit_necrit_aucune_phrase_lui_meme(self):
+        """Depuis le 2026-12-04 la page /wiz EXPLIQUE (demande opérateur),
+        mais chaque phrase vient de core/wiz_view.py, où elle est testée : le
+        gabarit ne porte que des libellés de quatre mots au plus."""
         html = _gabarit("wiz")
         corps = html[html.index("<body>"):]
         corps = re.sub(r"\{#.*?#\}|<script>.*?</script>|<svg.*?</svg>", " ", corps, flags=re.DOTALL)

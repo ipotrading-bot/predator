@@ -275,7 +275,7 @@ C'est le tableau à consulter avant de toucher à quoi que ce soit.
 | `wiz_avis` : RLS, écriture `service_role`, pas de clé étrangère, colonnes = celles que le run écrit | `tests/test_wiz_run.py::TestLaMigration` |
 | Dashboard et Wiz : lecture de `wiz_avis` ISOLÉE (table absente = accueil intact, sans pastille), `select` seul, rien dans `/api/signals`, l'affichage n'importe pas le moteur | `tests/test_wiz_dashboard.py::TestLaLectureEstIsolee` |
 | Accueil : la couleur et un titre court, jamais les arguments, jamais une couleur fabriquée | `tests/test_wiz_dashboard.py::TestLaPastille` |
-| `/wiz` : réussite par couleur avec Wilson et point mort (règle 7), page sobre (≤ 4 mots par texte), aucun jugement du pipeline | `tests/test_wiz_dashboard.py::TestParCouleur`, `…::TestLaPage` |
+| `/wiz` : réussite par couleur avec Wilson et point mort (règle 7), aucun jugement du pipeline ; page EXPLIQUÉE en phrases (demande opérateur du 2026-12-04, exception au dashboard sobre) — chaque phrase vient de `core/wiz_view.py`, tout libellé du moteur y a sa traduction, aucun jargon, paris du meilleur au pire | `tests/test_wiz_dashboard.py::TestParCouleur`, `…::TestLaPage`, `…::TestLaPageExplique`, `…::TestLesLignes` |
 | Menus haut et bas : quatre entrées, même ordre, sur les six gabarits | `tests/test_wiz_dashboard.py::TestLaPage::test_les_deux_menus_portent_les_quatre_entrees_dans_lordre` |
 | Le serveur MCP Supabase est épinglé (pas de `@latest`) et `--read-only` | `…::TestLeServeurMcpEstEpingle` |
 | Règle n°1 mécanique : `toJSON(secrets)` refusé à l'écriture d'un workflow | `…::TestGuardWorkflows` + `.claude/hooks/guard_workflows.sh` |
