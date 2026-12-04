@@ -33,6 +33,7 @@ LIGNES_MAX = 100                   # paris listés sur /wiz, les plus récents d
 COLONNES_AVIS = ("signal_id, match, selection_name, market_key, sport, league, "
                  "match_time, cote_vue, couleur, score, arguments")
 _DECISIFS = ("WIN", "LOSS")
+_ORDRE = {VERT: 3, JAUNE: 2, ROUGE: 1}   # rang d'affichage ; sans avis = 0, en dernier
 
 
 def _arguments(args) -> list:
@@ -99,14 +100,30 @@ def _signe(arg: dict) -> str:
     return f"+{poids}" if arg["sens"] == "pour" else f"−{poids}"
 
 
+def _rang(a: dict) -> tuple:
+    """Du meilleur au pire : vert, jaune, rouge, puis les paris sans avis ;
+    dans une couleur le score le plus haut d'abord, puis le coup d'envoi le
+    plus récent. Clé d'un tri DÉCROISSANT."""
+    couleur = a.get("couleur")
+    try:
+        score = float(a.get("score") or 0)
+    except (TypeError, ValueError):
+        score = 0.0
+    return (_ORDRE.get(couleur, 0), score if couleur in _ORDRE else 0.0,
+            str(a.get("match_time") or ""), a.get("signal_id") or 0)
+
+
 def lignes(avis: list, limite: int = LIGNES_MAX) -> list:
-    """Les paris étudiés, coup d'envoi le plus récent d'abord, au plus
-    `limite`. Chaque ligne porte sa couleur (None = étudié sans avis) et
-    ses arguments réduits à (signe, libellé) — ce que la page déplie."""
-    tries = sorted(avis or [], key=lambda a: (str(a.get("match_time") or ""), a.get("signal_id") or 0),
-                   reverse=True)
+    """Les paris étudiés, DU MEILLEUR AU PIRE, toujours décroissant (demande
+    opérateur du 2026-12-04) : vert, jaune, rouge, sans avis en dernier. La
+    page garde les `limite` coups d'envoi les plus récents — le plafond coupe
+    par date, jamais par couleur, sinon les rouges sortiraient de la page.
+    Chaque ligne porte sa couleur (None = étudié sans avis) et ses arguments
+    réduits à (signe, libellé) — ce que la page déplie."""
+    recents = sorted(avis or [], key=lambda a: (str(a.get("match_time") or ""), a.get("signal_id") or 0),
+                     reverse=True)[:limite]
     out = []
-    for a in tries[:limite]:
+    for a in sorted(recents, key=_rang, reverse=True):
         out.append({
             "signal_id": a.get("signal_id"), "match": a.get("match"), "sport": a.get("sport"),
             "selection": a.get("selection_name"), "market_key": a.get("market_key"),

@@ -265,6 +265,25 @@ class TestLesLignes:
         lignes = V.lignes([_avis(i, "jaune") for i in (3, 1, 2)], limite=2)
         assert [l["signal_id"] for l in lignes] == [3, 2]
 
+    def test_du_meilleur_au_pire_toujours_decroissant(self):
+        """Demande opérateur du 2026-12-04 : vert, jaune, rouge, sans avis en
+        dernier ; dans une couleur le score le plus haut d'abord, puis le
+        coup d'envoi le plus récent."""
+        avis = [_avis(1, "rouge", score=-3), _avis(2, None), _avis(3, "jaune", score=0),
+                _avis(4, "vert", score=2), _avis(5, "jaune", score=1), _avis(6, "vert", score=3),
+                _avis(7, "jaune", score=0), _avis(8, "rouge", score=-2), _avis(9, "bleu", score=9)]
+        assert [l["signal_id"] for l in V.lignes(avis)] == [6, 4, 5, 7, 3, 8, 1, 9, 2]
+
+    def test_le_plafond_coupe_par_date_jamais_par_couleur(self):
+        """Trier par couleur PUIS couper sortirait les rouges de la page dès
+        que les verts et les jaunes la remplissent."""
+        avis = [_avis(1, "vert"), _avis(2, "vert"), _avis(3, "rouge"), _avis(4, "jaune")]
+        assert [l["signal_id"] for l in V.lignes(avis, limite=2)] == [4, 3]
+
+    @pytest.mark.parametrize("score", [None, "texte"])
+    def test_un_score_illisible_ne_casse_pas_le_tri(self, score):
+        assert len(V.lignes([_avis(1, "jaune", score=score), _avis(2, "jaune", score=1)])) == 2
+
     def test_un_argument_se_reduit_a_son_signe_et_son_libelle(self):
         ligne = V.lignes([_avis(1, "rouge")])[0]
         assert ligne["arguments"] == [{"signe": "−2", "libelle": "Absents titulaires 4 · adverse 0"},
