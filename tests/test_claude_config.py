@@ -11,9 +11,9 @@ dépôt, chacune silencieuse :
   · un chemin absolu machine (`/workspaces/predator`) dans un hook — il
     fonctionne dans CE devcontainer et meurt partout ailleurs, sans erreur
     visible (le hook sort juste en échec en arrière-plan) ;
-  · des mentions de Wiz (supprimé le 2026-08-26, règle dure n°8) dans les
-    consignes d'agents — une consigne qui décrit du code disparu fait
-    chercher, ou pire recréer, ce code ;
+  · des mentions de l'ancien Wiz dans les consignes d'agents — ce gardien-là
+    a été RETIRÉ le 2026-12-04 : Wiz est refait sur instruction de
+    l'opérateur (INCIDENTS « Wiz refait »), le nommer redevient légitime ;
   · `@latest` dans `.mcp.json` — npm décidait à chaque session de ce qui
     tourne avec un jeton Supabase en main, à rebours du verrouillage `==`
     de `requirements*.txt` (D2).
@@ -51,13 +51,6 @@ class TestLesFichiersDeConfigSontValides:
 
 
 class TestAucuneMentionMorteNiCheminMachine:
-    def test_aucun_fichier_claude_ne_mentionne_wiz(self):
-        """Wiz est supprimé sans archive (règle dure n°8). Une consigne qui
-        le nomme encore envoie chercher du code qui n'existe plus."""
-        fautifs = [str(f.relative_to(_RACINE)) for f in _fichiers_claude()
-                   if "wiz" in f.read_text(encoding="utf-8", errors="ignore").lower()]
-        assert not fautifs, f"mention de Wiz sous .claude/ : {fautifs}"
-
     def test_aucun_chemin_absolu_machine_sous_claude(self):
         """`/workspaces/` est le chemin de CE devcontainer. Un hook qui le
         code en dur meurt sur toute autre machine, en silence — le chemin

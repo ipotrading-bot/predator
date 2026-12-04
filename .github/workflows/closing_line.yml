@@ -68,3 +68,42 @@ jobs:
           FREE_SOURCES_PROXY: ${{ secrets.FREE_SOURCES_PROXY }}
           # ▲ fin du bloc généré (pool `closing`)
         run: python run_closing_line.py
+
+  # Wiz (2026-12-04) — l'avis indépendant sur chaque pari envoyé (run_wiz.py,
+  # core/constants.py bloc Wiz). Dans CE workflow parce qu'il est déjà hors
+  # du verrou `predator-signals-write` (posé au niveau du workflow dans
+  # scan.yml) et qu'il tourne toutes les 20 min : ni nouveau workflow ni
+  # nouveau cron. JOB SÉPARÉ, sans `needs` : son runner, son pool (Supabase
+  # seul), sa borne de durée. `continue-on-error` : Wiz en panne ne rougit
+  # jamais la capture de clôture — il n'écrit que la table `wiz_avis`.
+  #
+  # CE QU'IL PARTAGE quand même : le groupe `predator-closing-line`, posé au
+  # niveau du workflow — un run ne rend le groupe qu'une fois CE job fini.
+  # Mesuré le 2026-12-04 : un run toutes les 20 min, 12 à 22 s chacun. Wiz
+  # s'arrête de lui-même à WIZ_BUDGET_S (3 min, plus aucune requête ne part)
+  # et l'étape est coupée à 5 min : le run suivant, 20 min plus tard, ne
+  # l'attend jamais. Ne pas relever ces bornes sans relire la cadence.
+  wiz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          pool: wiz
+        env:
+          # ▼ GÉNÉRÉ par `python scripts/ci_env.py --write` — pool `wiz`, amorçage (Supabase seul). NE PAS ÉDITER.
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          # ▲ fin du bloc généré (pool `wiz`, amorçage (Supabase seul))
+      - name: Étudier les paris envoyés (Wiz)
+        timeout-minutes: 5
+        env:
+          # ▼ GÉNÉRÉ par `python scripts/ci_env.py --write` — pool `wiz`. NE PAS ÉDITER.
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          # ▲ fin du bloc généré (pool `wiz`)
+        run: python run_wiz.py

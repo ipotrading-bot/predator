@@ -76,7 +76,8 @@ Détail : `.claude/rules/` (chargé par chemin) ; justification :
 6. Ne **jamais** tenir à la main une liste qui existe ailleurs : dériver, ou
    test gardien — *Listes qui divergent*.
 7. **Jamais un taux de réussite nu** : toujours Wilson + point mort après taxe.
-8. Ne pas réintroduire Wiz (`/wiz`, `core/wiz_*`) — supprimé le 2026-08-26.
+8. Wiz (`/wiz`, `core/wiz_*`) : avis SANS IA, n'écrit que `wiz_avis`, jamais
+   importé par l'émission ; forme = poids 0 — *Wiz refait*.
 9. Archiver, **jamais supprimer sèchement** des lignes de résultats (biais de
    survie).
 10. Aucun seuil d'émission modifié sans mesure sur des lignes réglées

@@ -267,7 +267,16 @@ C'est le tableau à consulter avant de toucher à quoi que ce soit.
 | Le préflight COMPLET tourne là où les clés sont présentes | `…::TestLePreflightCompletTourneOuSontLesCles` |
 | Seuls `scan` et `settlement` ont des contrôles au-delà des fondations | `…::test_seuls_scan_et_settlement_ont_des_controles_au_dela_des_fondations` |
 | `.claude/settings.json` et `.mcp.json` sont du JSON valide ; scripts de hooks existants et exécutables | `tests/test_claude_config.py::TestLesFichiersDeConfigSontValides`, `…::TestLesScriptsReferencesExistent` |
-| Aucune mention de Wiz ni chemin machine (`/workspaces/`) sous `.claude/` | `…::TestAucuneMentionMorteNiCheminMachine` |
+| Aucun chemin machine (`/workspaces/`) sous `.claude/` | `…::TestAucuneMentionMorteNiCheminMachine` |
+| Wiz (refait le 2026-12-04) : aucun module du pipeline ne l'importe, il n'écrit que `wiz_avis`, son job vit hors du verrou d'écriture et ne reçoit que Supabase | `tests/test_wiz_run.py::TestPersonneNeDependDeWiz`, `…::TestCeQueWizLitEtEcrit`, `…::TestLeJob` |
+| Wiz ne lit du pari que le coupon (ni edge ni probabilité de référence) | `tests/test_wiz_engine.py::TestIndependance` |
+| Forme, bilan, votes : poids 0 ; un modèle ne colore jamais seul ; pas de famille décisive lue → pas de couleur | `tests/test_wiz_engine.py::TestCeQuiPese`, `…::TestLaCouleur` |
+| Wiz ne prend aucune requête au règlement (compartiments `wiz_*`, aucune lecture du règlement importée) | `tests/test_wiz_sources.py::TestLesBudgetsSontCeuxDeWiz` |
+| `wiz_avis` : RLS, écriture `service_role`, pas de clé étrangère, colonnes = celles que le run écrit | `tests/test_wiz_run.py::TestLaMigration` |
+| Dashboard et Wiz : lecture de `wiz_avis` ISOLÉE (table absente = accueil intact, sans pastille), `select` seul, rien dans `/api/signals`, l'affichage n'importe pas le moteur | `tests/test_wiz_dashboard.py::TestLaLectureEstIsolee` |
+| Accueil : la couleur et un titre court, jamais les arguments, jamais une couleur fabriquée | `tests/test_wiz_dashboard.py::TestLaPastille` |
+| `/wiz` : réussite par couleur avec Wilson et point mort (règle 7), page sobre (≤ 4 mots par texte), aucun jugement du pipeline | `tests/test_wiz_dashboard.py::TestParCouleur`, `…::TestLaPage` |
+| Menus haut et bas : quatre entrées, même ordre, sur les six gabarits | `tests/test_wiz_dashboard.py::TestLaPage::test_les_deux_menus_portent_les_quatre_entrees_dans_lordre` |
 | Le serveur MCP Supabase est épinglé (pas de `@latest`) et `--read-only` | `…::TestLeServeurMcpEstEpingle` |
 | Règle n°1 mécanique : `toJSON(secrets)` refusé à l'écriture d'un workflow | `…::TestGuardWorkflows` + `.claude/hooks/guard_workflows.sh` |
 | Règle n°3 mécanique : nom de modèle IA refusé hors `ai_router.py`/tests | `…::TestGuardAiModels` + `.claude/hooks/guard_ai_models.sh` |
@@ -347,6 +356,9 @@ une copie propre.
   > ensuite été **volontairement masqués des DEUX menus**, qui portent
   > désormais trois entrées dans l'ordre **Accueil · Sys · Perf**
   > (Wiz retiré le 2026-08-26 avec sa page et son moteur).
+  > **Depuis le 2026-12-04** (Wiz refait sur décision opérateur) : quatre
+  > entrées, **Accueil · Sys · Wiz · Perf**, gardées sur les six gabarits
+  > et dans les deux menus par `tests/test_wiz_dashboard.py`.
   > Les deux pages restent servies et rendent normalement : elles ne sont
   > simplement plus liées, et s'atteignent par URL directe. Ce n'est donc
   > plus un défaut à « réparer » en les remettant — la skill
@@ -641,6 +653,20 @@ inverse ce rapport : **une source n'entre qu'avec, dans le commit d'entrée**,
 
 Une source qui ne peut pas énoncer son critère de retrait n'a pas de raison
 d'entrer. Voir CLAUDE.md, règle 13.
+
+**Entrée du 2026-12-04 — Bzzoiro Sports Data (BSD), pour Wiz seulement.**
+Pronostics football d'un modèle tiers (1X2, buts attendus), gratuit sur
+inscription, licence 4.0 qui autorise l'usage et les analyses dérivées,
+aucune garantie de disponibilité. Elle n'alimente NI le prix NI l'émission :
+elle donne un argument à la couleur de Wiz, qui pèse 1 et ne décide jamais
+seul. Budget : compartiment `wiz_bsd`, 100 requêtes/jour (une page par jour
+de match et par run, deux un samedi chargé ; BSD en autorise 7 500), clé `BSD_API_KEY` dans `app_secrets`, jamais dans la CI.
+Critère de retrait, revue le 2027-03-01 avec Wiz : z ≤ 0 contre l'annoncé
+sur les paris réglés où son argument a pesé, moins de 30 % des paris de
+football étudiés couverts, ou runners qui ne la joignent pas. Gardien :
+`tests/test_wiz_sources.py::TestBSD`. Les trois autres lectures de Wiz
+(ESPN, 365scores, LiveScore) ne sont pas des sources nouvelles : mêmes sites
+que le règlement, compartiments `wiz_espn`, `wiz_s365`, `wiz_livescore`.
 
 ## 4. Vérifié sain (ne pas re-diagnostiquer)
 

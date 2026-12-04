@@ -54,6 +54,7 @@ from core.perf_view import (ALL_MONTHS as _ALL_MONTHS,
                             sport_breakdown as _sport_breakdown,
                             une_du_mois as _une_du_mois)
 from core.constants import TAX_RATE as _TAX_RATE
+from core import wiz_view as _wiz_view
 from core.match_reel import meme_match_reel as _meme_match_reel
 from core.db import get_db as _get_db_client
 from core.stats_utils import p_breakeven, wilson_ci
@@ -78,7 +79,11 @@ app = Flask(__name__, template_folder=_template_dir, static_folder=_static_dir, 
 # deja predator.css en cache ne verrait AUCUN changement de style.
 # 10.7 (2026-09-09) : la page /bank et la bankroll mensuelle, construites
 # le jour meme, sont RETIREES sur decision operateur ; trois entrees de nav.
-DASHBOARD_VERSION = "10.7"
+# 10.8 (2026-12-04) : Wiz REFAIT sur decision operateur — pastille de couleur
+# par pari sur l'accueil, page /wiz, quatre entrees de nav (Accueil, Sys,
+# Wiz, Perf). Bump obligatoire : la pastille reutilise `.sig-book`, la page
+# ses propres styles, et le menu change sur les cinq gabarits.
+DASHBOARD_VERSION = "10.8"
 
 
 # Instants de tir des scans pour le compte à rebours « prochain scan » du
@@ -451,6 +456,9 @@ def dashboard():
                     # ENTIRE dashboard's signal list, not just this row.
                     s["consensus_score"] = None
             last_scan = _get_meta(sb, "last_scan")
+            # Wiz : la couleur de l'avis indépendant, en dernier et isolée
+            # (ne lève jamais). Rien d'autre n'est attaché au pari.
+            _poser_wiz(sb, signals)
     except Exception as e:
         log.error("Dashboard: %s", e)
 
@@ -1054,6 +1062,69 @@ def performance():
                            mois_label=(_depuis_label(cumul) if mois == _ALL_MONTHS
                                        else _month_label(mois or "")),
                            sport_emoji=_SPORT_EMOJI, sport_label=_SPORT_LABEL)
+
+
+# ── Wiz : l'avis indépendant (2026-12-04) ─────────────────────────────────
+# Le dashboard ne fait que LIRE `wiz_avis` (clé publique, sql/migrate_v10_27).
+# Tout ce qui suit est ISOLÉ : la table absente, une colonne mal formée, une
+# panne de lecture laissent l'accueil et ses paris intacts, sans pastille.
+_WIZ_AVIS_MAX = 1000      # avis lus par /wiz (plafond d'une réponse PostgREST)
+_WIZ_LOT_IDS = 150        # identifiants par requête `in.(…)` vers le ledger
+
+
+def _poser_wiz(sb, signals: list) -> None:
+    """Pose la pastille de Wiz sur les paris affichés qui ont une couleur.
+    Ne lève JAMAIS : un avis est un supplément, sa panne ne doit pas vider
+    la page d'accueil (c'est le rôle du try/except propre, distinct de celui
+    de la route). Une seule requête, et aucune quand rien n'est à lire."""
+    try:
+        from core.constants import WIZ_ACTIF, WIZ_SPORTS
+        ids = [s["id"] for s in signals
+               if s.get("id") is not None and str(s.get("sport") or "").lower() in WIZ_SPORTS]
+        if not WIZ_ACTIF or not ids:
+            return
+        res = (sb.table("wiz_avis").select("signal_id, couleur, arguments")
+               .in_("signal_id", ids).execute())
+        _wiz_view.poser(signals, res.data or [])
+    except Exception as e:                                        # noqa: BLE001
+        log.warning("Wiz (pastilles) : %s", e)
+
+
+def _wiz_resultats(sb, ids: list) -> list:
+    """Les issues du ledger pour ces paris, par lots (une URL `in.(…)` de
+    mille identifiants dépasserait la longueur admise)."""
+    lignes: list = []
+    for i in range(0, len(ids), _WIZ_LOT_IDS):
+        lot = ids[i:i + _WIZ_LOT_IDS]
+        lignes.extend(sb.table("ai_learning_ledger").select("signal_id, outcome")
+                      .in_("signal_id", lot).execute().data or [])
+    return lignes
+
+
+@app.route("/wiz")
+def wiz():
+    """La page de Wiz : par couleur, ce que les paris ont donné (réussite
+    avec Wilson et point mort, règle n°7), puis les paris étudiés et leurs
+    arguments. Lecture seule ; état vide si la table n'existe pas encore."""
+    couleurs: list = []
+    paris: list = []
+    etudies = 0
+    try:
+        sb = _db()
+        if sb:
+            avis = (sb.table("wiz_avis").select(_wiz_view.COLONNES_AVIS)
+                    .order("match_time", desc=True).limit(_WIZ_AVIS_MAX).execute().data or [])
+            avis = _wiz_view.avec_resultat(
+                avis, _wiz_resultats(sb, [a["signal_id"] for a in avis]))
+            couleurs = _wiz_view.par_couleur(avis, _TAX_RATE)
+            paris = _wiz_view.lignes(avis)
+            etudies = len(avis)
+    except Exception as e:
+        log.error("Wiz: %s", e)
+    from core.constants import WIZ_SPORTS
+    return render_template("wiz.html", couleurs=couleurs, paris=paris, etudies=etudies,
+                           sports=[_SPORT_LABEL.get(s, s) for s in WIZ_SPORTS],
+                           sport_emoji=_SPORT_EMOJI)
 
 
 @app.route("/system")

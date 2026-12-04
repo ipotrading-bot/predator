@@ -19,7 +19,7 @@ inputs:
   pool:
     description: >-
       Pool de secrets à vérifier — scan | closing | settlement | reprice |
-      readonly | backfill (voir scripts/ci_env.py). 'none' → pas de préflight
+      readonly | backfill | wiz (voir scripts/ci_env.py). 'none' → pas de préflight
       (CI de tests, aucun secret).
     default: 'none'
   fast-install:

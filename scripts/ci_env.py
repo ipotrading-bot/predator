@@ -173,6 +173,13 @@ POOLS: dict[str, dict] = {
     "backfill": dict(
         passthrough=SUPABASE_RW,
         required=SUPABASE_RW, service_role=True),
+    "wiz": dict(
+        # Wiz (2026-12-04) : Supabase SEUL. Ses sources sont sans clé (ESPN,
+        # 365scores, LiveScore) et la clé BSD se lit en base (`app_secrets`,
+        # comme ODDS_API_IO_KEY) — aucune clé de source ni d'IA dans ce job,
+        # ni Telegram : Wiz n'envoie rien. Gardien : tests/test_wiz_run.py.
+        passthrough=SUPABASE_RW,
+        required=SUPABASE_RW, service_role=True),
 }
 
 

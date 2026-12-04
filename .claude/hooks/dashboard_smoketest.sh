@@ -33,7 +33,7 @@ if grep -qE "Traceback|SyntaxError" "$LOG"; then
   fail="échec au démarrage (voir $LOG)"
 fi
 if [ -z "$fail" ]; then
-  for p in / /ledger /audit /performance; do
+  for p in / /ledger /audit /performance /wiz; do
     code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:5099$p" 2>/dev/null || echo "000")
     if [ "$code" != "200" ]; then
       fail="$p -> HTTP $code"
@@ -47,5 +47,5 @@ pkill -f "port=5099" 2>/dev/null
 if [ -n "$fail" ]; then
   printf '{"systemMessage": "\xe2\x9a\xa0\xef\xb8\x8f Dashboard smoke test FAILED apr\xc3\xa8s modification de %s : %s"}\n' "$file" "$fail"
 else
-  printf '{"systemMessage": "\xe2\x9c\x85 Dashboard smoke test OK apr\xc3\xa8s modification de %s (/, /ledger, /audit, /performance -> 200)"}\n' "$file"
+  printf '{"systemMessage": "\xe2\x9c\x85 Dashboard smoke test OK apr\xc3\xa8s modification de %s (/, /ledger, /audit, /performance, /wiz -> 200)"}\n' "$file"
 fi
