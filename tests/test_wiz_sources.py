@@ -301,6 +301,22 @@ class TestLesAbsents:
         assert S.absents_livescore(un_camp) is None
         assert S.absents_livescore({"Lu": [{"Tnb": 1, "IS": []}, {"Tnb": 2, "IS": []}]}) == {"dom": [], "ext": []}
 
+    @pytest.mark.parametrize("fiche, etat", [
+        ({"Lu": [{"Tnb": 1, "Ps": [{}]}, {"Tnb": 2, "Ps": [{}]}]}, "pas_publie"),
+        ({"Lu": [{"Tnb": 1, "IS": []}, {"Tnb": 2, "IS": []}]}, "lu"),
+        (None, "muette"),
+    ])
+    def test_un_match_trouve_sans_absents_publies_nest_pas_introuvable(self, monkeypatch, fiche, etat):
+        """Premier run de production (2026-12-04) : Galatasaray, Konyaspor et
+        Amed, que le règlement trouve chez LiveScore, sortaient « introuvable »
+        — même mot qu'un match absent du site. Trouvé sans bloc d'absents =
+        « pas_publie » : il suffit d'attendre la composition."""
+        monkeypatch.setattr(S, "_chercher", lambda *a, **k: (S.LU, "1234"))
+        monkeypatch.setattr(S, "_lire", lambda *a, **k: fiche)
+        assert S.composition_livescore("Galatasaray", "Rizespor", ["2026-12-04"])[0] == etat
+        monkeypatch.setattr(S, "_chercher", lambda *a, **k: (S.INTROUVABLE, None))
+        assert S.composition_livescore("Galatasaray", "Rizespor", ["2026-12-04"]) == (S.INTROUVABLE, None)
+
     def test_passe_lecheance_plus_rien_ne_part(self, porte):
         p = porte(COMPLET)
         S.reset(budget_s=0)

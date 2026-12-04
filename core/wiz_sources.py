@@ -61,6 +61,11 @@ from core.score_sources import (ESPN_BASE, _LS_URL, _S365_URL, _apparie, _espn_p
 log = logging.getLogger("PREDATOR.wiz_sources")
 
 LU, INTROUVABLE, MUETTE, SANS_CLE = "lu", "introuvable", "muette", "sans_cle"
+# Match TROUVÉ, mais la source n'a pas encore publié ce qu'on lui demande
+# (LiveScore : bloc d'absents `IS`, qui vient avec la composition). Distinct
+# d'« introuvable » : le 2026-12-04 trois matchs que le règlement trouvait
+# sortaient « introuvable » ici, et rien ne disait qu'il suffisait d'attendre.
+PAS_PUBLIE = "pas_publie"
 
 _S365_FICHE = "https://webws.365scores.com/web/game/"
 _LS_COMPO = "https://prod-public-api.livescore.com/v1/api/app/lineups/soccer"
@@ -339,7 +344,7 @@ def composition_livescore(home: str, away: str, jours: list) -> tuple[str, dict 
     if data is None:
         return MUETTE, None
     absents = absents_livescore(data)
-    return (LU, absents) if absents is not None else (INTROUVABLE, None)
+    return (LU, absents) if absents is not None else (PAS_PUBLIE, None)
 
 
 def meme_joueur(nom_a: str, nom_b: str) -> bool:

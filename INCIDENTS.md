@@ -5196,6 +5196,12 @@ fixe ne vise pas une fenêtre d'une heure. Correctif : dans la dernière
 heure (`WIZ_FINAL_MIN`), un pari sans couleur est réétudié à chaque run
 (`run_wiz.essai_du`), et « il reste un essai » (`reste_un_essai`) suit la
 même horloge. Gardien : `tests/test_wiz_run.py` (cas Galatasaray rejoué).
+Deux lectures trompeuses corrigées avec lui : LiveScore sortait
+« introuvable » pour un match TROUVÉ dont les absents ne sont pas encore
+publiés (le règlement, lui, le trouvait : `ops.py noms`) — état
+`pas_publie` ; et `ops.py wiz` comptait les paris CRÉÉS depuis le premier
+avis (« 0 envoyé, 3 colorés ») au lieu des paris dont le match restait à
+venir.
 
 CE QUE CELA DONNE, dit d'avance : un TOTAL n'a pas de camp, il reste jaune ;
 sans clé BSD, seul un écart de 4 titulaires absents colore. La couleur est

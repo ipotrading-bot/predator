@@ -446,15 +446,23 @@ def wiz(args):
     if not avis or not debut:
         print("Aucun avis écrit. Le job `wiz` tourne-t-il ? La migration v10_27 est-elle appliquée ?")
         return
-    envoyes = sb_sql(
-        f"select count(*) as n from (select id from signals where is_shadow is false and sport in ({sports}) "
-        f"and created_at >= greatest('{depuis}'::timestamptz, '{debut}'::timestamptz) union all "
-        f"select id from signals_archive where is_shadow is false and sport in ({sports}) "
-        f"and created_at >= greatest('{depuis}'::timestamptz, '{debut}'::timestamptz)) t") or [{}]
-    n_envoyes = int((envoyes[0] or {}).get("n") or 0)
+    # LE DÉNOMINATEUR : les paris que Wiz POUVAIT étudier — match encore à venir
+    # au premier avis. Compter les paris CRÉÉS depuis le premier avis donnait
+    # « 0 envoyé, 3 colorés » le jour de la mise en service (2026-12-04) : les
+    # paris étudiés avaient été envoyés avant. `match_time` est un texte dans
+    # `signals` : il est lu par le même lecteur que le job (`run_wiz.candidats`).
+    import run_wiz                                                  # noqa: E402
+    borne = max(d for d in (run_wiz.heure_utc(depuis), run_wiz.heure_utc(debut)) if d)
+    marge = (borne - timedelta(days=7)).isoformat()                 # un pari part au plus quelques jours avant son match
+    lignes = sb_sql(
+        f"select id, sport, match_time from signals where is_shadow is false and sport in ({sports}) "
+        f"and created_at >= '{marge}' union all "
+        f"select id, sport, match_time from signals_archive where is_shadow is false and sport in ({sports}) "
+        f"and created_at >= '{marge}'") or []
+    n_envoyes = len({r.get("id") for r in run_wiz.candidats(lignes, borne)})
     colores = [r for r in avis if r.get("couleur")]
     part = 100 * len(colores) / n_envoyes if n_envoyes else 0.0
-    print(f"Paris de football envoyés depuis le premier avis : {n_envoyes} — colorés : {len(colores)} "
+    print(f"Paris de football étudiables depuis le premier avis : {n_envoyes} — colorés : {len(colores)} "
           f"({part:.0f} %, critère ≥ 70 %) — étudiés sans couleur : {len(avis) - len(colores)}")
     etats: dict = {}
     for r in avis:
