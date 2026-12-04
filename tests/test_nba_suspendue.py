@@ -98,6 +98,14 @@ class TestRegistre:
         for cle, fiche in oa.LIGUES_SUSPENDUES.items():
             assert fiche["revue"] in vues, cle
 
+    def test_aucune_autre_ligue_tant_que_le_fantome_est_propre_a_la_nba(self):
+        """Le registre coupe l'ACHAT de n'importe quelle clé, mais l'ENVOI
+        n'est arrêté que pour la NBA (`NBA_SUSPENDUE`, par libellé de ligue).
+        Une autre clé ici = une ligue qu'on croit suspendue et dont les paris
+        partent encore par les sources gratuites. Généraliser le fantôme
+        d'abord, puis élargir ce test."""
+        assert set(oa.LIGUES_SUSPENDUES) <= {CLE}
+
     def test_hors_achat_reunit_les_deux_registres(self):
         assert oa.ligues_hors_achat() == frozenset(oa.LIGUES_RETIREES) | frozenset(oa.LIGUES_SUSPENDUES)
 
@@ -170,13 +178,61 @@ class TestFantome:
         assert eng._RAISON_NBA_SUSPENDUE in eng._RAISONS_PROMOUVABLES
 
 
+class _Meta:
+    """Faux client : une table `meta` en mémoire, lectures et écritures notées."""
+
+    def __init__(self, panne_lecture=False):
+        self.lignes: dict = {}
+        self.panne_lecture = panne_lecture
+
+    def table(self, _t):
+        sb = self
+
+        class _Q:
+            def __init__(self):
+                self.cle, self.payload = None, None
+
+            def select(self, _cols):
+                return self
+
+            def eq(self, _col, val):
+                self.cle = val
+                return self
+
+            def limit(self, _n):
+                return self
+
+            def upsert(self, payload, on_conflict=None):
+                self.payload = payload
+                return self
+
+            def execute(self):
+                if self.payload is not None:
+                    sb.lignes[self.payload["key"]] = self.payload["value"]
+                    return type("R", (), {"data": [self.payload]})()
+                if sb.panne_lecture:
+                    raise RuntimeError("connection reset")
+                v = sb.lignes.get(self.cle)
+                return type("R", (), {"data": [{"value": v}] if v is not None else []})()
+
+        return _Q()
+
+
 class TestQuestionDeReactivation:
-    """« Demander réactivation le 2 janvier 2027 » : une question, une fois.
-    Rien ne se rouvre seul."""
+    """« Demander réactivation le 2 janvier 2027 » : une question, une fois,
+    et jamais perdue. Rien ne se rouvre seul."""
+
+    CLE_META = "alert_reactivation_basketball_nba_2027-01-02"
 
     @staticmethod
     def _le(jour: str) -> datetime:
         return datetime.fromisoformat(jour).replace(tzinfo=timezone.utc)
+
+    @staticmethod
+    def _telegram(monkeypatch, ok=True):
+        envois = []
+        monkeypatch.setattr(eng, "_telegram", lambda t: (envois.append(t), ok)[1])
+        return envois
 
     def test_rien_avant_la_date(self):
         assert eng._reactivations_dues(self._le("2026-12-05")) == []
@@ -186,25 +242,46 @@ class TestQuestionDeReactivation:
         for jour in ("2027-01-02", "2027-01-02T06:11:00", "2027-02-10"):
             assert [c for c, _ in eng._reactivations_dues(self._le(jour))] == [CLE]
 
-    def test_une_question_datee_qui_ne_se_repete_pas(self, monkeypatch):
-        envois = []
-        monkeypatch.setattr(eng, "_alert_once",
-                            lambda sb, key, text, ttl_h=None: envois.append((key, text, ttl_h)))
-        eng._demander_reactivation(object(), self._le("2027-01-02T06:11:00"))
+    def test_la_question_part_une_fois(self, monkeypatch):
+        envois, sb = self._telegram(monkeypatch), _Meta()
+        for jour in ("2027-01-02T06:11:00", "2027-01-02T09:11:00", "2027-01-09T06:11:00"):
+            eng._demander_reactivation(sb, self._le(jour))
         assert len(envois) == 1
-        cle, texte, ttl = envois[0]
-        assert cle == "alert_reactivation_basketball_nba_2027-01-02"
-        assert "NBA" in texte and "2026-12-04" in texte and texte.endswith("?")
-        assert ttl >= 24 * 365                    # pas le TTL de 6 h des pannes
+        assert "NBA" in envois[0] and "2026-12-04" in envois[0] and envois[0].endswith("?")
+        assert sb.lignes[self.CLE_META]
 
-    def test_silence_avant_la_date_et_sans_base(self, monkeypatch):
-        envois = []
-        monkeypatch.setattr(eng, "_alert_once", lambda *a, **k: envois.append(a))
-        eng._demander_reactivation(object(), self._le("2026-12-20"))
+    def test_un_envoi_refuse_ne_perd_pas_la_question(self, monkeypatch):
+        """`_alert_once` pose son horodatage même quand Telegram refuse : pour
+        une question posée une seule fois, ce serait la perdre pour de bon."""
+        sb = _Meta()
+        refuses = self._telegram(monkeypatch, ok=False)
+        eng._demander_reactivation(sb, self._le("2027-01-02T06:11:00"))
+        assert len(refuses) == 1 and self.CLE_META not in sb.lignes
+        recus = self._telegram(monkeypatch, ok=True)
+        eng._demander_reactivation(sb, self._le("2027-01-02T09:11:00"))
+        assert len(recus) == 1 and sb.lignes[self.CLE_META]
+
+    def test_silence_avant_la_date_sans_base_et_base_muette(self, monkeypatch):
+        envois = self._telegram(monkeypatch)
+        eng._demander_reactivation(_Meta(), self._le("2026-12-20"))
         eng._demander_reactivation(None, self._le("2027-01-02"))
+        eng._demander_reactivation(_Meta(panne_lecture=True), self._le("2027-01-02"))
         assert envois == []
 
     def test_la_question_ne_rouvre_rien(self, monkeypatch):
-        monkeypatch.setattr(eng, "_alert_once", lambda *a, **k: True)
-        eng._demander_reactivation(object(), self._le("2027-01-05"))
+        self._telegram(monkeypatch)
+        eng._demander_reactivation(_Meta(), self._le("2027-01-05"))
         assert CLE in oa.LIGUES_SUSPENDUES and eng.NBA_SUSPENDUE is True
+
+    def test_la_question_est_branchee_dans_le_scan_standard(self):
+        """Hors du bloc OddsAPI (elle doit partir un jour de pool mort) et
+        jamais en reprice."""
+        import inspect
+        src = inspect.getsource(eng.run)
+        appel = src.index("_demander_reactivation(sb, now)")
+        assert src.rindex("if not REPRICE:", 0, appel) > src.rfind("if ODDS_API_ENABLED", 0, appel)
+        assert appel < src.index("if ODDS_API_ENABLED and not REPRICE:")
+
+    def test_telegram_dit_si_le_message_est_parti(self, monkeypatch):
+        monkeypatch.setattr(eng, "TELEGRAM_TOKEN", "")
+        assert eng._telegram("x") is False

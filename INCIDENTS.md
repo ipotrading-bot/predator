@@ -210,6 +210,115 @@ sur instruction opérateur.
 Gardiens : `tests/test_ordre_de_depense.py::TestBresilRetire`,
 `tests/test_tennis_odds_api_io.py::TestUneLigueExclueNeSePaiePas`.
 
+### « La NBA perd toujours trop » : suspendue un mois par décision, alors que le juge du dépôt disait l'inverse (2026-12-04)
+
+Une DÉCISION opérateur consignée avec sa mesure, pas une panne. Symptôme :
+l'opérateur, le 2026-12-04, dans l'ordre — « je veux suspendre nba pour 1
+mois car il perd toujours trop. mettre en suspend et demander réactivation
+le 2 janvier 2027 », puis « ne plus utiliser les token oddsapi pour nba,
+realouer aux autres sports », puis « déployer ».
+
+MESURÉ le 2026-12-04, NBA par libellé de ligue hors présaison, matchs depuis
+le 2026-10-20, `signals` + `signals_archive`, mise plate, hors taxe (décision
+opérateur du 2026-09-17) :
+- **Recommandés** : 31-32, −2,98 u, 49 % [Wilson 37–61] pour un point mort à
+  52,2 % (annoncé 53,8 %). Par mois : octobre 8-5 (+2,80 u), novembre 16-18
+  (−3,25 u), décembre 7-9 (−2,53 u — soit depuis la réouverture au-delà de
+  T-6h du 2026-12-01). 14 derniers jours 11-16, −5,66 u ; 7 derniers jours
+  8-11, −3,60 u.
+- Par marché (recommandés) : spreads_home 1-7 (−6,11 u), spreads_away 8-5
+  (+2,73 u), totals_over 10-7 (+2,52 u), totals_under 11-11 (−0,37 u), h2h
+  1-2 (−1,75 u). Découpe lue APRÈS coup sur de petits effectifs : aucune
+  conclusion tirée (voir « Le maximum sélectionné n'est pas une preuve »).
+- **Fantômes NBA réglés, même période** : `basket_avant_effectifs` 54-38
+  (+13,46 u), `t_minus_2h` 20-13 (+5,72 u), `plafond_edge` 1-5 (−3,95 u).
+- **Le juge** (`python scripts/ops.py nba 30`, 150/150 paris mesurés contre
+  la clôture DraftKings lue chez ESPN, 153 requêtes) : recommandés n=42,
+  20-22, 47,6 % [33–62], +0,62 point pris sur la ligne de clôture (t +2,6) ;
+  fantômes n=108, 62-46, +0,94 point (t +5,6) ; ensemble +0,85 point
+  (t +6,1) ; « avance gardée » 63-35 contre « avance perdue » 19-33.
+
+Ce n'est PAS une preuve de perte (règle 7) : l'intervalle de Wilson contient
+le point mort, et le juge retenu le 2026-11-17 — les points pris sur la
+clôture — est POSITIF, recommandés compris. Dit à l'opérateur AVANT le
+déploiement ; il a maintenu la décision (« déployer »). Décision de
+périmètre (règle 11), comme le Brésil du 2026-12-01 et la WNBA du 2026-09-24.
+
+Fait (fusion `c0f0034` sur main, CI verte run 47328973052, déployé) :
+- **UN registre** : `core.odds_api.LIGUES_SUSPENDUES["basketball_nba"]` =
+  {libellé NBA, depuis 2026-12-04, revue 2027-01-02, motif}. SUSPENDUE ≠
+  RETIRÉE : la clé reste dans `SPORT_KEYS` (Kelly, seuil, affichage,
+  règlement inchangés), elle n'est pas dans `LIGUES_RETIREES`.
+- **Achat** : garde en TÊTE de la boucle d'achat de `fetch_odds`, avant tout
+  appel — ni pré-vol, ni achat, ni achat différé, ni exemption de closing
+  line. Les crédits ne sont pas réservés : l'allocation du jour reste la
+  même et va aux ligues encore achetées. `scan_windows.weekday_weight` ne
+  compte plus les ligues hors achat (`odds_api.ligues_hors_achat()` =
+  retirées + suspendues).
+- **Émission** : `run_engine.NBA_SUSPENDUE`, DÉRIVÉ du registre (règle 6).
+  Un signal NBA que rien d'autre n'écarte devient fantôme `nba_suspendue`
+  (persisté, réglé, pas envoyé), en DERNIER dans `_shadow_reason` : ces
+  lignes sont exactement « ce qui serait parti ». Nécessaire EN PLUS de
+  l'arrêt de l'achat : odds-api.io, Matchbook et Smarkets peuvent encore
+  présenter un match NBA (même raison que le fantôme du baseball). La raison
+  est dans `_RAISONS_PROMOUVABLES` pour le RETOUR seulement.
+- **« Demander réactivation le 2 janvier 2027 »** :
+  `run_engine._demander_reactivation`, appelée à chaque scan standard,
+  envoie UNE question sur Telegram à partir de la date de revue (clé meta
+  datée `alert_reactivation_basketball_nba_2027-01-02`, posée seulement
+  APRÈS un envoi accepté — voir la relecture ci-dessous) ; la
+  date est aussi lue par `ops.py revues` (commentaire « REVUE le
+  2027-01-02 » du registre).
+
+Ce qui ne change PAS : un pari NBA déjà envoyé reste recommandé (drapeau figé
+à la première insertion — signal 14136, Dallas Mavericks vs San Antonio
+Spurs, Over 223.5, du soir même) et se règle comme avant ; Euroleague,
+autres baskets, autres sports ; `NBA_AVANT_EFFECTIFS_ROUVERTE` reste True
+pour le retour ; les requêtes odds-api.io (autre quota) ne sont pas touchées.
+
+PAS fait, NON vérifié au moment d'écrire :
+- **Le volume de signaux NBA** que les sources gratuites présenteront encore
+  sans le prix sharp d'OddsAPI n'est PAS mesuré. Peut-être zéro : la mesure
+  de la suspension serait alors vide le 2027-01-02, et la revue se lirait
+  sur `ops.py nba`.
+- **Le premier scan standard d'après déploiement** reste à constater : ligne
+  de log « Suspendue(s) par l'opérateur : basketball_nba — 0 crédit, 0
+  appel ».
+- **Une relecture indépendante du diff** était en cours au moment du
+  déploiement, demandé sans attendre par l'opérateur. Verdict rendu après :
+  rien ne part plus sur la NBA (aucun appel OddsAPI, aucun envoi, le pari
+  déjà envoyé reste recommandé), et DEUX défauts, corrigés le même jour dans
+  un second commit :
+  1. la question pouvait se PERDRE. Elle passait par `_alert_once`, qui pose
+     son horodatage même quand Telegram refuse le message ; avec une clé
+     posée pour dix ans, un HTTP 502 le 2027-01-02 l'effaçait pour de bon,
+     et l'appel vivait dans le bloc OddsAPI (pool mort ce jour-là = jamais
+     posée). Désormais `_telegram` rend si le message est parti, la clé
+     n'est posée qu'après un envoi accepté, chaque scan standard repose la
+     question tant qu'elle n'est pas reçue, et l'appel est sorti du bloc
+     OddsAPI ;
+  2. le registre coupe l'ACHAT de n'importe quelle clé, mais l'ENVOI n'est
+     arrêté que pour la NBA. Le gardien refuse toute autre clé tant que le
+     fantôme n'est pas généralisé.
+  Signalé, NON corrigé (existait avant) : `_portfolio_balance` applique le
+  quota du basket avant le partage fantôme / recommandé, donc un fantôme NBA
+  peut prendre la place d'un autre pari de basket ; les refus de justesse NBA
+  occupent encore des places de `REFUS_MAX_PAR_SCAN`.
+- **Le poids relatif des jours** change légèrement (les fenêtres NBA
+  comptaient 4 créneaux par jour) : non chiffré.
+
+⛔ **Ne jamais retirer une ligne de `LIGUES_SUSPENDUES` sans instruction
+opérateur.** La question du 2027-01-02 ne rouvre RIEN : réactiver = retirer
+la ligne du registre, sur instruction (règle 11).
+⚠️ Le jour de la revue, lire `ops.py nba` et les fantômes `nba_suspendue`
+AVANT de répondre : un gagné/perdu sur 60 paris ne juge pas (voir l'entrée
+du 2026-11-17).
+⚠️ Suspendre n'est pas retirer : ne pas déplacer la clé dans
+`LIGUES_RETIREES` — elle sortirait de `SPORT_KEYS` et de l'invariant des
+quatre fichiers.
+Gardien : `tests/test_nba_suspendue.py` (`TestRegistre`, `TestAchat`,
+`TestFantome`, `TestQuestionDeReactivation`) ; invariant dans `AUDIT.md` §2.
+
 ### La NBA retenue avant T-6h gagnait, celle qu'on envoyait non : le critère de réouverture est rempli, la NBA est rouverte (2026-12-01)
 
 Symptôme : novembre, NBA envoyée 16-18 (−3,25 u), seul sport négatif du mois.

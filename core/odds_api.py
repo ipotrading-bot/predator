@@ -390,6 +390,11 @@ LIGUES_RETIREES: dict[str, str] = {
 # RIEN ne se rouvre seul : retirer la ligne = instruction opérateur (règle 11).
 # `run_engine._demander_reactivation` pose la question UNE fois sur Telegram
 # à la date `revue`. Gardien : tests/test_nba_suspendue.py.
+# ⚠️ Ce registre ne tient que la moitié ACHAT. La moitié ENVOI (fantôme) est
+# écrite pour la NBA seule (`run_engine.NBA_SUSPENDUE`, par libellé de ligue) :
+# y ajouter une autre clé couperait son achat SANS arrêter ses paris venus des
+# sources gratuites. Le gardien refuse toute autre clé tant que le fantôme
+# n'est pas généralisé.
 LIGUES_SUSPENDUES: dict[str, dict[str, str]] = {
     # DÉCISION OPÉRATEUR du 2026-12-04 (« suspendre NBA pour 1 mois car il
     # perd toujours trop », puis « ne plus utiliser les tokens OddsAPI pour
