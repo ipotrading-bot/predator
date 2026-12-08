@@ -37,7 +37,7 @@ VERT, JAUNE, ROUGE = "vert", "jaune", "rouge"
 COULEURS = (VERT, JAUNE, ROUGE)
 PASTILLES = {VERT: "🟢", JAUNE: "🟡", ROUGE: "🔴"}
 SANS_AVIS = "·"                    # journaux : étudié, aucune famille qui pèse n'a pu être lue
-LIGNES_MAX = 100                   # paris listés sur /wiz, les plus récents d'abord
+LIGNES_MAX = 100                   # paris à venir listés sur /wiz (plafond de lecture)
 
 # Ce que la page lit de `wiz_avis`. La liste vit ici pour que la route et le
 # gardien de la migration (tests/test_wiz_dashboard.py) lisent la même.
@@ -247,11 +247,14 @@ def _rang(a: dict) -> tuple:
 
 def lignes(avis: list, limite: int = LIGNES_MAX) -> list:
     """Les paris étudiés, DU MEILLEUR AU PIRE, toujours décroissant (demande
-    opérateur du 2026-12-04) : vert, jaune, rouge, sans avis en dernier. La
-    page garde les `limite` coups d'envoi les plus récents — le plafond coupe
-    par date, jamais par couleur, sinon les rouges sortiraient de la page.
-    Chaque ligne porte sa couleur (None = étudié sans avis), la phrase de
-    son verdict et ses arguments dits en clair (`expliquer`)."""
+    opérateur du 2026-12-04) : vert, jaune, rouge, sans avis en dernier. Le
+    plafond `limite` coupe par date, jamais par couleur, sinon les rouges
+    sortiraient de la page. Chaque ligne porte sa couleur (None = étudié sans
+    avis), la phrase de son verdict et ses arguments dits en clair
+    (`expliquer`).
+    Depuis le 2026-12-08 la page ne lui passe que les paris dont le match
+    n'a pas commencé (api/index.py::_wiz_a_venir) : une ligne n'a donc plus
+    d'issue, le résultat se lit dans le compteur."""
     recents = sorted(avis or [], key=lambda a: (str(a.get("match_time") or ""), a.get("signal_id") or 0),
                      reverse=True)[:limite]
     out = []
@@ -262,7 +265,7 @@ def lignes(avis: list, limite: int = LIGNES_MAX) -> list:
             "league": a.get("league"), "match_time": str(a.get("match_time") or ""),
             "cote": a.get("cote_vue"),
             "couleur": a.get("couleur") if a.get("couleur") in PASTILLES else None,
-            "score": a.get("score"), "outcome": a.get("outcome"),
+            "score": a.get("score"),
             "verdict": verdict(a),
             "arguments": [{"signe": _signe(x), "libelle": x.get("libelle"), **expliquer(x, a)}
                           for x in _arguments(a.get("arguments")) if x.get("libelle")],

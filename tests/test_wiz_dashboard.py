@@ -21,6 +21,7 @@ from __future__ import annotations
 import ast
 import pathlib
 import re
+from datetime import datetime, timezone
 
 import pytest
 
@@ -416,8 +417,10 @@ class TestLaPageExplique:
         for retire in ("LEGENDE", "NOTES", "NOTE_COULEURS"):
             assert not hasattr(V, retire) and retire not in INDEX_PY, retire
 
-    def test_le_detail_est_ouvert_tant_que_le_pari_nest_pas_regle(self):
-        assert '<details class="wz"{% if not p.outcome %} open{% endif %}>' in _gabarit("wiz")
+    def test_le_detail_est_toujours_ouvert(self):
+        """La liste ne porte plus que des paris à venir (2026-12-08) : aucun
+        n'est réglé, le détail n'a plus de raison de se replier."""
+        assert '<details class="wz" open>' in _gabarit("wiz")
 
 
 class TestLeCompteurPermanent:
@@ -509,7 +512,85 @@ class TestLeCompteurPermanent:
     def test_une_panne_du_compteur_ne_vide_pas_les_paris(self):
         route = INDEX_PY[INDEX_PY.index('@app.route("/wiz")'):INDEX_PY.index('@app.route("/system")')]
         assert route.count("try:") == 2 and "_wiz_compteur(sb)" in route
-        assert ".limit(_wiz_view.LIGNES_MAX)" in route
+        assert "_wiz_a_venir(sb," in route
+
+
+class TestLesParisPassesSortentDeLaListe:
+    """« Pronostics wiz, effacer ceux qui sont déjà passés » (opérateur,
+    2026-12-08). La page listait les 100 avis les plus récents, matchs joués
+    compris. Effacer = sortir de la LISTE : rien n'est supprimé en base
+    (règle n°9), et le compteur permanent garde tous les avis."""
+    MAINTENANT = datetime(2026, 12, 8, 13, 0, tzinfo=timezone.utc)
+
+    class _Base:
+        """Fausse base qui IGNORE le filtre de la requête : elle rend tout,
+        pour prouver que la règle partagée tranche même si le filtre côté
+        base ne faisait rien."""
+        def __init__(self, avis):
+            self.avis, self.ops = avis, {}
+
+        def table(self, nom):
+            self.ops["table"] = nom
+            return self
+
+        def select(self, colonnes):
+            self.ops["select"] = colonnes
+            return self
+
+        def gt(self, colonne, valeur):
+            self.ops["gt"] = (colonne, valeur)
+            return self
+
+        def order(self, colonne, **k):
+            self.ops["order"] = (colonne, k)
+            return self
+
+        def limit(self, n):
+            self.ops["limit"] = n
+            return self
+
+        def execute(self):
+            return type("R", (), {"data": self.avis})()
+
+    def _lus(self, heures):
+        avis = [dict(_avis(i, "jaune"), match_time=h) for i, h in enumerate(heures, 1)]
+        base = self._Base(avis)
+        return [a["signal_id"] for a in dash._wiz_a_venir(base, self.MAINTENANT)], base
+
+    def test_un_match_commence_ou_joue_sort_de_la_liste(self):
+        ids, _ = self._lus(["2026-12-07T19:45:00+00:00",     # joué hier
+                            "2026-12-08T11:30:00+00:00",     # en cours ou fini
+                            "2026-12-08T13:00:00+00:00",     # coup d'envoi à l'instant
+                            "2026-12-08 16:15:00+00",        # à venir, format de la base
+                            "2026-12-08T20:00:00+00:00"])    # à venir
+        assert ids == [4, 5]
+
+    def test_la_regle_est_celle_de_laccueil(self):
+        """Une seule définition de « encore jouable » (règle n°6)."""
+        appels = {n.func.id for n in ast.walk(_fonction("_wiz_a_venir"))
+                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+        assert "_is_playable" in appels
+
+    def test_la_requete_ne_demande_que_les_matchs_a_venir(self):
+        _, base = self._lus([])
+        assert base.ops["table"] == "wiz_avis" and base.ops["select"] == V.COLONNES_AVIS
+        assert base.ops["gt"] == ("match_time", "2026-12-08T13:00:00Z")
+        assert base.ops["order"] == ("match_time", {}) and base.ops["limit"] == V.LIGNES_MAX
+
+    def test_la_liste_ne_lit_plus_le_ledger_et_na_plus_dissue(self):
+        """Un pari à venir n'a pas de résultat : la colonne « Issue » et sa
+        lecture du ledger sont parties avec les paris passés."""
+        route = INDEX_PY[INDEX_PY.index('@app.route("/wiz")'):INDEX_PY.index('@app.route("/system")')]
+        assert "_wiz_resultats" not in route and "avec_resultat" not in route
+        corps = re.sub(r"\{#.*?#\}", " ", _gabarit("wiz"), flags=re.DOTALL)
+        assert "outcome" not in corps and "Issue" not in corps and "oc-win" not in corps
+        assert "outcome" not in V.lignes([_avis(1, "vert", outcome="WIN")])[0]
+
+    def test_rien_nest_supprime_et_le_compteur_compte_tout(self):
+        """Le compteur ne passe PAS par le filtre : il lit tous les avis."""
+        source = ast.unparse(_fonction("_wiz_compteur"))
+        assert "_is_playable" not in source and ".gt(" not in source
+        assert ".delete(" not in ast.unparse(_fonction("_wiz_a_venir"))
 
 
 class TestLaPage:

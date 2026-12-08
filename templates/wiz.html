@@ -49,10 +49,6 @@
 .gp { white-space: nowrap; font-family: var(--font-data); font-size: 11px; }
 .wz-n { font-family: var(--font-data); font-weight: 700; color: var(--t1); margin-left: 8px; }
 
-.oc-win, .oc-loss, .oc-push { display: inline-block; padding: 2px 6px; border-radius: 100px; font-size: 8px; font-weight: 700; letter-spacing: .3px; white-space: nowrap; }
-.oc-win  { background: rgba(0,232,127,.08);  color: var(--green); border: 1px solid rgba(0,232,127,.2); }
-.oc-loss { background: rgba(251,78,110,.08); color: var(--red);   border: 1px solid rgba(251,78,110,.2); }
-.oc-push { color: var(--t2); border: 1px solid var(--bd2); }
 .h-match { color: var(--t1); font-weight: 700; }
 .h-sub { color: var(--t3); font-size: 10px; margin-top: 1px; }
 .h-sub b { color: var(--t2); font-weight: 600; }
@@ -127,19 +123,21 @@ details.wz > summary::-webkit-details-marker { display: none; }
   </div>
   {% endif %}
   {% if paris %}
-  {# ── Les paris étudiés, du meilleur au pire (wiz_view.lignes). Un cercle
-     vide = pas d'avis. Le détail est ouvert tant que le match n'est pas
-     réglé, replié ensuite. Les pastilles sont dessinées par predator.css. #}
+  {# ── Les paris étudiés dont le match n'a PAS commencé, du meilleur au pire
+     (wiz_view.lignes). Un pari passé sort de la liste (demande opérateur du
+     2026-12-08) : son résultat vit dans le compteur, d'où l'absence de
+     colonne « Issue ». Un cercle vide = pas d'avis. Le détail est toujours
+     ouvert. Les pastilles sont dessinées par predator.css. #}
   <div class="sec-hdr">&#9632; PARIS <em>{{ paris|length }}</em></div>
   <div class="tbl-outer">
     <table class="perf-table">
-      <thead><tr><th>Avis</th><th>Match &middot; pari</th><th class="num">Cote</th><th class="num">Issue</th></tr></thead>
+      <thead><tr><th>Avis</th><th>Match &middot; pari</th><th class="num">Cote</th></tr></thead>
       <tbody>
         {% for p in paris %}
         <tr>
           <td class="wz-p">{% if p.couleur %}<span class="wz-dot wz-{{ p.couleur }}" role="img" aria-label="{{ p.couleur }}" title="{{ p.couleur }} · score {{ '%+d'|format(p.score or 0) }}"></span>{% else %}<span class="wz-dot wz-nul" role="img" aria-label="sans avis" title="étudié, pas d'avis"></span>{% endif %}</td>
           <td class="lbl">
-            <details class="wz"{% if not p.outcome %} open{% endif %}>
+            <details class="wz" open>
               <summary><div class="h-match">{{ sport_emoji.get(p.sport or '', '🎯') }} {{ p.match or '—' }}</div>
                 <div class="h-sub"><b>{{ p.selection or '—' }}</b>{% if p.league %} &middot; {{ p.league }}{% endif %}</div>
                 <div class="wz-v">{{ p.verdict }}</div></summary>
@@ -150,7 +148,6 @@ details.wz > summary::-webkit-details-marker { display: none; }
             </details>
           </td>
           <td class="num" style="color:var(--t1);font-weight:700">{{ "%.2f"|format(p.cote|float) if p.cote else '—' }}{% if p.match_time %}<span class="ci" title="coup d'envoi {{ p.match_time[11:16] }} UTC">{{ p.match_time[8:10] ~ '/' ~ p.match_time[5:7] }}</span>{% endif %}</td>
-          <td class="num">{% if p.outcome == 'WIN' %}<span class="oc-win">GAGNÉ</span>{% elif p.outcome == 'LOSS' %}<span class="oc-loss">PERDU</span>{% elif p.outcome == 'PUSH' %}<span class="oc-push">REMB.</span>{% else %}&mdash;{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -160,7 +157,7 @@ details.wz > summary::-webkit-details-marker { display: none; }
   {% else %}
   <div class="perf-empty">
     <div class="perf-empty-icon">&#9634;</div>
-    <div>Aucun pari étudié.</div>
+    <div>Aucun pari à venir.</div>
   </div>
   {% endif %}
 

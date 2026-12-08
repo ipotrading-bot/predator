@@ -1128,13 +1128,30 @@ def _wiz_compteur(sb) -> tuple[list, int]:
     return _wiz_view.par_couleur(avis, _TAX_RATE), len(avis)
 
 
+def _wiz_a_venir(sb, now) -> list:
+    """Les avis de Wiz dont le match n'a PAS commencé, les coups d'envoi les
+    plus proches d'abord (plafond `LIGNES_MAX`).
+
+    Demande opérateur du 2026-12-08 : « effacer ceux qui sont déjà passés ».
+    La page listait les 100 avis les plus récents, matchs joués compris. Un
+    pari dont le match a commencé ne se joue plus : il sort de la LISTE, par
+    la règle partagée `_is_playable` (celle de l'accueil). Rien n'est
+    supprimé en base (règle n°9) : l'avis reste dans `wiz_avis`, et le
+    compteur permanent le compte toujours, avec son résultat.
+    Le filtre posé sur la requête borne le volume ; `_is_playable` tranche."""
+    lot = (sb.table("wiz_avis").select(_wiz_view.COLONNES_AVIS)
+           .gt("match_time", now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+           .order("match_time").limit(_wiz_view.LIGNES_MAX).execute().data or [])
+    return [a for a in lot if _is_playable(a, now)]
+
+
 @app.route("/wiz")
 def wiz():
     """La page de Wiz : en tête le COMPTEUR PERMANENT (réussite par couleur
     sur tous les avis, avec Wilson et point mort, règle n°7), puis les paris
-    étudiés les plus récents, du meilleur au pire, chaque information dite
-    en clair (core/wiz_view.py). Lecture seule ; deux lectures isolées : une
-    panne de l'une ne vide pas l'autre."""
+    étudiés dont le match n'a pas commencé (`_wiz_a_venir`), du meilleur au
+    pire, chaque information dite en clair (core/wiz_view.py). Lecture
+    seule ; deux lectures isolées : une panne de l'une ne vide pas l'autre."""
     couleurs: list = []
     paris: list = []
     etudies = 0
@@ -1147,11 +1164,7 @@ def wiz():
         log.error("Wiz (compteur): %s", e)
     try:
         if sb:
-            recents = (sb.table("wiz_avis").select(_wiz_view.COLONNES_AVIS)
-                       .order("match_time", desc=True).limit(_wiz_view.LIGNES_MAX).execute().data or [])
-            recents = _wiz_view.avec_resultat(
-                recents, _wiz_resultats(sb, [a["signal_id"] for a in recents]))
-            paris = _wiz_view.lignes(recents)
+            paris = _wiz_view.lignes(_wiz_a_venir(sb, datetime.now(_tz.utc)))
     except Exception as e:
         log.error("Wiz (paris): %s", e)
     from core.constants import WIZ_SPORTS
