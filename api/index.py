@@ -83,7 +83,7 @@ app = Flask(__name__, template_folder=_template_dir, static_folder=_static_dir, 
 # par pari sur l'accueil, page /wiz, quatre entrees de nav (Accueil, Sys,
 # Wiz, Perf). Bump obligatoire : la pastille reutilise `.sig-book`, la page
 # ses propres styles, et le menu change sur les cinq gabarits.
-DASHBOARD_VERSION = "10.10"
+DASHBOARD_VERSION = "10.11"
 
 
 # Instants de tir des scans pour le compte à rebours « prochain scan » du

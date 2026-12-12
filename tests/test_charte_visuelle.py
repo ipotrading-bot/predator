@@ -99,8 +99,8 @@ def test_les_icones_sont_dessinees_pas_des_glyphes_de_police():
 
 
 def test_chaque_gabarit_charge_les_polices_que_la_feuille_de_style_nomme():
-    """Geist + Geist Mono depuis le 2026-12-12 (choix opérateur). Le nom vit à
-    deux endroits — `--font` / `--font-data` et le lien Google Fonts de chaque
+    """Geist depuis le 2026-12-12 (choix opérateur). Le nom vit à deux
+    endroits — `--font` / `--font-data` et le lien Google Fonts de chaque
     gabarit : changer l'un sans l'autre fait retomber la page sur la police
     du système, sans erreur nulle part."""
     for jeton in ("font", "font-data"):
@@ -114,6 +114,32 @@ def test_chaque_gabarit_charge_les_polices_que_la_feuille_de_style_nomme():
     # Aucune famille écrite en dur dans un gabarit : tout passe par les jetons.
     for nom, src in GABARITS.items():
         assert re.search(r"font-family:\s*'", _sans_commentaires(src)) is None, nom
+
+
+def test_plus_aucune_chasse_fixe():
+    """Décision opérateur du 2026-12-12, après avoir vu Geist + Geist Mono en
+    production : « aucune trace des anciennes polices, change-les toutes ».
+    Les chiffres en chasse fixe gardaient l'allure d'avant. Une seule
+    famille ; l'alignement des chiffres vient de `tabular-nums` sur `body`."""
+    css = _sans_commentaires(CSS)
+    for nom, src in {"predator.css": css, **{n: _sans_commentaires(s) for n, s in GABARITS.items()}}.items():
+        for trace in ("Mono", "monospace", "Inter:", "'Inter'", "JetBrains"):
+            assert trace not in src, f"{nom} : {trace}"
+    familles = {j: re.search(rf"^\s*--{j}:\s*([^;]+);", css, re.M).group(1).strip()
+                for j in ("font", "font-data")}
+    assert familles["font"] == familles["font-data"], familles
+    assert re.search(r"body\s*\{[^}]*font-variant-numeric:\s*tabular-nums", css)
+
+
+def test_l_intitule_du_match_se_lit():
+    """Demande opérateur du 2026-12-12 : « plus grand, plus lisible ». Il
+    était en 11 px gris ; la sélection à parier reste un cran au-dessus."""
+    def regle(sel):
+        return re.search(rf"^{re.escape(sel)}\s*\{{([^}}]*)\}}", _sans_commentaires(CSS), re.M).group(1)
+    titre, pari = regle(".sig-match"), regle(".sig-team")
+    taille = lambda bloc: float(re.search(r"font-size:\s*([\d.]+)px", bloc).group(1))
+    assert taille(titre) >= 14 and "var(--t1)" in titre
+    assert taille(pari) > taille(titre)
 
 
 def test_le_mouvement_reste_sobre():

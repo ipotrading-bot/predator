@@ -6458,11 +6458,18 @@ Les mots restés en chasse fixe sur /performance, /wiz et /system en sortent
 (même règle que l'accueil). Les familles vivent à deux endroits — `--font` /
 `--font-data` et le lien Google Fonts de chaque gabarit : un gardien les
 tient ensemble, sinon la page retombe sur la police du système sans erreur.
+Une fois Geist + Geist Mono en production, l'opérateur tranche encore :
+« aucune trace des anciennes polices, change-les toutes » — les chiffres en
+chasse fixe gardaient l'allure d'avant. **Geist seul** : `--font-data` nomme
+la même famille, l'alignement vient de `tabular-nums` sur `body` (MESURÉ :
+avec Geist « -+:%/ » gardent leur largeur, seuls les chiffres changent).
+L'intitulé du match passe de 11 px gris à 14 px en `--t1`, la ligue dessous.
 
 ⚠️ Ne jamais retirer `color-scheme: dark`. Ne jamais poser une information
-utile en `--t3`. Ne pas remettre `font-variant-numeric: tabular-nums` sur
-`body` : la variante tabulaire d'Inter élargit aussi le trait d'union
-(« Nancy - Lorraine ») ; elle est limitée aux compteurs.
+utile en `--t3`. `font-variant-numeric: tabular-nums` est sur
+`body` parce que Geist n'élargit que les chiffres ; celle d'Inter élargissait
+aussi le trait d'union (« Nancy - Lorraine ») : à REMESURER avant de changer
+de famille. Jamais de chasse fixe (`--font-data` = même famille que `--font`).
 
 Gardien : `tests/test_charte_visuelle.py` (thème déclaré, contraste CALCULÉ
 des jetons, plancher 10 px, icônes dessinées, barre d'état = fond) et
