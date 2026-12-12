@@ -1,6 +1,9 @@
 /*
  * PREDATOR PAIM — Design System 2026
- * Inter (texte) + JetBrains Mono (chiffres)
+ * Geist (texte) + Geist Mono (chiffres) — choix opérateur du 2026-12-12, sur
+ * planches comparatives (Inter + JetBrains Mono jusque-là). Les deux familles
+ * nommées dans `--font` / `--font-data` sont celles que CHAQUE gabarit charge
+ * (gardien : tests/test_charte_visuelle.py).
  *
  * Finition revue le 2026-12-12 (demande opérateur : moderniser sans toucher
  * aux dispositions, aux équilibres ni aux couleurs). Ce qui a changé, et
@@ -56,8 +59,8 @@
   --t3: #5F6488;
 
   /* Fonts */
-  --font:      'Inter', system-ui, -apple-system, sans-serif;
-  --font-data: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+  --font:      'Geist', system-ui, -apple-system, sans-serif;
+  --font-data: 'Geist Mono', 'SF Mono', ui-monospace, monospace;
 
   /* Géométrie : trois rayons, la feuille et la pilule, rien d'autre. */
   --r-s:  6px;
@@ -285,8 +288,9 @@ nav:not(.bnav) {
   display: flex; justify-content: space-between; gap: 10px;
   transition: color .2s;
 }
-/* Chiffres à chasse fixe là où ils TOURNENT en Inter (compte à rebours, âge
-   de la cote) — pas sur `body` : la variante tabulaire d'Inter élargit aussi
+/* Chiffres alignés là où ils TOURNENT en police de texte (compte à rebours,
+   âge de la cote) — pas sur `body` : mesuré avec Inter le 2026-12-12, la
+   variante tabulaire d'une police de texte peut élargir aussi
    le trait d'union (« Nancy - Lorraine »). */
 .scan-meta, .sig-age, #filter-count { font-variant-numeric: tabular-nums; }
 /* Scan en retard : triangle dessiné, pas le glyphe ⚠. */
@@ -974,7 +978,7 @@ td { padding: 10px 12px; vertical-align: middle; font-size: 11px; }
   padding: 16px 16px 8px; display: flex; align-items: center; gap: 8px; white-space: nowrap;
 }
 .sec-hdr::after { content: ''; flex: 1; height: 1px; background: var(--bd); min-width: 12px; }
-.sec-hdr em { color: var(--blue); font-style: normal; font-family: var(--font-data); overflow: hidden; text-overflow: ellipsis; }
+.sec-hdr em { color: var(--blue); font-style: normal; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 640px) { .sec-hdr { padding: 20px 24px 10px; } }
 
 /* Pas de largeur minimale, donc jamais de défilement horizontal ; le libellé
@@ -1000,7 +1004,7 @@ td { padding: 10px 12px; vertical-align: middle; font-size: 11px; }
 .perf-table td.lbl { color: var(--t1); word-break: break-word; }
 .perf-table td.rate { font-weight: 700; white-space: nowrap; font-family: var(--font-data); }
 /* Intervalle de Wilson : une information exigée (règle n°7), donc en --t2. */
-.ci { display: block; color: var(--t2); font-size: 10px; font-family: var(--font-data); font-weight: 400; margin-top: 1px; }
+.ci { display: block; color: var(--t2); font-size: 10px; font-variant-numeric: tabular-nums; font-weight: 400; margin-top: 1px; }
 .pos { color: var(--green); font-weight: 700; } .neg { color: var(--red); font-weight: 700; }
 .gp { white-space: nowrap; font-family: var(--font-data); font-size: 11px; }
 .h-match { color: var(--t1); font-weight: 700; }

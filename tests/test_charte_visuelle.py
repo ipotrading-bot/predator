@@ -98,6 +98,24 @@ def test_les_icones_sont_dessinees_pas_des_glyphes_de_police():
             assert re.search(rf"^\.ic-{ic}\s*\{{", CSS, re.M), f"{nom} : .ic-{ic} sans règle"
 
 
+def test_chaque_gabarit_charge_les_polices_que_la_feuille_de_style_nomme():
+    """Geist + Geist Mono depuis le 2026-12-12 (choix opérateur). Le nom vit à
+    deux endroits — `--font` / `--font-data` et le lien Google Fonts de chaque
+    gabarit : changer l'un sans l'autre fait retomber la page sur la police
+    du système, sans erreur nulle part."""
+    for jeton in ("font", "font-data"):
+        m = re.search(rf"^\s*--{jeton}:\s*'([^']+)'", CSS, re.M)
+        assert m, f"--{jeton} ne commence plus par une famille nommée"
+        famille = "family=" + m.group(1).replace(" ", "+") + ":"
+        for nom, src in GABARITS.items():
+            liens = re.findall(r'href="(https://fonts\.googleapis\.com/css2[^"]+)"', src)
+            assert len(liens) == 1, f"{nom} : un seul lien de polices attendu"
+            assert famille in liens[0], f"{nom} ne charge pas {m.group(1)}"
+    # Aucune famille écrite en dur dans un gabarit : tout passe par les jetons.
+    for nom, src in GABARITS.items():
+        assert re.search(r"font-family:\s*'", _sans_commentaires(src)) is None, nom
+
+
 def test_le_mouvement_reste_sobre():
     css = _sans_commentaires(CSS)
     assert "transition: all" not in css

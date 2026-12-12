@@ -6450,6 +6450,15 @@ l'entrée de la fiche est animée en CSS pur, le JS pose toujours
 (table injectée, règle n°6). **À VÉRIFIER après déploiement** : le rendu sur
 le téléphone de l'opérateur, mode nuit activé puis désactivé — non mesuré.
 
+Suite du même jour : l'accueil convainc l'opérateur, les autres pages moins
+(« si on modernisait les polices »). Trois familles montrées sur planches
+(Geist + Geist Mono, Inter seul, Manrope seul) ; il choisit **Geist + Geist
+Mono**, et de GARDER les glyphes des titres (`▼ PERFORMANCE`, `■ GLOBAL`).
+Les mots restés en chasse fixe sur /performance, /wiz et /system en sortent
+(même règle que l'accueil). Les familles vivent à deux endroits — `--font` /
+`--font-data` et le lien Google Fonts de chaque gabarit : un gardien les
+tient ensemble, sinon la page retombe sur la police du système sans erreur.
+
 ⚠️ Ne jamais retirer `color-scheme: dark`. Ne jamais poser une information
 utile en `--t3`. Ne pas remettre `font-variant-numeric: tabular-nums` sur
 `body` : la variante tabulaire d'Inter élargit aussi le trait d'union
