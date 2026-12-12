@@ -23,9 +23,9 @@
 .nav-logo { color: var(--blue); }
 .nav-pages a.on, .bnav a.on { color: var(--blue); }
 .page-hdr { margin-bottom: 14px; border-bottom: none; background: transparent; padding-left: 0; padding-right: 0; }
-.page-title { color: var(--blue); font-size: 15px; letter-spacing: .06em; }
-.page-sub { font-size: 10px; color: var(--t2); margin-top: 5px; }
-.audit-note { font-size: 10px; color: var(--t2); background: rgba(56,189,248,.09); border-radius: var(--r-s); padding: 8px 12px; margin-bottom: 14px; }
+.page-title { color: var(--blue); font-size: 18px; letter-spacing: .06em; }
+.page-sub { font-size: var(--fs-sub); color: var(--t2); margin-top: 5px; }
+.audit-note { font-size: var(--fs-sub); color: var(--t2); background: rgba(56,189,248,.09); border-radius: var(--r-s); padding: 8px 12px; margin-bottom: 14px; }
 </style>
 </head>
 <body>
@@ -150,13 +150,13 @@
           <div class="sc-lbl">Meilleur</div>
         </div>
         <div class="sc-stat">
-          <div class="sc-val" style="color:var(--t2);font-size:12px">{{ d.count }}</div>
+          <div class="sc-val" style="color:var(--t2);font-size:var(--fs-sub)">{{ d.count }}</div>
           <div class="sc-lbl">Signaux</div>
         </div>
       </div>
 
       {% if d.tiers %}
-      <div style="display:flex;gap:4px;margin-top:6px;font-size:10px">
+      <div style="display:flex;gap:4px;margin-top:6px;font-size:var(--fs-cap)">
         {% if d.tiers.HIGH_VALUE %}<span style="color:var(--green);background:rgba(0,224,58,.1);padding:1px 5px;border-radius:3px">H:{{ d.tiers.HIGH_VALUE }}</span>{% endif %}
         {% if d.tiers.VALUE %}<span style="color:var(--yellow);background:rgba(250,204,21,.1);padding:1px 5px;border-radius:3px">V:{{ d.tiers.VALUE }}</span>{% endif %}
         {% if d.tiers.LOW_VALUE %}<span style="color:var(--t2);background:rgba(255,255,255,.05);padding:1px 5px;border-radius:3px">L:{{ d.tiers.LOW_VALUE }}</span>{% endif %}
@@ -164,7 +164,7 @@
       {% endif %}
 
       {% if d.avg_clv is defined %}
-      <div style="margin-top:6px;font-size:10px;color:var(--t3);border-top:1px solid var(--bd);padding-top:4px">
+      <div style="margin-top:6px;font-size:var(--fs-cap);color:var(--t3);border-top:1px solid var(--bd);padding-top:4px">
         CLV: <span style="color:{% if d.avg_clv >= 0 %}var(--green){% else %}var(--red){% endif %}">{{ '+' if d.avg_clv > 0 else '' }}{{ '%.1f'|format(d.avg_clv) }}%</span>
         &nbsp;&middot;&nbsp; Hit: <span>{{ d.hit_rate }}%</span>
         &nbsp;&middot;&nbsp; n={{ d.clv_count }}
@@ -279,8 +279,8 @@
 <div class="empty">
   <div class="empty-icon">&#9632;</div>
   <div>Aucun signal actif pour l'instant.</div>
-  <div style="font-size:10px;margin-top:6px">Le scan tourne 3x/jour &mdash; 10h, 17h, 22h UTC.</div>
-  <div style="font-size:10px;margin-top:4px">Les signaux apparaissent ici d&egrave;s le prochain cycle.</div>
+  <div style="font-size:var(--fs-cap);margin-top:6px">Le scan tourne 3x/jour &mdash; 10h, 17h, 22h UTC.</div>
+  <div style="font-size:var(--fs-cap);margin-top:4px">Les signaux apparaissent ici d&egrave;s le prochain cycle.</div>
 </div>
 
 {% endif %}

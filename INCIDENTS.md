@@ -6471,8 +6471,25 @@ utile en `--t3`. `font-variant-numeric: tabular-nums` est sur
 aussi le trait d'union (« Nancy - Lorraine ») : à REMESURER avant de changer
 de famille. Jamais de chasse fixe (`--font-data` = même famille que `--font`).
 
+Même jour, quatrième retour : « date et heure trop petit alors que c'est
+super important ». Cause : dix-sept tailles choisies règle par règle (10,
+10.5, 11, 11.5, 12…), sans rang — la date du match (10 px) était plus petite
+que le badge voisin. Les tailles sont devenues des RÔLES : `--fs-cap` 11,
+`--fs-sub` 12, `--fs-txt` 13, `--fs-tit` 14 (intitulé du match, DATE ET
+HEURE), `--fs-cle` 16 (ce qui se joue : sélection, cote, edge). Sous 18 px,
+plus aucun nombre dans la feuille de style ni dans les gabarits. Sur `/wiz`
+le coup d'envoi n'était que le JOUR sous la cote, l'heure en infobulle : il
+est écrit en clair (jour + heure locale) sous l'intitulé. Date et compte à
+rebours forment un bloc insécable (`.sig-quand`). `/system` (Tailwind,
+compilée) ne lit pas l'échelle : plancher 11 px gardé à part.
+
+⚠️ Une taille de texte se choisit par l'importance de l'information pour
+celui qui parie, pas par la place disponible : si ça ne tient pas à 320 px,
+resserrer les écarts, pas le texte.
+
 Gardien : `tests/test_charte_visuelle.py` (thème déclaré, contraste CALCULÉ
-des jetons, plancher 10 px, icônes dessinées, barre d'état = fond) et
+des jetons, échelle de tailles par rôle, date/heure au rang de l'intitulé,
+icônes dessinées, barre d'état = fond) et
 `tests/test_perf_page.py::test_les_tableaux_ne_heritent_plus_de_la_largeur_minimale_du_ledger`.
 
 ### La fonction tournait sur un autre continent que la base (2026-11-28)

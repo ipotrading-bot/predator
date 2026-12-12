@@ -25,7 +25,7 @@
 
 .page-hdr { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px 0; }
 @media (min-width: 640px) { .page-hdr { padding: 18px 24px 0; } }
-.mois-sel { padding: 7px 10px; font: 600 12px var(--font); color: var(--t1);
+.mois-sel { padding: 7px 10px; font: 600 var(--fs-txt) var(--font); color: var(--t1);
   background: var(--bg2); border: 1px solid var(--bd2); border-radius: var(--r-s); }
 
 /* À la une : le mois choisi. Liseré haut et pastille à la couleur du
@@ -34,48 +34,49 @@
   border: 1px solid var(--bd); border-top: 3px solid var(--u); border-radius: var(--r2); }
 @media (min-width: 640px) { .une { margin: 18px 24px 0; padding: 20px 24px 0; } }
 .une-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.une-mois { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--t1); }
+.une-mois { font-size: var(--fs-txt); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--t1); }
 .une-mois::first-letter { text-transform: uppercase; }
-.une-pill { font-size: 10px; font-weight: 700; letter-spacing: .03em; padding: 4px 10px; border-radius: var(--pill);
+.une-pill { font-size: var(--fs-cap); font-weight: 700; letter-spacing: .03em; padding: 4px 10px; border-radius: var(--pill);
   color: var(--u); background: color-mix(in srgb, var(--u) 14%, transparent); white-space: nowrap; }
 .une-main { text-align: center; padding: 14px 0 16px; }
 .une-wr { font-size: 64px; font-weight: 800; line-height: 1; font-family: var(--font-data); letter-spacing: -2px; color: var(--u); }
 .une-wr small { font-size: .5em; letter-spacing: 0; margin-left: 2px; }
-.une-gp { font-size: 14px; color: var(--t1); margin-top: 10px; font-weight: 600; }
+.une-gp { font-size: var(--fs-tit); color: var(--t1); margin-top: 10px; font-weight: 600; }
 .une-gp span { font-family: var(--font-data); }
-.une-ci { font-size: 10.5px; color: var(--t2); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.une-ci { font-size: var(--fs-sub); color: var(--t2); margin-top: 6px; font-variant-numeric: tabular-nums; }
 .une-kpis { display: flex; border-top: 1px solid var(--bd); margin: 0 -18px; }
 @media (min-width: 640px) { .une-kpis { margin: 0 -24px; } .une-wr { font-size: 76px; } }
 .une-kpis > div { flex: 1; min-width: 0; text-align: center; padding: 12px 4px; border-right: 1px solid var(--bd); }
 .une-kpis > div:last-child { border-right: none; }
 .une-kpis b { display: block; font-size: 20px; font-weight: 800; line-height: 1; font-family: var(--font-data); color: var(--t1); white-space: nowrap; }
-.une-kpis span { display: block; font-size: 10px; color: var(--t2); text-transform: uppercase; letter-spacing: .03em; margin-top: 6px; font-weight: 600; }
+.une-kpis span { display: block; font-size: var(--fs-cap); color: var(--t2); text-transform: uppercase; letter-spacing: .03em; margin-top: 6px; font-weight: 600; }
 
 /* Quatre tuiles qui tiennent sur 360 px — plus de défilement horizontal. */
 .perf-kpis { display: flex; border-top: 1px solid var(--bd); border-bottom: 1px solid var(--bd); background: var(--bg1); }
 .pk { flex: 1; min-width: 0; padding: 12px 4px; border-right: 1px solid var(--bd); text-align: center; }
 .pk:last-child { border-right: none; }
 .pk-v { font-size: 22px; font-weight: 800; line-height: 1; font-family: var(--font-data); white-space: nowrap; }
-.pk-l { font-size: 10px; color: var(--t2); text-transform: uppercase; letter-spacing: .03em; margin-top: 6px; line-height: 1.4; font-weight: 600; }
-.pk-ci { font-size: 10px; color: var(--t2); font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; }
+.pk-l { font-size: var(--fs-cap); color: var(--t2); text-transform: uppercase; letter-spacing: .03em; margin-top: 6px; line-height: 1.4; font-weight: 600; }
+.pk-ci { font-size: var(--fs-cap); color: var(--t2); font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; }
+@media (max-width: 340px) { .pk { padding: 12px 1px; } .pk-l { letter-spacing: 0; font-weight: 500; } }
 @media (min-width: 640px) { .pk { padding: 16px 14px; } .pk-v { font-size: 26px; } }
 
 /* .sec-hdr, .tbl-outer, .perf-table, .ci, .pos/.neg, .gp, .h-match, .h-sub,
    .perf-empty : predator.css (communs avec /wiz). */
 details > summary.sec-hdr { cursor: pointer; list-style: none; user-select: none; }
 details > summary.sec-hdr::-webkit-details-marker { display: none; }
-details > summary.sec-hdr::before { content: '▸'; color: var(--t2); font-size: 11px; }
+details > summary.sec-hdr::before { content: '▸'; color: var(--t2); font-size: var(--fs-sub); }
 details[open] > summary.sec-hdr::before { content: '▾'; }
 
 
 .perf-table tbody tr:hover { background: var(--bg2); }
 .h-match { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-.oc-win, .oc-loss { display: inline-block; padding: 2px 7px; border-radius: var(--pill); font-size: 10px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+.oc-win, .oc-loss { display: inline-block; padding: 2px 7px; border-radius: var(--pill); font-size: var(--fs-cap); font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
 .oc-win  { background: rgba(0,232,127,.13);  color: var(--green); }
 .oc-loss { background: rgba(251,78,110,.13); color: var(--red); }
 .perf-empty { line-height: 2.4; }
-.small-empty { padding: 0 16px 14px; font-size: 11.5px; color: var(--t2); }
+.small-empty { padding: 0 16px 14px; font-size: var(--fs-sub); color: var(--t2); }
 @media (min-width: 640px) { .small-empty { padding: 0 24px 22px; } }
 </style>
 </head>

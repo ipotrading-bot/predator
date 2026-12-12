@@ -68,11 +68,66 @@ def test_les_gris_de_texte_se_lisent_sans_l_aide_du_navigateur():
     assert (_luminance(_jeton("t1")) > _luminance(_jeton("t2")) > _luminance(_jeton("t3")))
 
 
-def test_aucun_texte_sous_dix_pixels():
+ECHELLE = ("cap", "sub", "txt", "tit", "cle")  # du plus discret au plus important
+
+
+def _taille_jeton(nom: str) -> float:
+    return float(re.search(rf"--fs-{nom}:\s*([\d.]+)px", CSS).group(1))
+
+
+def _taille(selecteur: str) -> float:
+    """Taille posée par la PREMIÈRE règle de ce sélecteur (la règle de base,
+    avant les variantes de média), jeton résolu."""
+    bloc = re.search(rf"^{re.escape(selecteur)}\s*\{{([^}}]*)\}}", _sans_commentaires(CSS), re.M).group(1)
+    m = re.search(r"font-size:\s*(?:var\(--fs-(\w+)\)|([\d.]+)px)", bloc)
+    return _taille_jeton(m.group(1)) if m.group(1) else float(m.group(2))
+
+
+def test_les_tailles_de_texte_sortent_de_l_echelle():
+    """Demande opérateur du 2026-12-12 : « équilibre les tailles de police ».
+    Dix-sept tailles vivaient côte à côte (10, 10.5, 11, 11.5, 12…), chacune
+    choisie règle par règle : la date du match s'est retrouvée plus petite que
+    le badge voisin. Sous 18 px, une taille est un RÔLE de l'échelle, jamais
+    un nombre ; au-dessus, ce sont les titres et les grands chiffres."""
+    tailles = [_taille_jeton(n) for n in ECHELLE]
+    assert tailles == sorted(tailles) and len(set(tailles)) == len(tailles), tailles
+    assert tailles[0] >= 11, "plancher de lecture sur téléphone : 11 px"
     sources = {"predator.css": CSS, **GABARITS}
     for nom, src in sources.items():
-        for m in re.finditer(r"font-size:\s*([\d.]+)px", _sans_commentaires(src)):
-            assert float(m.group(1)) >= 10, f"{nom} : {m.group(0)} (plancher 10 px)"
+        src = re.sub(r"--fs-\w+:\s*[\d.]+px", "", _sans_commentaires(src))
+        for m in re.finditer(r"font(?:-size)?:\s*(?:[\w-]+ )*?([\d.]+)px", src):
+            assert float(m.group(1)) >= 18, f"{nom} : {m.group(0)} — prendre un jeton --fs-*"
+
+
+def test_la_page_systeme_suit_le_meme_plancher():
+    """/system est compilée depuis assets/system.jsx (tailles Tailwind) : elle
+    ne lit pas l'échelle, le plancher y est gardé à part."""
+    jsx = (RACINE / "assets" / "system.jsx").read_text(encoding="utf-8")
+    for m in re.finditer(r"text-\[([\d.]+)px\]", jsx):
+        assert float(m.group(1)) >= 11, m.group(0)
+
+
+def test_quand_et_quoi_parier_dominent_la_ligne():
+    """« date et heure trop petit alors que c'est super important » (opérateur,
+    2026-12-12) : la date était en 10 px, sous le badge. Ce qui se JOUE
+    (sélection, cote, edge) est au sommet de l'échelle ; QUAND (date et heure)
+    et QUEL match juste dessous ; aucun badge ni compte à rebours au-dessus."""
+    cle, tit = _taille_jeton("cle"), _taille_jeton("tit")
+    for sel in (".sig-team", ".sig-odd", ".sig-edge"):
+        assert _taille(sel) == cle, sel
+    for sel in (".sig-date", ".sig-match", ".h-match", ".h-quand"):
+        assert _taille(sel) == tit, sel
+    for sel in (".sig-badge", ".sig-cd", ".sig-league", ".sig-age", ".leg-mkt"):
+        assert _taille(sel) < tit, sel
+    # Date et compte à rebours : un bloc insécable (sinon, ligne pleine, le
+    # compte à rebours tombait seul à la ligne suivante).
+    assert re.search(r"\.sig-quand\s*\{[^}]*white-space:\s*nowrap", CSS)
+    assert re.search(r'<span class="sig-quand">.*?class="sig-date tloc".*?class="sig-cd"', GABARITS["index.html"], re.S)
+    # Sur /wiz (matchs À VENIR) la date ET l'heure sont en clair dans la ligne,
+    # plus le jour seul sous la cote avec l'heure en infobulle.
+    wiz = _sans_commentaires(GABARITS["wiz.html"])
+    assert re.search(r'class="h-quand tloc" data-iso="\{\{ p\.match_time \}\}"', wiz)
+    assert "querySelectorAll('.tloc[data-iso]')" in wiz
 
 
 def test_la_barre_d_etat_prend_la_couleur_du_fond():
@@ -134,12 +189,9 @@ def test_plus_aucune_chasse_fixe():
 def test_l_intitule_du_match_se_lit():
     """Demande opérateur du 2026-12-12 : « plus grand, plus lisible ». Il
     était en 11 px gris ; la sélection à parier reste un cran au-dessus."""
-    def regle(sel):
-        return re.search(rf"^{re.escape(sel)}\s*\{{([^}}]*)\}}", _sans_commentaires(CSS), re.M).group(1)
-    titre, pari = regle(".sig-match"), regle(".sig-team")
-    taille = lambda bloc: float(re.search(r"font-size:\s*([\d.]+)px", bloc).group(1))
-    assert taille(titre) >= 14 and "var(--t1)" in titre
-    assert taille(pari) > taille(titre)
+    titre = re.search(r"^\.sig-match\s*\{([^}]*)\}", _sans_commentaires(CSS), re.M).group(1)
+    assert _taille(".sig-match") >= 14 and "var(--t1)" in titre
+    assert _taille(".sig-team") > _taille(".sig-match")
 
 
 def test_le_mouvement_reste_sobre():

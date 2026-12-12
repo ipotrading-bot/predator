@@ -142,12 +142,17 @@
           {% if g.match_times|length > 1 %}
           <span class="mcard-n" title="Heures annoncées (UTC) : {% for t in g.match_times %}{{ t[11:16] }}{% if not loop.last %} / {% endif %}{% endfor %} — la plus tôt est affichée">heure ≈</span>
           {% endif %}
+          {# Date + compte à rebours forment UN bloc insécable : quand la
+             ligne est pleine (deux badges), ils passent ensemble à la ligne
+             au lieu de laisser le compte à rebours seul dessous. #}
+          <span class="sig-quand">
           {% if g.match_time %}
             <span class="sig-date tloc" data-iso="{{ g.match_time }}" data-fmt="dhm" title="Coup d'envoi, heure locale">{{ mdate }} {{ mhour }} UTC</span>
             <span class="sig-cd" data-ts="{{ g.match_time }}"></span>
           {% else %}
             <span class="sig-date" style="color:var(--t3)">heure?</span>
           {% endif %}
+          </span>
         </div>
       </div>
 

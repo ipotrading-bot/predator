@@ -257,7 +257,7 @@ function Panel({ title, children, right, sub }) {
   return (
     <div style={{ background: C.panel, border: `1px solid ${C.borderSoft}`, borderRadius: "var(--r)" }} className="p-3 md:p-4">
       <div className="flex items-center justify-between gap-x-3 gap-y-1 mb-2.5">
-        <h2 style={{ color: C.muted, fontFamily: SANS, letterSpacing: "1.5px" }} className="text-[10px] font-semibold uppercase whitespace-nowrap">
+        <h2 style={{ color: C.muted, fontFamily: SANS, letterSpacing: "1.5px" }} className="text-[11px] font-semibold uppercase whitespace-nowrap">
           ■ {title}{sub && <span style={{ color: C.gold, fontFamily: MONO, letterSpacing: 0 }} className="ml-2 normal-case">{sub}</span>}
         </h2>
         {right}
@@ -269,7 +269,7 @@ function Panel({ title, children, right, sub }) {
 function Field({ label, children, title }) {
   return (
     <label className="flex flex-col gap-1 min-w-0" title={title}>
-      <span style={{ color: C.muted, fontFamily: SANS }} className="text-[10px] uppercase tracking-wider">{label}</span>
+      <span style={{ color: C.muted, fontFamily: SANS }} className="text-[11px] uppercase tracking-wider">{label}</span>
       {children}
     </label>
   );
@@ -280,9 +280,9 @@ const inputCls = "text-sm px-2 py-1.5 w-full min-w-0";
 function Big({ label, value, sub, color, title }) {
   return (
     <div style={{ background: C.panel2, border: `1px solid ${C.borderSoft}`, borderRadius: 8 }} className="px-3 py-2 min-w-0" title={title}>
-      <div style={{ color: C.muted, fontFamily: SANS }} className="text-[10px] uppercase tracking-wider">{label}</div>
+      <div style={{ color: C.muted, fontFamily: SANS }} className="text-[11px] uppercase tracking-wider">{label}</div>
       <div style={{ color: color || C.text, fontFamily: MONO }} className="text-lg font-bold leading-tight truncate">{value}</div>
-      {sub && <div style={{ color: C.muted, fontFamily: MONO }} className="text-[10px] mt-0.5 truncate">{sub}</div>}
+      {sub && <div style={{ color: C.muted, fontFamily: MONO }} className="text-[11px] mt-0.5 truncate">{sub}</div>}
     </div>
   );
 }
@@ -295,7 +295,7 @@ function Segmented({ value, options, onChange }) {
         return (
           <button key={o.v} type="button" onClick={() => onChange(o.v)}
             style={{ background: active ? "rgba(0,232,127,.07)" : "transparent", color: active ? C.win : C.muted, fontFamily: SANS, border: 0, cursor: "pointer" }}
-            className="flex-1 text-[11px] font-medium px-2 py-1.5 transition whitespace-nowrap">
+            className="flex-1 text-xs font-medium px-2 py-1.5 transition whitespace-nowrap">
             {o.label}
           </button>
         );
@@ -680,13 +680,13 @@ function SystemBetCalculator() {
                   {n > 0 && (
                     <button onClick={clearAll} aria-label="Tout effacer" title="Tout effacer"
                       style={{ color: C.loss, border: `1px solid ${C.border}`, borderRadius: 100 }}
-                      className="flex items-center gap-1 text-[11px] px-2 py-0.5 transition">
+                      className="flex items-center gap-1 text-xs px-2 py-0.5 transition">
                       <Trash2 size={12} /> Vider
                     </button>
                   )}
                   <button onClick={() => setPickerOpen((v) => !v)} disabled={n >= 10} title={n >= 10 ? "10 sélections au plus" : "Ajouter un signal actif ou une ligne vide"}
                     style={{ color: n >= 10 ? C.muted : C.gold, border: `1px solid ${n >= 10 ? C.border : C.goldSoft}`, borderRadius: 100 }}
-                    className="flex items-center gap-1 text-[11px] px-2 py-0.5 transition">
+                    className="flex items-center gap-1 text-xs px-2 py-0.5 transition">
                     <Plus size={12} /> Ajouter
                   </button>
                 </div>
@@ -721,7 +721,7 @@ function SystemBetCalculator() {
                   {selections.map((sel, i) => (
                     <div key={sel.id} style={{ background: C.panel2, border: `1px solid ${C.borderSoft}`, borderRadius: 8 }} className="p-2">
                       <div className="flex items-center gap-1.5 mb-1.5">
-                        <span style={numBadge} className="text-[11px] w-6 h-6 flex items-center justify-center rounded-md shrink-0">{i + 1}</span>
+                        <span style={numBadge} className="text-xs w-6 h-6 flex items-center justify-center rounded-md shrink-0">{i + 1}</span>
                         <input
                           value={sel.label}
                           onChange={(e) => updateSelection(sel.id, { label: e.target.value })}
@@ -800,7 +800,7 @@ function SystemBetCalculator() {
                 )}
               </div>
               {stakeMode === "total" && (
-                <div style={{ color: C.muted, fontFamily: MONO }} className="text-[11px] mt-1.5 text-right">÷ {totalLignes} = {fmt(stake)} par ligne</div>
+                <div style={{ color: C.muted, fontFamily: MONO }} className="text-xs mt-1.5 text-right">÷ {totalLignes} = {fmt(stake)} par ligne</div>
               )}
               <Bilan mise={computed.totalMise} brut={computed.totalRetour} impot={computed.taxAmount} net={computed.totalNet}
                 taxRate={taxRate} fmt={fmt} signed={signed} miseLabel={`Mise · ${totalLignes} × ${fmtN(stake)}`} />
@@ -822,7 +822,7 @@ function SystemBetCalculator() {
                     jamais des probabilités (règle 7). */}
                 <Panel
                   title="Scénarios complets"
-                  right={<span style={{ color: C.muted, fontFamily: SANS }} className="text-[10px] whitespace-nowrap"
+                  right={<span style={{ color: C.muted, fontFamily: SANS }} className="text-[11px] whitespace-nowrap"
                     title="Retours conditionnels : « si k sélections sont bonnes, le ticket rend… ». Aucune probabilité n'est calculée ni affichée.">pas des probabilités</span>}
                 >
                   {grand.mise <= 0 ? (
@@ -843,8 +843,8 @@ function SystemBetCalculator() {
                       <thead>
                         <tr style={{ color: C.muted, fontFamily: SANS }}>
                           <th className="text-left py-1 pr-2">Bons</th>
-                          <th className="text-right py-1 px-1">Pire<div style={{ color: C.muted }} className="font-normal text-[9px]">brut / net</div></th>
-                          <th className="text-right py-1 px-1">Meilleur<div style={{ color: C.muted }} className="font-normal text-[9px]">brut / net</div></th>
+                          <th className="text-right py-1 px-1">Pire<div style={{ color: C.muted }} className="font-normal text-[11px]">brut / net</div></th>
+                          <th className="text-right py-1 px-1">Meilleur<div style={{ color: C.muted }} className="font-normal text-[11px]">brut / net</div></th>
                           <th className="text-right py-1 pl-1">Verdict</th>
                         </tr>
                       </thead>
@@ -872,7 +872,7 @@ function SystemBetCalculator() {
                                 </td>
                                 <td className="text-right py-1 pl-1 align-top">
                                   <span style={{ color: v.c, border: `1px solid ${v.c}`, fontFamily: SANS, borderRadius: 100 }}
-                                    className="inline-block px-1.5 py-0.5 text-[10px] whitespace-nowrap">{v.t}</span>
+                                    className="inline-block px-1.5 py-0.5 text-[11px] whitespace-nowrap">{v.t}</span>
                                 </td>
                               </tr>
                               {open && (
@@ -902,7 +902,7 @@ function SystemBetCalculator() {
                   right={
                     <button type="button" onClick={() => setDetailOpen((v) => !v)}
                       style={{ color: C.muted, border: `1px solid ${C.border}`, borderRadius: 100 }}
-                      className="text-[11px] px-2 py-0.5" title="Paliers et combinaisons, avant impôt">
+                      className="text-xs px-2 py-0.5" title="Paliers et combinaisons, avant impôt">
                       {detailOpen ? "▾ masquer" : "▸ afficher"}
                     </button>
                   }
@@ -917,7 +917,7 @@ function SystemBetCalculator() {
                           </span>
                           <span style={{ fontFamily: MONO }} className="text-right">
                             <span style={{ color: f.profit >= 0 ? C.win : C.loss }} className="text-sm font-semibold">{signed(f.profit)}</span>
-                            <span style={{ color: C.muted }} className="block text-[10px]">{fmtN(f.retour)} brut</span>
+                            <span style={{ color: C.muted }} className="block text-[11px]">{fmtN(f.retour)} brut</span>
                           </span>
                         </div>
                         <div className="flex flex-wrap gap-1">
@@ -931,7 +931,7 @@ function SystemBetCalculator() {
                                   color: isActive ? C.bg : bucketColor[c.bucket],
                                   fontFamily: MONO, borderRadius: 6,
                                 }}
-                                className="text-[11px] px-1.5 py-0.5 transition">
+                                className="text-xs px-1.5 py-0.5 transition">
                                 {c.indices.map((idx) => idx + 1).join("·")}
                               </button>
                             );

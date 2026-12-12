@@ -39,14 +39,14 @@
 .wz-p .wz-dot, td.lbl > .wz-dot { margin-left: 0; }
 details.wz > summary { cursor: pointer; list-style: none; }
 details.wz > summary::-webkit-details-marker { display: none; }
-.wz-v { margin-top: 5px; font-size: 12px; line-height: 1.45; color: var(--t1); }
+.wz-v { margin-top: 5px; font-size: var(--fs-txt); line-height: 1.45; color: var(--t1); }
 .wz-args { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--bd2); }
 .wz-f { margin-bottom: 9px; }
 .wz-f:last-child { margin-bottom: 2px; }
-.wz-ft { font-size: 11.5px; font-weight: 700; color: var(--t1); line-height: 1.4; }
-.wz-fe { font-weight: 600; font-size: 10.5px; color: var(--t2); }
+.wz-ft { font-size: var(--fs-txt); font-weight: 700; color: var(--t1); line-height: 1.4; }
+.wz-fe { font-weight: 600; font-size: var(--fs-sub); color: var(--t2); }
 .wz-fe.pos { color: var(--green); } .wz-fe.neg { color: var(--red); }
-.wz-fx { font-size: 12px; line-height: 1.5; color: var(--t2); margin-top: 1px; }
+.wz-fx { font-size: var(--fs-txt); line-height: 1.5; color: var(--t2); margin-top: 1px; }
 </style>
 </head>
 <body>
@@ -116,6 +116,12 @@ details.wz > summary::-webkit-details-marker { display: none; }
           <td class="lbl">
             <details class="wz" open>
               <summary><div class="h-match">{{ sport_emoji.get(p.sport or '', '🎯') }} {{ p.match or '—' }}</div>
+                {# Date ET heure du coup d'envoi, en clair : la page ne liste que des
+                   matchs À VENIR, c'est ce qu'on y cherche. Le jour seul vivait sous
+                   la cote en 10px gris, l'heure dans une infobulle — illisible sur
+                   téléphone (2026-12-12). Rendue en UTC, réécrite en heure locale
+                   par le JS, comme sur l'accueil. #}
+                {% if p.match_time %}<div class="h-quand tloc" data-iso="{{ p.match_time }}" title="Coup d'envoi, heure locale">{{ p.match_time[8:10] ~ '/' ~ p.match_time[5:7] }} {{ p.match_time[11:16] }} UTC</div>{% endif %}
                 <div class="h-sub"><b>{{ p.selection or '—' }}</b>{% if p.league %} &middot; {{ p.league }}{% endif %}</div>
                 <div class="wz-v">{{ p.verdict }}</div></summary>
               {% if p.arguments %}<div class="wz-args">{% for a in p.arguments %}
@@ -124,7 +130,7 @@ details.wz > summary::-webkit-details-marker { display: none; }
               </div>{% endif %}
             </details>
           </td>
-          <td class="num" style="color:var(--t1);font-weight:700">{{ "%.2f"|format(p.cote|float) if p.cote else '—' }}{% if p.match_time %}<span class="ci" title="coup d'envoi {{ p.match_time[11:16] }} UTC">{{ p.match_time[8:10] ~ '/' ~ p.match_time[5:7] }}</span>{% endif %}</td>
+          <td class="num" style="color:var(--t1);font-weight:700">{{ "%.2f"|format(p.cote|float) if p.cote else '—' }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -169,6 +175,12 @@ details.wz > summary::-webkit-details-marker { display: none; }
   document.getElementById('clock').textContent = p(d.getHours())+':'+p(d.getMinutes());
   setTimeout(tick,1000);
 })();
+// Coup d'envoi en heure LOCALE (JJ/MM HH:MM), même règle que l'accueil ; sans
+// JS l'UTC reste, étiqueté.
+document.querySelectorAll('.tloc[data-iso]').forEach(el => {
+  const d = new Date(el.dataset.iso), p = n => String(n).padStart(2,'0');
+  if(!isNaN(d)) el.textContent = p(d.getDate())+'/'+p(d.getMonth()+1)+' '+p(d.getHours())+':'+p(d.getMinutes());
+});
 </script>
 </body>
 </html>
