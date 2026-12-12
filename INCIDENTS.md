@@ -4724,8 +4724,19 @@ retombe désormais sur 1,5 ; une perte prouvée remonte toujours seule à 6,0.
 
 À retenir : **une clé `threshold_*` appartient au mécanisme, qui la retire dès
 que son verdict change ; une décision opérateur sur un seuil se pose dans
-`SPORT_DEFAULTS`**. Et pour connaître le seuil réellement appliqué, lire la
-ligne `Dynamic thresholds` du log de scan, pas la table `meta`. Gardien :
+`SPORT_DEFAULTS`**. Et pour connaître le seuil d'un sport, lire la ligne
+`Dynamic thresholds` du log de scan, pas la table `meta` (vide quand le défaut
+vaut) — en sachant qu'elle imprime la valeur CHARGÉE : le seuil appliqué est
+`max(valeur, EV_EDGE_FLOOR)`, un `soccer=1.20%` ou un `tennis=1.00%` y valent
+1,5. Effet de bord relevé à la relecture : la bande des refus de justesse suit
+le seuil (tennis et hockey : 1,0–2,0 → 0,5–1,5 %), `ops.py justesse` additionne
+les lignes d'avant et d'après.
+
+Trouvé au passage, corrigé le même jour : `/ledger` affichait ses seuils depuis
+une table recopiée à la main (`_DEFAULT_T` : football 2,5, tennis 1,8, NFL
+2,0) quand le scan appliquait 1,5 — *Listes qui divergent*. La page lit
+désormais `learning_layer.seuil_affiche` (défaut du moteur, borné au
+plancher ; « hors scan » pour un sport retiré). Gardien :
 `tests/test_seuils_decision_2026_12_12.py`.
 
 ### Audit général du 2026-10-29 : jumeaux sans date, retournement d'exchange, nul NFL, droits publics, taxe

@@ -602,13 +602,10 @@ def ledger():
                     sport = row["key"].replace("threshold_", "")
                     thresholds[sport] = float(row["value"])
 
-                _DEFAULT_T = {
-                    "soccer": 2.5, "basketball": 2.0, "tennis": 1.8, "hockey": 2.0,
-                    "mma": 2.5, "boxing": 2.5, "darts": 2.0, "cricket": 2.0,
-                    "esports": 2.2, "americanfootball": 2.0, "baseball": 2.0,
-                    "euroleague_basketball": 2.0,
-                    "rugby": 2.0, "volleyball": 2.0, "tabletennis": 2.0, "handball": 2.0,
-                }
+                # Les défauts viennent du MOTEUR (SPORT_DEFAULTS + plancher) :
+                # la table recopiée ici jusqu'au 2026-12-12 annonçait football
+                # 2,5 / tennis 1,8 / NFL 2,0 quand le scan appliquait 1,5.
+                from core.learning_layer import seuil_affiche
 
                 sports_stats = {}
 
@@ -632,8 +629,8 @@ def ledger():
                     avg = round(sum(sv) / len(sv), 2)
                     hit = round(sum(1 for c in sv if c >= 0) / len(sv) * 100, 1)
                     verdict = _clv_verdict(avg, len(sv))
-                    cur_t   = thresholds.get(sport, _DEFAULT_T.get(sport, 2.0))
-                    def_t   = _DEFAULT_T.get(sport, 2.0)
+                    # None = sport que le moteur ne scanne plus : pas de seuil.
+                    cur_t, def_t = seuil_affiche(sport, thresholds) or (None, None)
 
                     sports_stats[sport] = {
                         "count":     len(sv),

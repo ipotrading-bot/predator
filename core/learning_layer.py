@@ -30,7 +30,7 @@ import logging
 import os
 from datetime import datetime, timezone
 
-from core.constants import CLOSING_SRC_ORACLE, TAX_RATE as _TAX_RATE, net_b, roi_net_of_tax
+from core.constants import CLOSING_SRC_ORACLE, EV_EDGE_FLOOR, TAX_RATE as _TAX_RATE, net_b, roi_net_of_tax
 from core.source_adapter import (LIGUES_EXCLUES_META_KEY, hors_perimetre_vivant,
                                  motifs_ligues)
 from core.stats_utils import brier_reference, brier_score, p_breakeven, wilson_ci
@@ -121,8 +121,12 @@ SPORT_DEFAULTS: dict[str, float] = {
     # sports, post-époque — 179-114, 61 % [IC95 55–66] pour un point mort à
     # 57 % (n=293). Le DÉFAUT et non une clé meta : 18 réglés < _MIN_SAMPLES,
     # compute_and_save retirerait tout seuil posé. 1,5 est EV_EDGE_FLOOR : on
-    # ne descend pas plus bas (les refus de justesse sous la barre font 30-22,
-    # −2,9 u au 12-12 — verdict à 150 réglés ou au 2027-01-31, core/constants).
+    # ne descend pas plus bas (les refus de justesse, à moins d'un point sous
+    # la barre de CHAQUE sport, font 30-22, −2,9 u au 12-12 — verdict à 150
+    # réglés ou au 2027-01-31, core/constants). Effet de bord : la bande de
+    # ces refus suit le seuil, elle passe ici de 1,0–2,0 à 0,5–1,5 % ; les
+    # lignes `sous_seuil` hockey/tennis d'avant et d'après le 12-12 ne
+    # mesurent donc pas la même barre (`ops.py justesse` les additionne).
     # Perte prouvée → _THRESHOLD_MAX, par _verdict_seuil, sans personne.
     "hockey":      1.5,
     "baseball":    2.0,   # MLB + KBO + NPB — lag timezone documenté
@@ -497,6 +501,25 @@ def load_thresholds(sb) -> dict[str, float]:
     except Exception as e:
         log.warning("load_thresholds: %s — using defaults", e)
     return result
+
+
+def seuil_affiche(sport: str, poses: dict[str, float]) -> tuple[float, float] | None:
+    """(seuil appliqué, défaut appliqué) d'un sport, pour l'AFFICHAGE — ou None
+    pour un sport que le moteur ne scanne plus (aucun seuil ne s'applique).
+
+    `poses` = les clés `threshold_<sport>` réellement en base. Les deux
+    valeurs sont bornées à EV_EDGE_FLOOR, comme à l'émission
+    (run_engine._segment_min_edge) : un `threshold_tennis = 1.0` posé sur un
+    gain prouvé VAUT 1,5, et l'afficher « ↓ 1,0 % » serait faux.
+
+    Le dashboard tenait sa propre table de défauts (/ledger, `_DEFAULT_T` :
+    football 2,5, tennis 1,8, NFL 2,0) pendant que le moteur appliquait
+    1,5 partout — règle n°6, constaté le 2026-12-12.
+    """
+    if sport not in SPORT_DEFAULTS:
+        return None
+    defaut = max(SPORT_DEFAULTS[sport], EV_EDGE_FLOOR)
+    return max(poses.get(sport, SPORT_DEFAULTS[sport]), EV_EDGE_FLOOR), defaut
 
 
 def load_segment_thresholds(sb) -> dict[str, float]:

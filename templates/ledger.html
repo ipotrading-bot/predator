@@ -108,12 +108,13 @@
       {% set card_cls = 'v-' + v %}
       {% set t = s.threshold %}
       {% set def_t = s.default_t %}
-      {% set badge_cls = 'th-raised' if t > def_t else ('th-lowered' if t < def_t else 'th-default') %}
-      {% set badge_arrow = '↑' if t > def_t else ('↓' if t < def_t else '=') %}
+      {% set a_seuil = t is not none %}
+      {% set badge_cls = 'th-default' if not a_seuil else ('th-raised' if t > def_t else ('th-lowered' if t < def_t else 'th-default')) %}
+      {% set badge_arrow = '' if not a_seuil else ('↑' if t > def_t else ('↓' if t < def_t else '=')) %}
       <div class="sport-card {{ card_cls }}">
         <div class="sport-card-hdr">
           <span class="sport-name">{{ s.emoji }} {{ s.label }}</span>
-          <span class="th-badge {{ badge_cls }}">{{ badge_arrow }} {{ "%.1f"|format(t) }}%</span>
+          {% if a_seuil %}<span class="th-badge {{ badge_cls }}">{{ badge_arrow }} {{ "%.1f"|format(t) }}%</span>{% endif %}
         </div>
         <div class="sport-stats">
           <div class="sport-mini">
@@ -135,7 +136,9 @@
         </div>
         <div class="verdict-strip">
           <span class="verdict-badge {{ vb_cls }}">{{ s.verdict }}</span>
-          {% if t > def_t %}
+          {% if not a_seuil %}
+          <span class="verdict-t" title="Sport hors scan : aucun seuil ne s'applique">hors scan</span>
+          {% elif t > def_t %}
           <span class="verdict-t verdict-t-raised">seuil ↑ {{ "%.1f"|format(t) }}%</span>
           {% else %}
           <span class="verdict-t">seuil {{ "%.1f"|format(t) }}%</span>
