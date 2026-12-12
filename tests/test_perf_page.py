@@ -31,9 +31,17 @@ def test_predator_css_ne_pose_plus_de_plancher_sur_table_nu():
 
 
 def test_les_tableaux_ne_heritent_plus_de_la_largeur_minimale_du_ledger():
-    assert re.search(r"\.perf-table\s*\{[^}]*min-width:\s*0", PERF), (
+    # `.perf-table` vit dans predator.css depuis le 2026-12-12 : la règle était
+    # recopiée dans performance.html ET wiz.html. Le plancher se garde là où
+    # elle est définie, et aucun gabarit ne la redéfinit (une seule source).
+    css = (RACINE / "api" / "static" / "css" / "predator.css").read_text(encoding="utf-8")
+    assert re.search(r"\.perf-table\s*\{[^}]*min-width:\s*0", css), (
         "sans `min-width: 0`, la règle globale `table { min-width: 760px }` "
         "de predator.css fait défiler /performance de côté sur téléphone")
+    for gabarit in ("performance.html", "wiz.html"):
+        src = (RACINE / "templates" / gabarit).read_text(encoding="utf-8")
+        assert re.search(r"\.perf-table\s*\{", src) is None, (
+            f"{gabarit} redéfinit `.perf-table` : la définition est dans predator.css")
     assert "min-width: 560px" not in PERF and 'class="perf-table wide"' not in PERF
 
 

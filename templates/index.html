@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#00E87F">
+<meta name="theme-color" content="#030305">
+<meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -57,7 +58,7 @@
   </div>
   <div class="nav-right">
     <span id="clock" title="Heure locale">—</span>
-    <button id="scanBtn" onclick="triggerScan()">&#8635; SCAN</button>
+    <button id="scanBtn" onclick="triggerScan()"><i class="ic ic-scan"></i>SCAN</button>
   </div>
 </nav>
 
@@ -173,11 +174,11 @@
           {% endif %}
         </div>
         <div class="leg-l2">
-          <span class="sig-odd">@ {{ "%.2f"|format(s.xbet_odd) }}{% if s.soft_book %} <span class="sig-book" title="Book qui cote ce prix{% if s.hors_ref %} — pas jouable chez {{ execution_book }} (ligne absente ou prix insuffisant){% elif s.soft_book != execution_book %} — meilleur prix, le match existe chez {{ execution_book }}{% endif %}">{{ s.soft_book }}{% if s.hors_ref %} ⚠{% endif %}</span>{% endif %}{% if s.bande_cote %} <span class="sig-book" title="Tranche de cote 1,50-1,75 : proposée même sous T-2h (décision du 27/09), non démontrée">🎯</span>{% endif %}{% if s.wiz %}<span class="wz-dot wz-{{ s.wiz }}" role="img" aria-label="Wiz {{ s.wiz }}" title="Wiz {{ s.wiz }}{% if s.wiz_titre %} · {{ s.wiz_titre }}{% endif %}"></span>{% endif %}</span>
+          <span class="sig-odd">@ {{ "%.2f"|format(s.xbet_odd) }}{% if s.soft_book %} <span class="sig-book" title="Book qui cote ce prix{% if s.hors_ref %} — pas jouable chez {{ execution_book }} (ligne absente ou prix insuffisant){% elif s.soft_book != execution_book %} — meilleur prix, le match existe chez {{ execution_book }}{% endif %}">{{ s.soft_book }}{% if s.hors_ref %}<i class="ic ic-warn sig-hors"></i>{% endif %}</span>{% endif %}{% if s.bande_cote %}<i class="ic ic-cible sig-bande" role="img" aria-label="Tranche de cote 1,50-1,75" title="Tranche de cote 1,50-1,75 : proposée même sous T-2h (décision du 27/09), non démontrée"></i>{% endif %}{% if s.wiz %}<span class="wz-dot wz-{{ s.wiz }}" role="img" aria-label="Wiz {{ s.wiz }}" title="Wiz {{ s.wiz }}{% if s.wiz_titre %} · {{ s.wiz_titre }}{% endif %}"></span>{% endif %}</span>
           <span class="sig-edge {% if is_suspect %}e-sus{% elif s.edge_pct >= 5 %}e-high{% elif s.edge_pct >= 2.5 %}e-mid{% else %}e-low{% endif %}">
             +{{ "%.1f"|format(s.edge_pct) }}%
           </span>
-          <span class="sig-cta">&#9654;</span>
+          <span class="sig-cta"><i class="ic ic-chev"></i></span>
         </div>
       </div>
       {% endfor %}
@@ -192,7 +193,7 @@
   <div class="empty">
     <div>Aucun signal haute valeur.</div>
     <div id="empty-next">Prochain scan automatique : <span id="empty-countdown">—</span></div>
-    <button onclick="triggerScan()">&#8635; LANCER UN SCAN</button>
+    <button onclick="triggerScan()"><i class="ic ic-scan"></i>LANCER UN SCAN</button>
   </div>
   {% endif %}
 
@@ -204,9 +205,11 @@
 <div id="toast"></div>
 
 <!-- ── FAB SCAN (mobile) ──────────────────── -->
-{# ⟳ et non ► : le chevron des lignes ouvre la fiche, le même glyphe ici
-   lançait un scan (2026-09-09). #}
-<button class="fab-scan" id="fabScan" onclick="triggerScan()" aria-label="Lancer un scan" title="Lancer un scan">&#8635;</button>
+{# Flèche circulaire et non chevron : le chevron des lignes ouvre la fiche,
+   le même dessin ici lançait un scan (2026-09-09). Icônes DESSINÉES (`.ic`,
+   predator.css) depuis le 2026-12-12 : un glyphe de police sortait
+   différemment sur chaque téléphone. #}
+<button class="fab-scan" id="fabScan" onclick="triggerScan()" aria-label="Lancer un scan" title="Lancer un scan"><i class="ic ic-scan"></i></button>
 
 <!-- ── BOTTOM NAV (mobile) ────────────────── -->
 <nav class="bnav">
@@ -235,8 +238,8 @@
   <div class="m-drag"><i></i></div>
 
   <div class="m-hdr">
-    <span class="m-title" id="modal-title">&#9658; PLACER LE PARI — <span id="m-book">{{ execution_book|upper }}</span></span>
-    <button class="m-close" onclick="closeModal()" aria-label="Fermer">&#10005;</button>
+    <span class="m-title" id="modal-title">PLACER LE PARI — <span id="m-book">{{ execution_book|upper }}</span></span>
+    <button class="m-close" onclick="closeModal()" aria-label="Fermer"><i class="ic ic-x"></i></button>
   </div>
 
   <div class="m-matchblock">
@@ -543,7 +546,7 @@ function _fillAges(){
     if(!t){ el.textContent=''; return; }
     const ageH=(now-new Date(el.dataset.seen))/3600000;
     const stale=ageH>_SOFT_TTL_H;
-    el.textContent=(stale?'⚠ ':'')+'vu '+t;
+    el.textContent='vu '+t;
     el.classList.toggle('stale',stale);
   });
 }
@@ -596,7 +599,7 @@ function openModal(idx){
     mt = loc ? loc+' (UTC '+d.slice(11,16)+')' : d.slice(8,10)+'/'+d.slice(5,7)+' '+d.slice(11,16)+' UTC';
   }
   const cd=s.match_time?_cd(s.match_time):null;
-  const rCol={HIGH_VALUE:'var(--green)',VALUE:'var(--yellow)',LOW_VALUE:'#444',SUSPECT_DATA:'var(--orange)'}[s.risk_flag]||'#444';
+  const rCol={HIGH_VALUE:'var(--green)',VALUE:'var(--yellow)',LOW_VALUE:'var(--t2)',SUSPECT_DATA:'var(--orange)'}[s.risk_flag]||'var(--t2)';
   // Le book de CETTE ligne (signals.soft_book, 2026-09-08) ; « ? » si le
   // prix n'est pas attribuable — jamais le book de référence par défaut.
   const book=s.soft_book||'?';
@@ -724,23 +727,24 @@ function showToast(msg, type='ok', dur=4000){
 async function triggerScan(){
   const btn=document.getElementById('scanBtn');
   const fab=document.getElementById('fabScan');
-  const lock=(el,txt)=>{ if(!el) return; el.textContent=txt; el.disabled=true; el.style.opacity='.5'; };
-  const unlock=(el,txt)=>{ if(!el) return; el.textContent=txt; el.disabled=false; el.style.opacity='1'; };
-  lock(btn,'⏳'); lock(fab,'⏳');
+  // Le contenu des boutons ne change plus : l'icône dessinée tourne (.busy).
+  const lock=(el)=>{ if(!el) return; el.disabled=true; el.classList.add('busy'); el.style.opacity='.6'; };
+  const unlock=(el)=>{ if(!el) return; el.disabled=false; el.classList.remove('busy'); el.style.opacity='1'; };
+  lock(btn); lock(fab);
   showToast('Lancement du scan…','ok',60000);
   try {
     const r=await fetch('/api/scan',{method:'POST'});
     const data=await r.json().catch(()=>({}));
     if(r.ok){
-      unlock(btn,'↻ SCAN'); unlock(fab,'↻');
+      unlock(btn); unlock(fab);
       showToast('✓ Scan demandé — résultats sous 30 min max','ok',6000);
     } else {
-      unlock(btn,'↻ SCAN'); unlock(fab,'↻');
+      unlock(btn); unlock(fab);
       const msg=data.error||'Erreur '+r.status;
       showToast('✗ '+msg,'err',6000);
     }
   } catch(e){
-    unlock(btn,'↻ SCAN'); unlock(fab,'↻');
+    unlock(btn); unlock(fab);
     showToast('✗ Erreur réseau — vérifiez votre connexion','err',6000);
   }
 }

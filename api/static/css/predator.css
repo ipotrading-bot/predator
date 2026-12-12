@@ -1,21 +1,38 @@
 /*
  * PREDATOR PAIM — Design System 2026
- * Inter (UI) + JetBrains Mono (data)
- * Dark mode premium dashboard — not Bloomberg
+ * Inter (texte) + JetBrains Mono (chiffres)
+ *
+ * Finition revue le 2026-12-12 (demande opérateur : moderniser sans toucher
+ * aux dispositions, aux équilibres ni aux couleurs). Ce qui a changé, et
+ * pourquoi — à relire avant de « remettre » un contour ou un halo :
+ *  - `color-scheme: dark` est DÉCLARÉ. Sans lui, le mode nuit des navigateurs
+ *    mobiles réécrivait les gris : `--t3` (1,3:1 sur une carte, quasi
+ *    invisible tel que codé) sortait en BLANC, la ligue plus claire que le
+ *    match. L'opérateur ne voyait pas ce qui était écrit ici, et le rendu
+ *    changeait d'un navigateur à l'autre ;
+ *  - les deux gris de texte sont lisibles par eux-mêmes (`--t2` ≥ 6:1,
+ *    `--t3` ≥ 3:1) : une information utile ne se pose JAMAIS en `--t3` ;
+ *  - traits translucides, aplats au lieu de contours, plus de halo néon ;
+ *  - icônes DESSINÉES (`.ic`), plus de glyphes de police : `▶`, `⚠`, `🎯`
+ *    sortaient différemment sur chaque téléphone (même raison que `.wz-dot`) ;
+ *  - aucun texte sous 10 px ; chasse fixe réservée aux CHIFFRES.
  */
 
 /* ── Root ────────────────────────────────────── */
 :root {
+  color-scheme: dark;
+
   /* Backgrounds */
   --bg:  #030305;
   --bg1: #0b0b12;
   --bg2: #111120;
   --bg3: #18182a;
 
-  /* Borders */
-  --bd:  #1c1c2e;
-  --bd2: #272740;
-  --bd3: #333355;
+  /* Traits : un seul blanc bleuté, trois opacités. Translucide, donc juste
+     sur n'importe quelle surface (carte, barre floutée, fiche). */
+  --bd:  rgba(160,170,255,.09);
+  --bd2: rgba(160,170,255,.15);
+  --bd3: rgba(160,170,255,.24);
 
   /* Accents */
   --green:  #00E87F;
@@ -28,24 +45,34 @@
   --purple: #A78BFA;
   --gold:   #F5C518;
   --gold2:  #c89a08;
+  /* Lus par /system (assets/system.jsx : pastilles de numéro, bouton Ajouter). */
+  --gold-bg: rgba(245,197,24,.08);
+  --gold-bd: rgba(245,197,24,.26);
 
-  /* WC gold vars */
-  --gold-bg: rgba(245,197,24,.06);
-  --gold-bd: rgba(245,197,24,.22);
-
-  /* Text */
+  /* Texte : t1 lecture, t2 secondaire (6,5:1 sur --bg1), t3 décor et
+     tertiaire (3,4:1) — jamais une information dont on a besoin. */
   --t1: #E8EAF0;
-  --t2: #565a7a;
-  --t3: #252838;
+  --t2: #8E93B5;
+  --t3: #5F6488;
 
   /* Fonts */
   --font:      'Inter', system-ui, -apple-system, sans-serif;
   --font-data: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
 
-  /* Geometry */
+  /* Géométrie : trois rayons, la feuille et la pilule, rien d'autre. */
+  --r-s:  6px;
   --r:    10px;
-  --r2:   16px;
+  --r2:   14px;
+  --r3:   20px;   /* la feuille (fiche de pari) seulement */
+  --pill: 100px;
   --sbot: env(safe-area-inset-bottom, 0px);
+
+  /* Icônes (masques) — voir `.ic` */
+  --i-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E");
+  --i-chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 5 16 12 9 19'/%3E%3C/svg%3E");
+  --i-warn: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.5 20h19L12 4z'/%3E%3Cpath d='M12 10v4.5'/%3E%3Cpath d='M12 17.2v.1'/%3E%3C/svg%3E");
+  --i-scan: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E");
+  --i-cible: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Ccircle cx='12' cy='12' r='1' fill='%23000'/%3E%3C/svg%3E");
 }
 
 *, *::before, *::after {
@@ -65,6 +92,43 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* Fondu entre les pages (Accueil / Sys / Wiz / Perf), barres fixes. Ignoré
+   sans erreur par un navigateur qui ne connaît pas la règle ; un
+   rechargement (softReload) n'est pas une navigation et n'anime rien. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .16s; }
+nav:not(.bnav) { view-transition-name: nav-haut; }
+.bnav          { view-transition-name: nav-bas; }
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+/* ── Icônes dessinées ──────────────────────────── */
+/* Un masque teinté par `currentColor` : la couleur et la taille viennent du
+   texte autour (1em). Jamais un glyphe de police pour une commande ou une
+   alerte — son dessin dépend du téléphone. */
+.ic {
+  display: inline-block; width: 1em; height: 1em; flex-shrink: 0;
+  vertical-align: -.14em; background: currentColor;
+  -webkit-mask: var(--i) center / contain no-repeat;
+          mask: var(--i) center / contain no-repeat;
+}
+.ic-chev  { --i: var(--i-chev); }
+.ic-warn  { --i: var(--i-warn); }
+.ic-scan  { --i: var(--i-scan); }
+.ic-cible { --i: var(--i-cible); }
+.ic-x     { --i: var(--i-x); }
+@keyframes tourne { to { transform: rotate(360deg); } }
+/* Scan en cours : l'icône tourne (le bouton est désactivé par le JS). */
+.busy .ic-scan { animation: tourne .9s linear infinite; }
+
 /* ── Top nav ──────────────────────────────────── */
 nav:not(.bnav) {
   position: sticky; top: 0; z-index: 60;
@@ -79,13 +143,12 @@ nav:not(.bnav) {
 .nav-logo {
   display: flex; align-items: center; gap: 9px;
   color: var(--green); font-size: 11px; font-weight: 800;
-  letter-spacing: 3px; white-space: nowrap; flex-shrink: 0;
-  text-decoration: none; font-family: var(--font-data);
+  letter-spacing: .14em; white-space: nowrap; flex-shrink: 0;
+  text-decoration: none; font-family: var(--font);
 }
 .nav-logo img {
   width: 30px; height: 30px; border-radius: 8px;
   object-fit: cover;
-  filter: drop-shadow(0 0 8px rgba(0,232,127,.35));
 }
 
 .nav-pages {
@@ -97,7 +160,8 @@ nav:not(.bnav) {
   display: flex; align-items: center;
   font-size: 11px; font-weight: 500;
   text-decoration: none; color: var(--t2);
-  border-radius: 6px; transition: all .15s;
+  border-radius: var(--r-s);
+  transition: color .15s, background-color .15s;
 }
 .nav-pages a.on  { color: var(--t1); background: var(--bg2); }
 .nav-pages a:hover { color: var(--t1); background: rgba(255,255,255,.04); }
@@ -106,17 +170,16 @@ nav:not(.bnav) {
   flex: 1; min-width: 0; display: flex; align-items: center;
   gap: 6px; padding: 0 10px 0 12px; overflow: hidden;
 }
-/* Sous 480px le mot PREDATOR (letter-spacing 3px) mangeait la place des
-   compteurs : le « best » n'apparaissait jamais sur téléphone. L'icône
-   suffit, le titre de l'onglet porte le nom. */
+/* Sous 480px le mot PREDATOR mangeait la place des compteurs : le « best »
+   n'apparaissait jamais sur téléphone. L'icône suffit, le titre de l'onglet
+   porte le nom. */
 @media (max-width: 479px) { .nav-logo-txt { display: none; } }
-.nav-mid .nd  { font-size: 10px; color: var(--bd2); white-space: nowrap; flex-shrink: 0; font-family: var(--font-data); }
-.nav-mid .ns  { font-size: 10px; color: var(--t3); white-space: nowrap; flex-shrink: 0; font-family: var(--font-data); }
-.nav-mid b    { font-weight: 700; }
+.nav-mid .nd  { font-size: 11px; color: var(--t3); white-space: nowrap; flex-shrink: 0; }
+.nav-mid .ns  { font-size: 11px; color: var(--t2); white-space: nowrap; flex-shrink: 0; }
+.nav-mid b    { font-weight: 700; font-family: var(--font-data); }
 .nav-mid .g   { color: var(--green); }
 .nav-mid .b   { color: var(--blue); }
 .nav-mid .y   { color: var(--yellow); }
-.nav-mid .nd-txt { }
 @media (max-width: 479px) { .nav-mid .nd-txt { display: none; } }
 
 .nav-right {
@@ -127,33 +190,38 @@ nav:not(.bnav) {
 
 #scanBtn {
   height: 30px; padding: 0 14px;
-  background: rgba(0,232,127,.07);
-  border: 1px solid rgba(0,232,127,.22); border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: rgba(0,232,127,.10);
+  border: 1px solid transparent; border-radius: 8px;
   color: var(--green); font-family: var(--font);
   font-size: 11px; font-weight: 600;
-  cursor: pointer; transition: all .15s; white-space: nowrap;
+  cursor: pointer; white-space: nowrap;
+  transition: background-color .15s, border-color .15s;
 }
 #scanBtn:hover, #scanBtn:active {
-  background: rgba(0,232,127,.14);
-  border-color: var(--green);
-  box-shadow: 0 0 14px rgba(0,232,127,.12);
+  background: rgba(0,232,127,.16);
+  border-color: rgba(0,232,127,.35);
 }
 @media (max-width: 639px) { #scanBtn { display: none; } }
 
 /* ── FAB scan (mobile) ─────────────────────────── */
+/* Fond OPAQUE (vert fondu dans --bg2) : translucide, le texte des cartes se
+   lisait à travers le bouton. Ombre neutre, plus de lueur verte. */
 .fab-scan {
   display: none;
   position: fixed; right: 16px;
   bottom: calc(68px + var(--sbot));
   width: 48px; height: 48px; border-radius: 50%;
-  background: rgba(0,232,127,.1);
-  border: 1.5px solid rgba(0,232,127,.28);
-  color: var(--green); font-size: 15px; font-weight: 700;
-  cursor: pointer; z-index: 55; transition: all .15s;
+  background: #0f2a2c;   /* repli sans color-mix() */
+  background: color-mix(in srgb, var(--green) 14%, var(--bg2));
+  border: 1px solid rgba(0,232,127,.30);
+  color: var(--green); font-size: 19px;
+  cursor: pointer; z-index: 55;
   align-items: center; justify-content: center;
-  box-shadow: 0 4px 20px rgba(0,232,127,.12);
+  box-shadow: 0 6px 20px rgba(0,0,0,.5);
+  transition: background-color .15s, transform .1s;
 }
-.fab-scan:active { background: rgba(0,232,127,.18); transform: scale(.92); }
+.fab-scan:active { background: color-mix(in srgb, var(--green) 22%, var(--bg2)); transform: scale(.92); }
 @media (max-width: 639px) { .fab-scan { display: flex; } }
 
 /* ── Bottom nav (mobile) ───────────────────────── */
@@ -179,23 +247,23 @@ nav:not(.bnav) {
   flex: 1; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 5px;
   text-decoration: none; color: var(--t2);
-  font-size: 11px; font-weight: 600; letter-spacing: .3px;
+  font-size: 11px; font-weight: 600; letter-spacing: .02em;
   white-space: nowrap; min-width: 0;
-  border-radius: 14px;
-  transition: color .15s, background .15s, transform .1s;
+  border-radius: var(--r2);
+  transition: color .15s, background-color .15s, transform .1s;
 }
 .bnav a:active { transform: scale(.94); }
+/* La pastille reste (aplat) ; son contour et le halo de l'icône sont partis.
+   Teintée par `currentColor` : sur /system l'entrée active est violette, la
+   pastille l'est aussi (elle restait verte sous une icône violette). */
 .bnav a.on {
   color: var(--green);
-  background: rgba(0,232,127,.10);
-  box-shadow: inset 0 0 0 1px rgba(0,232,127,.22);
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .bnav svg {
   width: 26px; height: 26px; stroke: currentColor; fill: none;
   stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
-  transition: transform .15s;
 }
-.bnav a.on svg { transform: translateY(-1px); filter: drop-shadow(0 0 6px rgba(0,232,127,.45)); }
 
 /* ── Layout ────────────────────────────────────── */
 /* Bas de page mobile : barre (64px) + bouton scan flottant (48px à 68px du
@@ -213,22 +281,21 @@ nav:not(.bnav) {
 
 /* ── Scan meta ─────────────────────────────────── */
 .scan-meta {
-  font-size: 10px; color: var(--t2); margin-bottom: 14px;
-  display: flex; justify-content: space-between;
-  font-family: var(--font-data);
+  font-size: 11px; color: var(--t2); margin-bottom: 14px;
+  display: flex; justify-content: space-between; gap: 10px;
   transition: color .2s;
 }
+/* Chiffres à chasse fixe là où ils TOURNENT en Inter (compte à rebours, âge
+   de la cote) — pas sur `body` : la variante tabulaire d'Inter élargit aussi
+   le trait d'union (« Nancy - Lorraine »). */
+.scan-meta, .sig-age, #filter-count { font-variant-numeric: tabular-nums; }
+/* Scan en retard : triangle dessiné, pas le glyphe ⚠. */
 .scan-meta.stale { color: var(--orange); }
-.scan-meta.stale::before {
-  content: '⚠ ';
-}
-
-/* ── Signal legend (PCRI / CS) ─────────────────── */
-.sig-legend {
-  font-size: 9px; color: var(--t3); padding: 5px 0 7px;
-  border-top: 1px solid var(--bd);
-  display: flex; gap: 10px; flex-wrap: wrap;
-  font-family: var(--font-data); letter-spacing: .3px;
+.scan-meta.stale > span:first-child::before {
+  content: ''; display: inline-block; width: 1em; height: 1em;
+  margin-right: 5px; vertical-align: -.14em; background: currentColor;
+  -webkit-mask: var(--i-warn) center / contain no-repeat;
+          mask: var(--i-warn) center / contain no-repeat;
 }
 
 /* ── Filter bar ────────────────────────────────── */
@@ -259,49 +326,55 @@ nav:not(.bnav) {
 }
 .fb-row + .fb-row { border-top: 1px solid var(--bd); padding-top: 7px; }
 
+/* Puces : un aplat au repos, plus de contour. Le contour ne revient que
+   sur l'état actif. */
 .fchip {
   flex-shrink: 0;
   height: 28px; padding: 0 12px;
-  border: 1px solid var(--bd2); border-radius: 100px;
-  background: none; color: var(--t2);
+  border: 1px solid transparent; border-radius: var(--pill);
+  background: var(--bg2); color: var(--t2);
   font-family: var(--font); font-size: 11px; font-weight: 500;
-  cursor: pointer; transition: all .12s; white-space: nowrap;
+  cursor: pointer; white-space: nowrap;
+  transition: background-color .12s, border-color .12s, color .12s;
 }
 .fchip:active { opacity: .7; }
 /* Un SEUL état actif (vert) pour sport, jour et tri : les puces de jour
    étaient bleues et le tri sur fond vert, trois langages pour « choisi ». */
 .fchip.on, .fsort-btn.on {
-  background: rgba(0,232,127,.07);
-  border-color: rgba(0,232,127,.35);
+  background: rgba(0,232,127,.12);
+  border-color: rgba(0,232,127,.30);
   color: var(--green);
 }
 
-.fb-div { width: 1px; height: 16px; background: var(--bd); flex-shrink: 0; }
+.fb-div { width: 1px; height: 16px; background: var(--bd2); flex-shrink: 0; }
 
 .fsort-lbl {
-  font-size: 9px; font-weight: 600; letter-spacing: 1px; color: var(--t3);
-  font-family: var(--font-data); flex-shrink: 0;
+  font-size: 10px; font-weight: 600; letter-spacing: .06em; color: var(--t3);
+  flex-shrink: 0;
 }
+/* Tri : un rail teinté, le choix actif en pastille dedans. Même hauteur
+   hors tout que les puces (28px). */
 .fsort-group {
-  display: flex; border: 1px solid var(--bd2); border-radius: 8px;
-  overflow: hidden; flex-shrink: 0;
+  display: flex; gap: 2px; padding: 2px;
+  background: var(--bg2); border-radius: 9px;
+  flex-shrink: 0;
 }
 .fsort-btn {
-  padding: 0 10px; height: 28px;
-  background: none; border: none; border-right: 1px solid var(--bd2);
+  padding: 0 10px; height: 24px;
+  background: none; border: 1px solid transparent; border-radius: 7px;
   color: var(--t2); font-family: var(--font); font-size: 11px; font-weight: 500;
-  cursor: pointer; transition: all .12s; white-space: nowrap;
+  cursor: pointer; white-space: nowrap;
+  transition: background-color .12s, border-color .12s, color .12s;
 }
-.fsort-btn:last-child { border-right: none; }
 
 #filter-count {
-  font-size: 10px; color: var(--t3); white-space: nowrap;
-  flex-shrink: 0; margin-left: auto; padding-left: 6px; font-family: var(--font-data);
+  font-size: 11px; color: var(--t2); white-space: nowrap;
+  flex-shrink: 0; margin-left: auto; padding-left: 6px;
 }
 
 /* ── Sport / day separators ────────────────────── */
 .sport-sep, .day-sep {
-  font-size: 10px; font-weight: 600; letter-spacing: 1px;
+  font-size: 10px; font-weight: 600; letter-spacing: .06em;
   text-transform: uppercase; color: var(--t2);
   margin: 18px 0 8px;
   display: flex; align-items: center; gap: 8px;
@@ -309,37 +382,38 @@ nav:not(.bnav) {
 .sport-sep::after, .day-sep::after {
   content: ''; flex: 1; height: 1px; background: var(--bd);
 }
-.sport-sep em { color: var(--blue); font-style: normal; font-family: var(--font-data); }
+.sport-sep em { color: var(--blue); font-style: normal; }
 .day-sep { color: var(--t3); }
 .filter-empty { text-align: center; padding: 40px 0; font-size: 12px; color: var(--t2); display: none; }
 
 /* ── Signal card ───────────────────────────────── */
+/* Le liseré de qualité est un RAIL droit aux bouts arrondis (::before),
+   plus un `border-left` : sur un coin arrondi, le trait de 3px s'incurvait
+   en haut et en bas de la carte. Même couleur, même sens. */
 .sig {
+  position: relative;
   background: var(--bg1);
   border: 1px solid var(--bd);
-  border-radius: var(--r);
-  border-left: 3px solid var(--bd2);
+  border-radius: var(--r2);
   margin-bottom: 8px;
   cursor: pointer;
-  transition: background .1s, border-color .12s, transform .08s;
+  transition: background-color .1s, border-color .12s, transform .08s;
   user-select: none; -webkit-user-select: none;
   overflow: hidden;
+}
+.sig::before {
+  content: ''; position: absolute; left: 0; top: 14px; bottom: 14px;
+  width: 3px; border-radius: 0 3px 3px 0; background: var(--bd3);
 }
 .sig:hover  { background: var(--bg2); border-color: var(--bd2); }
 .sig:active { background: var(--bg2); transform: scale(.997); }
 
-.sig.high    {
-  border-left-color: var(--green);
-  box-shadow: inset 3px 0 10px rgba(0,232,127,.06);
-}
-.sig.value   { border-left-color: var(--yellow); }
-.sig.suspect { border-left-color: var(--orange); }
-.sig.trap    {
-  border-left-color: var(--yellow);
-  box-shadow: 0 0 0 1px rgba(245,197,24,.07) inset;
-}
+.sig.high::before    { background: var(--green); }
+.sig.value::before   { background: var(--yellow); }
+.sig.suspect::before { background: var(--orange); }
 
-.sig-body { padding: 12px 14px 12px 13px; }
+/* 15px à gauche = l'ancien liseré (3px) + 13px, moins le trait de 1px. */
+.sig-body { padding: 12px 14px 12px 15px; }
 
 /* row 1 — identity */
 .sig-r1 {
@@ -359,15 +433,15 @@ nav:not(.bnav) {
   overflow: hidden;
 }
 .sig-league { color: var(--t3); }
+/* Badges : aplat teinté, sans contour. */
 .sig-badge {
-  font-size: 9px; font-weight: 600; padding: 2px 9px;
-  border-radius: 100px; flex-shrink: 0;
+  font-size: 10px; font-weight: 600; padding: 2px 9px;
+  border-radius: var(--pill); flex-shrink: 0; letter-spacing: .02em;
 }
-.b-HIGH_VALUE   { background: rgba(0,232,127,.07);  color: var(--green);  border: 1px solid rgba(0,232,127,.2); }
-.b-VALUE        { background: rgba(245,197,24,.07);  color: var(--yellow); border: 1px solid rgba(245,197,24,.2); }
-.b-LOW_VALUE    { background: transparent;           color: var(--t2);    border: 1px solid var(--bd2); }
-.b-SUSPECT_DATA { background: rgba(255,107,53,.07);  color: var(--orange); border: 1px solid rgba(255,107,53,.2); }
-.b-TRAP_COUNTER { background: rgba(245,197,24,.11);  color: var(--gold);   border: 1px solid rgba(245,197,24,.35); }
+.b-HIGH_VALUE   { background: rgba(0,232,127,.13);  color: var(--green); }
+.b-VALUE        { background: rgba(245,197,24,.13); color: var(--yellow); }
+.b-LOW_VALUE    { background: var(--bg3);           color: var(--t2); }
+.b-SUSPECT_DATA { background: rgba(255,107,53,.13); color: var(--orange); }
 
 .sig-date { font-size: 11px; color: var(--blue); font-weight: 600; flex-shrink: 0; white-space: nowrap; font-family: var(--font-data); margin-left: auto; }
 .sig-r1-bot .sig-srcs { margin-right: 2px; }
@@ -385,48 +459,59 @@ nav:not(.bnav) {
   .leg-l2 { margin-top: 0; padding-left: 0; flex-shrink: 0; }
 }
 .sig-team {
-  font-size: 14px; font-weight: 700; color: var(--t1); flex: 1;
+  font-size: 14px; font-weight: 700; color: var(--t1); flex: 1; letter-spacing: -.01em;
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* Heure à laquelle la cote a été vue ; orange au-delà du TTL du slate soft. */
-.sig-age { font-size: 10px; color: var(--t3); flex-shrink: 0; font-family: var(--font-data); white-space: nowrap; }
+/* Heure à laquelle la cote a été vue ; orange au-delà du TTL du slate soft,
+   avec un triangle DESSINÉ (le JS ne pose que la classe `stale`). */
+.sig-age { font-size: 10px; color: var(--t2); flex-shrink: 0; white-space: nowrap; }
 .sig-age.stale { color: var(--orange); font-weight: 600; }
+.sig-age.stale::before {
+  content: ''; display: inline-block; width: 1em; height: 1em;
+  margin-right: 4px; vertical-align: -.14em; background: currentColor;
+  -webkit-mask: var(--i-warn) center / contain no-repeat;
+          mask: var(--i-warn) center / contain no-repeat;
+}
 .sig-odd  { font-size: 13px; font-weight: 700; color: var(--blue);   flex-shrink: 0; font-family: var(--font-data); }
 /* Book qui cote ce prix (signals.soft_book, 2026-09-08) — par ligne, jamais global */
-.sig-book { font-size: 10px; font-weight: 600; color: var(--t2); margin-left: 4px; text-transform: uppercase; letter-spacing: .02em; }
+.sig-book { font-size: 10px; font-weight: 600; color: var(--t2); margin-left: 4px; text-transform: uppercase; letter-spacing: .02em; font-family: var(--font); }
+/* Book hors référence (triangle) et bande de cote 1,50-1,75 (cible) :
+   dessinés, à la taille du texte voisin. */
+.sig-hors  { color: var(--orange); margin-left: 3px; font-size: 11px; }
+.sig-bande { color: var(--blue); margin-left: 6px; font-size: 12px; }
 /* Wiz (2026-12-04) : la pastille est DESSINÉE, pas un emoji. À 10 px un
    emoji de couleur est illisible, et les ronds vert et jaune n'existent pas
    dans les polices des téléphones d'avant 2019 : la couleur est tout ce que
    l'opérateur lit, elle ne peut pas dépendre d'une police. `wz-nul` = pari
    étudié sans avis (cercle vide, page /wiz seulement). */
 .wz-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-left: 6px; vertical-align: -1px; flex-shrink: 0; }
-.wz-vert  { background: var(--green);  box-shadow: 0 0 6px rgba(0,232,127,.45); }
-.wz-jaune { background: var(--yellow); box-shadow: 0 0 6px rgba(245,197,24,.35); }
-.wz-rouge { background: var(--red);    box-shadow: 0 0 6px rgba(251,78,110,.45); }
+.wz-vert  { background: var(--green); }
+.wz-jaune { background: var(--yellow); }
+.wz-rouge { background: var(--red); }
 .wz-nul   { border: 1px solid var(--t3); }
 .sig-edge { font-size: 13px; font-weight: 700; flex-shrink: 0; min-width: 44px; text-align: right; font-family: var(--font-data); }
 .e-high { color: var(--green); }
 .e-mid  { color: var(--yellow); }
 .e-low  { color: var(--t2); }
 .e-sus  { color: var(--orange); }
-.sig-cta  { font-size: 11px; color: var(--t3); flex-shrink: 0; margin-left: auto; }
+.sig-cta  { font-size: 14px; line-height: 1; color: var(--t3); flex-shrink: 0; margin-left: auto; display: flex; }
 .sig-srcs  { display: flex; gap: 2px; align-items: center; flex-shrink: 0; margin-left: auto; }
 
 /* ── Match card — N marchés d'un même match sous un seul en-tête ───── */
-/* Réutilise .sig pour le châssis (bordure gauche colorée, rayon, marge) ;
+/* Réutilise .sig pour le châssis (rail de qualité, rayon, marge) ;
    seul le comportement de clic change : c'est la ligne .leg qui ouvre la
    modale, plus la carte entière. */
 .mcard { cursor: default; }
 .mcard:hover  { background: var(--bg1); border-color: var(--bd); }
 .mcard:active { transform: none; }
 .mcard-n {
-  font-size: 9px; font-weight: 700; font-family: var(--font-data);
-  padding: 2px 7px; border-radius: 100px; flex-shrink: 0;
-  color: var(--t3); border: 1px solid var(--bd2); background: transparent;
+  font-size: 10px; font-weight: 600;
+  padding: 2px 8px; border-radius: var(--pill); flex-shrink: 0;
+  color: var(--t2); background: var(--bg3);
 }
 .leg {
-  padding: 7px 0; cursor: pointer; border-radius: 4px;
-  transition: background .1s;
+  padding: 7px 0; cursor: pointer; border-radius: var(--r-s);
+  transition: background-color .1s;
 }
 .leg + .leg { border-top: 1px solid var(--bd); }
 .leg:hover  { background: var(--bg2); }
@@ -434,33 +519,35 @@ nav:not(.bnav) {
 /* Largeur fixe : les types de marché s'alignent en colonne d'une jambe à
    l'autre, ce qui rend la lecture verticale d'une carte immédiate. */
 .leg-mkt {
-  font-size: 10px; font-weight: 600; font-family: var(--font-data);
-  color: var(--t3); flex-shrink: 0; width: 42px;
+  font-size: 10px; font-weight: 600;
+  color: var(--t2); flex-shrink: 0; width: 42px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  letter-spacing: .3px;
+  letter-spacing: .04em;
 }
-.src-dot   { font-size: 9px; font-weight: 700; font-family: var(--font-data); width: 14px; height: 14px; border-radius: 3px; display: flex; align-items: center; justify-content: center; background: var(--bg3); color: var(--t3); border: 1px solid var(--bd); letter-spacing: 0; }
-.src-on    { background: rgba(0,232,127,.12); color: var(--green); border-color: rgba(0,232,127,.3); }
-.sig-urgent { font-size: 9px; font-weight: 800; font-family: var(--font-data); padding: 2px 6px; border-radius: 4px; color: var(--red); border: 1px solid rgba(251,78,110,.5); background: rgba(251,78,110,.10); letter-spacing: .5px; flex-shrink: 0; animation: blink-urg 1s step-end infinite; }
-@keyframes blink-urg { 0%,100%{opacity:1} 50%{opacity:.2} }
-.sig-velocity { font-size: 9px; font-weight: 800; font-family: var(--font-data); padding: 2px 6px; border-radius: 4px; color: #ff6b35; border: 1px solid rgba(255,107,53,.5); background: rgba(255,107,53,.10); letter-spacing: .5px; flex-shrink: 0; }
-.sig-live { font-size: 9px; font-weight: 800; font-family: var(--font-data); padding: 2px 6px; border-radius: 4px; color: #ff3a3a; border: 1px solid rgba(255,58,58,.5); background: rgba(255,58,58,.10); letter-spacing: .5px; flex-shrink: 0; animation: blink-urg .8s step-end infinite; }
-.cscore    { font-size: 10px; font-weight: 700; font-family: var(--font-data); padding: 1px 5px; border-radius: 4px; flex-shrink: 0; margin-left: 3px; }
-.cs-elite  { background: rgba(0,232,127,.15); color: var(--green); border: 1px solid rgba(0,232,127,.35); }
-.cs-good   { background: rgba(245,197,24,.10); color: var(--yellow); border: 1px solid rgba(245,197,24,.25); }
-.cs-ok     { background: rgba(255,107,53,.10); color: var(--orange); border: 1px solid rgba(255,107,53,.25); }
+.src-dot   { font-size: 10px; font-weight: 700; font-family: var(--font-data); width: 15px; height: 15px; border-radius: 4px; display: flex; align-items: center; justify-content: center; background: var(--bg3); color: var(--t3); letter-spacing: 0; }
+.src-on    { background: rgba(0,232,127,.16); color: var(--green); }
+/* Pulsation douce : l'ancien clignotement tout-ou-rien (step-end) datait
+   l'écran et fatiguait l'œil sur une liste entière. */
+.sig-urgent { font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 4px; color: var(--red); background: rgba(251,78,110,.14); letter-spacing: .04em; flex-shrink: 0; animation: pulse-urg 1.6s ease-in-out infinite; }
+@keyframes pulse-urg { 0%,100%{opacity:1} 50%{opacity:.45} }
+.sig-velocity { font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 4px; color: var(--orange); background: rgba(255,107,53,.14); letter-spacing: .04em; flex-shrink: 0; }
+.cscore    { font-size: 10px; font-weight: 700; font-family: var(--font-data); padding: 1px 6px; border-radius: 4px; flex-shrink: 0; margin-left: 3px; }
+.cs-elite  { background: rgba(0,232,127,.16); color: var(--green); }
+.cs-good   { background: rgba(245,197,24,.13); color: var(--yellow); }
+.cs-ok     { background: rgba(255,107,53,.13); color: var(--orange); }
 
 /* ── Empty state ───────────────────────────────── */
 .empty { text-align: center; padding: 80px 20px; color: var(--t2); font-size: 12px; line-height: 2.6; }
 .empty-icon { font-size: 32px; color: var(--bd2); margin-bottom: 14px; }
 .empty button {
   margin-top: 16px; padding: 10px 24px;
-  border: 1px solid var(--bd2); border-radius: 100px;
-  background: none; color: var(--t2); font-family: var(--font);
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid transparent; border-radius: var(--pill);
+  background: var(--bg2); color: var(--t2); font-family: var(--font);
   font-size: 11px; font-weight: 500;
-  cursor: pointer; transition: all .15s;
+  cursor: pointer; transition: border-color .15s, color .15s;
 }
-.empty button:hover { border-color: var(--green); color: var(--green); }
+.empty button:hover { border-color: rgba(0,232,127,.30); color: var(--green); }
 
 /* ── Modal overlay ──────────────────────────────── */
 #modal-overlay {
@@ -468,7 +555,14 @@ nav:not(.bnav) {
   background: rgba(0,0,0,.82);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   z-index: 100;
+  animation: voile-in .18s ease-out;
 }
+/* Entrée de la fiche : une animation CSS repart d'elle-même à chaque passage
+   de `display:none` à `display:block` — le JS (openModal, et softReload qui
+   lit `style.display`) n'a pas à changer. La fermeture reste immédiate. */
+@keyframes voile-in { from { opacity: 0; } }
+@keyframes fiche-in { from { transform: translateY(100%); } }
+@keyframes fiche-in-bureau { from { opacity: 0; transform: translate(-50%, -48%); } }
 
 /* ── Modal ──────────────────────────────────────── */
 #modal {
@@ -476,8 +570,9 @@ nav:not(.bnav) {
   font-family: var(--font);
   background: var(--bg1);
   bottom: 0; left: 0; right: 0;
-  border-radius: 20px 20px 0 0;
+  border-radius: var(--r3) var(--r3) 0 0;
   border: 1px solid var(--bd2); border-bottom: none;
+  animation: fiche-in .26s cubic-bezier(.2,.8,.2,1);
   max-height: 92dvh; max-height: 92vh;
   overflow-y: auto; -webkit-overflow-scrolling: touch;
 }
@@ -486,14 +581,17 @@ nav:not(.bnav) {
     bottom: auto; left: 50%; top: 50%; right: auto;
     transform: translate(-50%, -50%);
     width: min(520px, 96vw);
-    border-radius: 16px; border: 1px solid var(--bd2);
+    border-radius: var(--r2); border: 1px solid var(--bd2);
     border-top: 2px solid var(--green);
+    animation: fiche-in-bureau .2s ease-out;
     max-height: 90vh;
   }
-  .m-drag { display: none; }
 }
 
 .m-drag { display: flex; justify-content: center; padding: 12px 0 4px; }
+/* Après la règle de base : posée avant, elle était écrasée et la poignée de
+   la feuille mobile s'affichait aussi sur grand écran. */
+@media (min-width: 640px) { .m-drag { display: none; } }
 .m-drag i { width: 36px; height: 4px; background: var(--bd2); border-radius: 2px; }
 
 .m-hdr {
@@ -502,19 +600,19 @@ nav:not(.bnav) {
 }
 .m-title {
   color: var(--green); font-size: 10px; font-weight: 700;
-  letter-spacing: 2px; font-family: var(--font-data); text-transform: uppercase;
+  letter-spacing: .08em; text-transform: uppercase;
 }
 .m-close {
   width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
-  background: var(--bg2); border: 1px solid var(--bd2); border-radius: 8px;
-  color: var(--t2); font-size: 13px; cursor: pointer; transition: all .15s;
+  background: var(--bg2); border: 1px solid transparent; border-radius: 8px;
+  color: var(--t2); font-size: 15px; cursor: pointer; transition: border-color .15s, color .15s;
 }
-.m-close:hover { border-color: var(--red); color: var(--red); }
+.m-close:hover { border-color: rgba(251,78,110,.4); color: var(--red); }
 
 .m-matchblock { padding: 0 16px 12px; border-bottom: 1px solid var(--bd); }
-.m-name { font-size: 14px; font-weight: 700; color: #e8e8e8; margin-bottom: 4px; line-height: 1.35; }
-.m-meta { font-size: 11px; color: var(--t2); font-family: var(--font-data); }
-.m-meta b { color: var(--blue); }
+.m-name { font-size: 14px; font-weight: 700; color: var(--t1); margin-bottom: 4px; line-height: 1.35; letter-spacing: -.01em; }
+.m-meta { font-size: 11px; color: var(--t2); }
+.m-meta b { color: var(--blue); font-family: var(--font-data); font-weight: 600; }
 
 
 /* selection + stats — desktop: côte à côte */
@@ -522,11 +620,11 @@ nav:not(.bnav) {
 .m-sel { flex: 1; padding: 14px 16px; min-width: 0; border-right: 1px solid var(--bd); }
 .m-team {
   font-size: 20px; font-weight: 800; color: var(--green);
-  letter-spacing: .2px; text-transform: uppercase; line-height: 1.1;
+  letter-spacing: -.01em; text-transform: uppercase; line-height: 1.1;
 }
 .m-mkt  { font-size: 11px; color: var(--t2); margin-top: 5px; }
 .m-exp  {
-  font-size: 10px; color: var(--t3); margin-top: 6px;
+  font-size: 11px; color: var(--t2); margin-top: 6px;
   border-left: 2px solid var(--bd2); padding-left: 8px; line-height: 1.6;
 }
 .m-stats { display: flex; flex-direction: column; width: 112px; flex-shrink: 0; }
@@ -536,14 +634,14 @@ nav:not(.bnav) {
 }
 .m-stat:last-child { border-bottom: none; }
 .m-sv { font-size: 13px; font-weight: 700; font-family: var(--font-data); }
-.m-sl { font-size: 8px; color: var(--t2); margin-top: 3px; text-transform: uppercase; letter-spacing: 1px; }
+.m-sl { font-size: 10px; color: var(--t2); margin-top: 3px; text-transform: uppercase; letter-spacing: .06em; }
 
 .m-sources {
   display: flex; align-items: center; gap: 8px;
   padding: 8px 16px; border-bottom: 1px solid var(--bd);
-  font-size: 10px; color: var(--t3); font-family: var(--font-data);
+  font-size: 10px; color: var(--t2);
 }
-.m-sources-lbl { text-transform: uppercase; letter-spacing: .5px; }
+.m-sources-lbl { text-transform: uppercase; letter-spacing: .04em; }
 
 /* mobile : sélection pleine largeur + stats en ligne horizontale */
 @media (max-width: 639px) {
@@ -560,16 +658,16 @@ nav:not(.bnav) {
   }
   .m-stat:last-child { border-right: none; }
   .m-sv { font-size: 12px; }
-  .m-sl { font-size: 7px; }
+  .m-sl { font-size: 10px; }
 }
 
 /* steps */
 .m-steps { padding: 12px 16px; border-bottom: 1px solid var(--bd); }
-.m-lbl { font-size: 9px; letter-spacing: 1.5px; color: var(--t2); margin-bottom: 8px; text-transform: uppercase; }
+.m-lbl { font-size: 10px; letter-spacing: .06em; color: var(--t2); margin-bottom: 8px; text-transform: uppercase; }
 .steps { display: flex; flex-direction: column; gap: 5px; }
 .step {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px;
-  background: var(--bg2); border: 1px solid var(--bd); border-radius: 8px; font-size: 11px;
+  background: var(--bg2); border-radius: 8px; font-size: 11px;
 }
 @media (max-width: 639px) {
   .m-steps { padding: 10px 14px; }
@@ -578,22 +676,13 @@ nav:not(.bnav) {
 }
 .sn { color: var(--green); font-weight: 700; min-width: 14px; flex-shrink: 0; font-family: var(--font-data); }
 .sk { color: var(--t2); flex-shrink: 0; }
-.sv { color: #ccc; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv { color: var(--t1); font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc { color: var(--blue); font-weight: 700; font-size: 13px; flex-shrink: 0; font-family: var(--font-data); }
 .sp { color: var(--t2); font-size: 10px; flex-shrink: 0; font-family: var(--font-data); }
 @media (max-width: 639px) { .sp { display: none; } }
 
-/* stake */
-@media (max-width: 639px) {
-  }
-.m-why { padding: 10px 16px 16px; font-size: 10px; color: var(--t3); line-height: 1.7; }
-@media (max-width: 639px) { .m-why { padding: 8px 14px 14px; font-size: 9px; } }
-
-/* WC modal note */
-.m-wc-note {
-  padding: 7px 16px; font-size: 9px; color: var(--gold2);
-  background: rgba(245,197,24,.03); border-bottom: 1px solid rgba(245,197,24,.07);
-}
+.m-why { padding: 10px 16px 16px; font-size: 11px; color: var(--t2); line-height: 1.7; }
+@media (max-width: 639px) { .m-why { padding: 8px 14px 14px; font-size: 10.5px; } }
 
 /* scroll-lock */
 body.locked { overflow: hidden; }
@@ -604,7 +693,7 @@ footer { display: none; }
   footer {
     display: block; border-top: 1px solid var(--bd);
     padding: 9px 24px; font-size: 10px; color: var(--t3);
-    text-align: center; font-family: var(--font-data);
+    text-align: center;
   }
 }
 
@@ -616,7 +705,7 @@ footer { display: none; }
   border-bottom: 1px solid var(--bd);
   background: var(--bg1);
 }
-.page-title { font-size: 16px; font-weight: 700; color: var(--yellow); letter-spacing: .5px; margin-bottom: 5px; }
+.page-title { font-size: 16px; font-weight: 700; color: var(--yellow); letter-spacing: .04em; margin-bottom: 5px; }
 .page-sub   { font-size: 11px; color: var(--t2); line-height: 1.8; }
 .page-sub b { color: var(--blue); font-weight: 500; }
 @media (min-width: 640px) {
@@ -638,7 +727,7 @@ footer { display: none; }
 }
 .stat-cell:last-child { border-right: none; }
 .stat-v { font-size: 24px; font-weight: 800; line-height: 1; font-family: var(--font-data); }
-.stat-l { font-size: 9px; color: var(--t2); text-transform: uppercase; letter-spacing: .5px; margin-top: 6px; line-height: 1.5; }
+.stat-l { font-size: 10px; color: var(--t2); text-transform: uppercase; letter-spacing: .04em; margin-top: 6px; line-height: 1.5; }
 .stat-empty { flex: 1; padding: 20px 16px; text-align: center; font-size: 11px; color: var(--t2); }
 @media (min-width: 640px) {
   .stats-bar { overflow-x: visible; }
@@ -649,7 +738,7 @@ footer { display: none; }
 /* section */
 .section { padding: 20px 16px 0; }
 .section-title {
-  font-size: 10px; font-weight: 600; letter-spacing: 1.5px;
+  font-size: 10px; font-weight: 600; letter-spacing: .06em;
   text-transform: uppercase; color: var(--t2);
   margin-bottom: 14px;
   display: flex; align-items: center; gap: 8px;
@@ -669,7 +758,7 @@ footer { display: none; }
 /* sport card (shared base — Ledger & Audit) */
 .sport-card {
   background: var(--bg1); border: 1px solid var(--bd);
-  border-radius: var(--r); padding: 14px 15px;
+  border-radius: var(--r2); padding: 14px 15px;
   position: relative; overflow: hidden;
 }
 .sport-card.v-boost     { border-color: rgba(0,232,127,.28); }
@@ -681,29 +770,29 @@ footer { display: none; }
 /* Ledger sport-card children */
 .sport-card-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .sport-name { font-size: 12px; font-weight: 700; color: var(--t1); }
-.th-badge { font-size: 9px; padding: 2px 9px; border-radius: 100px; font-weight: 600; }
-.th-raised   { background: rgba(255,107,53,.08);  color: var(--orange); border: 1px solid rgba(255,107,53,.2); }
-.th-lowered  { background: rgba(0,232,127,.08);   color: var(--green);  border: 1px solid rgba(0,232,127,.2); }
-.th-default  { background: transparent; color: var(--t2); border: 1px solid var(--bd2); }
+.th-badge { font-size: 10px; padding: 2px 9px; border-radius: 100px; font-weight: 600; }
+.th-raised   { background: rgba(255,107,53,.13);  color: var(--orange); }
+.th-lowered  { background: rgba(0,232,127,.13);   color: var(--green); }
+.th-default  { background: var(--bg3); color: var(--t2); }
 
 .sport-stats { display: flex; gap: 10px; }
 .sport-mini { flex: 1; }
 .sport-mini-v { font-size: 18px; font-weight: 800; line-height: 1; font-family: var(--font-data); }
-.sport-mini-l { font-size: 8px; color: var(--t2); text-transform: uppercase; letter-spacing: .5px; margin-top: 4px; }
+.sport-mini-l { font-size: 10px; color: var(--t2); text-transform: uppercase; letter-spacing: .04em; margin-top: 4px; }
 
 .verdict-strip {
   margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--bd);
   display: flex; justify-content: space-between; align-items: center;
 }
 .verdict-badge {
-  font-size: 9px; font-weight: 700; letter-spacing: .3px; padding: 2px 10px; border-radius: 100px;
+  font-size: 10px; font-weight: 700; letter-spacing: .3px; padding: 2px 10px; border-radius: 100px;
 }
-.vb-boost      { background: rgba(0,232,127,.09);   color: var(--green);  border: 1px solid rgba(0,232,127,.22); }
-.vb-stable     { background: rgba(100,200,100,.07);  color: #60c060;      border: 1px solid rgba(100,200,100,.2); }
-.vb-attention  { background: rgba(255,107,53,.08);   color: var(--orange); border: 1px solid rgba(255,107,53,.2); }
-.vb-suspendu   { background: rgba(251,78,110,.08);   color: var(--red);    border: 1px solid rgba(251,78,110,.22); }
-.vb-insuffisant{ background: transparent;             color: var(--t2);    border: 1px solid var(--bd2); }
-.verdict-t { font-size: 9px; color: var(--t2); font-family: var(--font-data); }
+.vb-boost      { background: rgba(0,232,127,.13);   color: var(--green); }
+.vb-stable     { background: rgba(100,200,100,.13);  color: #60c060; }
+.vb-attention  { background: rgba(255,107,53,.13);   color: var(--orange); }
+.vb-suspendu   { background: rgba(251,78,110,.13);   color: var(--red); }
+.vb-insuffisant{ background: var(--bg3);             color: var(--t2); }
+.verdict-t { font-size: 10px; color: var(--t2); font-family: var(--font-data); }
 .verdict-t-raised { color: var(--orange); font-weight: 700; }
 
 /* ledger table wrapper */
@@ -717,7 +806,7 @@ table { width: 100%; border-collapse: collapse; }
    /system devait s'en défendre à la main (2026-09-09). */
 .tbl-wrap table, .audit-table { min-width: 760px; }
 thead th {
-  font-size: 9px; font-weight: 600; letter-spacing: .8px;
+  font-size: 10px; font-weight: 600; letter-spacing: .04em;
   text-transform: uppercase; color: var(--t2);
   padding: 10px 12px; border-bottom: 1px solid var(--bd);
   background: var(--bg1); text-align: left; white-space: nowrap;
@@ -736,23 +825,23 @@ td { padding: 10px 12px; vertical-align: middle; font-size: 11px; }
 
 .beat {
   display: inline-block; padding: 2px 9px;
-  font-size: 9px; font-weight: 700; border-radius: 100px;
+  font-size: 10px; font-weight: 700; border-radius: 100px;
 }
-.beat-yes { background: rgba(0,232,127,.07);  color: var(--green); border: 1px solid rgba(0,232,127,.2); }
-.beat-no  { background: rgba(251,78,110,.07); color: var(--red);   border: 1px solid rgba(251,78,110,.2); }
+.beat-yes { background: rgba(0,232,127,.13);  color: var(--green); }
+.beat-no  { background: rgba(251,78,110,.13); color: var(--red); }
 
 .mkt {
   display: inline-block; padding: 2px 8px;
-  font-size: 9px; font-weight: 600; border-radius: 100px; white-space: nowrap;
+  font-size: 10px; font-weight: 600; border-radius: 100px; white-space: nowrap;
 }
-.m-ah     { background: rgba(0,232,127,.07);   color: var(--green);  border: 1px solid rgba(0,232,127,.15); }
-.m-ml     { background: rgba(56,189,248,.07);  color: var(--blue);   border: 1px solid rgba(56,189,248,.15); }
-.m-spread { background: rgba(255,107,53,.07);  color: var(--orange); border: 1px solid rgba(255,107,53,.15); }
-.m-total  { background: rgba(167,139,250,.07); color: var(--purple); border: 1px solid rgba(167,139,250,.15); }
+.m-ah     { background: rgba(0,232,127,.13);   color: var(--green); }
+.m-ml     { background: rgba(56,189,248,.13);  color: var(--blue); }
+.m-spread { background: rgba(255,107,53,.13);  color: var(--orange); }
+.m-total  { background: rgba(167,139,250,.13); color: var(--purple); }
 
 .status-closed  { font-size: 10px; color: var(--t2); }
 .status-expired { font-size: 10px; color: var(--t3); font-style: italic; }
-.ts { font-size: 10px; color: var(--t3); white-space: nowrap; font-family: var(--font-data); }
+.ts { font-size: 10px; color: var(--t2); white-space: nowrap; font-family: var(--font-data); }
 
 /* ═══════════════════════════════════════════════
    AUDIT PAGE
@@ -760,11 +849,11 @@ td { padding: 10px 12px; vertical-align: middle; font-size: 11px; }
 
 /* Audit sport-card children */
 .sc-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.sc-name { font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--t2); }
-.sc-badge { font-size: 8px; font-weight: 700; padding: 2px 8px; border-radius: 100px; }
-.sc-badge.perf   { color: var(--green);  background: rgba(0,232,127,.07);  border: 1px solid rgba(0,232,127,.18); }
-.sc-badge.stable { color: var(--yellow); background: rgba(245,197,24,.07);  border: 1px solid rgba(245,197,24,.18); }
-.sc-badge.erosion{ color: var(--orange); background: rgba(255,107,53,.07);  border: 1px solid rgba(255,107,53,.18); }
+.sc-name { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--t2); }
+.sc-badge { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 100px; }
+.sc-badge.perf   { color: var(--green);  background: rgba(0,232,127,.13); }
+.sc-badge.stable { color: var(--yellow); background: rgba(245,197,24,.13); }
+.sc-badge.erosion{ color: var(--orange); background: rgba(255,107,53,.13); }
 
 .sc-spark { display: flex; gap: 2px; align-items: flex-end; height: 28px; margin-bottom: 10px; }
 .sc-spark-bar { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; opacity: .8; }
@@ -773,15 +862,15 @@ td { padding: 10px 12px; vertical-align: middle; font-size: 11px; }
 .sc-stat { flex: 1; text-align: center; padding: 8px 4px; border-right: 1px solid var(--bd); }
 .sc-stat:last-child { border-right: none; }
 .sc-val { font-size: 14px; font-weight: 800; font-family: var(--font-data); }
-.sc-lbl { font-size: 7px; color: var(--t2); margin-top: 3px; text-transform: uppercase; letter-spacing: .8px; }
+.sc-lbl { font-size: 10px; color: var(--t2); margin-top: 3px; text-transform: uppercase; letter-spacing: .04em; }
 
 /* CLV chart */
 .clv-chart {
   background: var(--bg1); border: 1px solid var(--bd);
-  border-radius: var(--r); padding: 14px 16px; margin-bottom: 12px;
+  border-radius: var(--r2); padding: 14px 16px; margin-bottom: 12px;
 }
 .clv-chart-title {
-  font-size: 10px; font-weight: 600; letter-spacing: 1.2px;
+  font-size: 10px; font-weight: 600; letter-spacing: .06em;
   text-transform: uppercase; color: var(--t2); margin-bottom: 14px;
 }
 .chart-bars {
@@ -794,20 +883,20 @@ td { padding: 10px 12px; vertical-align: middle; font-size: 11px; }
 .bar-wrap { height: 72px; display: flex; align-items: flex-end; }
 .bar { width: 40px; min-height: 3px; border-radius: 4px 4px 0 0; }
 .bar-sport { font-size: 16px; }
-.bar-name  { font-size: 8px; color: var(--t2); }
-.bar-n     { font-size: 8px; color: var(--t3); font-family: var(--font-data); }
+.bar-name  { font-size: 10px; color: var(--t2); }
+.bar-n     { font-size: 10px; color: var(--t3); font-family: var(--font-data); }
 .chart-legend {
   margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--bd);
   display: flex; flex-wrap: wrap; gap: 12px;
-  font-size: 9px; color: var(--t2);
+  font-size: 10px; color: var(--t2);
 }
 
 /* thresholds */
 .thresholds {
   background: var(--bg1); border: 1px solid var(--bd);
-  border-radius: var(--r); padding: 12px 16px; margin-bottom: 12px;
+  border-radius: var(--r2); padding: 12px 16px; margin-bottom: 12px;
 }
-.thr-title { font-size: 10px; font-weight: 600; letter-spacing: 1.2px; color: var(--t2); text-transform: uppercase; margin-bottom: 10px; }
+.thr-title { font-size: 10px; font-weight: 600; letter-spacing: .06em; color: var(--t2); text-transform: uppercase; margin-bottom: 10px; }
 .thr-list  { display: flex; flex-wrap: wrap; gap: 10px 20px; }
 .thr-item  { display: flex; align-items: center; gap: 7px; font-size: 11px; }
 .thr-val   { font-weight: 700; font-family: var(--font-data); }
@@ -818,13 +907,13 @@ td { padding: 10px 12px; vertical-align: middle; font-size: 11px; }
 .kpi-card {
   flex: 1; min-width: 100px;
   background: var(--bg1); border: 1px solid var(--bd);
-  border-radius: var(--r); padding: 12px 14px;
+  border-radius: var(--r2); padding: 12px 14px;
   display: flex; flex-direction: column; gap: 4px;
 }
 .kpi-card.primary { border-color: rgba(56,189,248,.25); background: rgba(56,189,248,.03); }
 .kpi-val  { font-size: 22px; font-weight: 800; line-height: 1; font-family: var(--font-data); }
-.kpi-lbl  { font-size: 9px; color: var(--t2); letter-spacing: .5px; text-transform: uppercase; }
-.kpi-sub  { font-size: 10px; color: var(--t3); margin-top: 2px; font-family: var(--font-data); }
+.kpi-lbl  { font-size: 10px; color: var(--t2); letter-spacing: .04em; text-transform: uppercase; }
+.kpi-sub  { font-size: 10px; color: var(--t2); margin-top: 2px; font-family: var(--font-data); }
 .kv-green  { color: var(--green); }
 .kv-yellow { color: var(--yellow); }
 .kv-red    { color: var(--red); }
@@ -838,26 +927,26 @@ td { padding: 10px 12px; vertical-align: middle; font-size: 11px; }
   border: 1px solid rgba(56,189,248,.22); border-radius: 8px;
   color: var(--blue); font-family: var(--font);
   font-size: 11px; font-weight: 600;
-  cursor: pointer; transition: all .15s; white-space: nowrap;
+  cursor: pointer; transition: background-color .15s, border-color .15s; white-space: nowrap;
 }
 #auditBtn:hover { background: rgba(56,189,248,.13); border-color: var(--blue); }
 @media (max-width: 639px) { #auditBtn { display: none; } }
 
 /* section title (audit) */
 .sec-title {
-  font-size: 10px; font-weight: 600; letter-spacing: 1.2px;
+  font-size: 10px; font-weight: 600; letter-spacing: .06em;
   color: var(--t2); text-transform: uppercase; margin-bottom: 10px;
 }
 
 /* audit table wrapper (bordered) */
 .tbl-box {
-  overflow-x: auto; border: 1px solid var(--bd); border-radius: var(--r);
+  overflow-x: auto; border: 1px solid var(--bd); border-radius: var(--r2);
   margin-bottom: 24px;
 }
 
 .audit-table { width: 100%; border-collapse: collapse; min-width: 660px; }
 .audit-table thead th {
-  color: var(--blue); font-size: 9px; letter-spacing: .5px; font-weight: 600;
+  color: var(--blue); font-size: 10px; letter-spacing: .04em; font-weight: 600;
   text-transform: uppercase; padding: 10px 14px;
   border-bottom: 1px solid var(--bd);
   background: var(--bg2); text-align: left; white-space: nowrap;
@@ -868,110 +957,64 @@ td { padding: 10px 12px; vertical-align: middle; font-size: 11px; }
 .audit-table td { padding: 9px 14px; vertical-align: middle; font-size: 11px; }
 
 .status-badge {
-  font-size: 9px; font-weight: 700; padding: 2px 9px; border-radius: 100px;
+  font-size: 10px; font-weight: 700; padding: 2px 9px; border-radius: 100px;
   letter-spacing: .3px; text-transform: uppercase;
 }
-.st-closed { color: var(--green); background: rgba(0,232,127,.06); border: 1px solid rgba(0,232,127,.15); }
-.st-other  { color: var(--t2);    background: var(--bg2);          border: 1px solid var(--bd); }
+.st-closed { color: var(--green); background: rgba(0,232,127,.13); }
+.st-other  { color: var(--t2);    background: var(--bg3); }
 
 /* ═══════════════════════════════════════════════
-   WORLD CUP PAGE
-   ═══════════════════════════════════════════════ */
+   TABLEAUX RESSERRÉS — /performance et /wiz
+   ═══════════════════════════════════════════════
+   UNE définition : ces règles étaient recopiées dans les deux gabarits et
+   auraient divergé à la première retouche (esprit de la règle n°6). Un
+   gabarit ne garde en ligne que ce qui lui est propre. */
+.sec-hdr {
+  font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--t2);
+  padding: 16px 16px 8px; display: flex; align-items: center; gap: 8px; white-space: nowrap;
+}
+.sec-hdr::after { content: ''; flex: 1; height: 1px; background: var(--bd); min-width: 12px; }
+.sec-hdr em { color: var(--blue); font-style: normal; font-family: var(--font-data); overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 640px) { .sec-hdr { padding: 20px 24px 10px; } }
 
-.wc-banner {
-  border: 1px solid var(--gold-bd);
-  border-radius: var(--r);
-  background: linear-gradient(90deg, rgba(245,197,24,.03) 0%, rgba(245,197,24,.07) 50%, rgba(245,197,24,.03) 100%);
-  padding: 12px 16px; margin-bottom: 12px;
-  display: flex; align-items: center; flex-wrap: wrap;
-  gap: 8px;
-  font-size: 10px; font-weight: 600; letter-spacing: .8px;
+/* Pas de largeur minimale, donc jamais de défilement horizontal ; le libellé
+   (match, ligue) est la seule colonne qui s'étire. */
+.tbl-outer { padding: 0 12px 14px; }
+@media (min-width: 640px) { .tbl-outer { padding: 0 24px 22px; } }
+/* `min-width: 0` : predator.css posait `table { min-width: 760px }` sans
+   sélecteur ; hérité ici, il coupait Unités et G–P hors de l'écran sur
+   téléphone (capture opérateur 2026-09-09). La règle est depuis scopée au
+   ledger et à l'audit ; ce plancher explicite reste la garantie locale
+   (gardien : tests/test_perf_page.py). */
+.perf-table { width: 100%; min-width: 0; border-collapse: collapse; table-layout: auto; }
+.perf-table thead th {
+  font-size: 10px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--t2);
+  padding: 6px 6px; border-bottom: 1px solid var(--bd); background: var(--bg1); text-align: left; white-space: nowrap;
 }
-.wc-trophy { font-size: 18px; line-height: 1; flex-shrink: 0; }
-.wc-title  { color: var(--gold); font-weight: 800; }
-.wc-sep    { color: var(--t3); }
-.wc-loc    { color: var(--t2); }
-.wc-alpha  {
-  color: var(--gold); background: rgba(245,197,24,.09);
-  border: 1px solid var(--gold-bd); border-radius: 100px; padding: 2px 10px;
-}
-.wc-standby { color: var(--t2); }
-.wc-cd-wrap {
-  margin-left: auto; display: flex; align-items: center; gap: 6px;
-  font-size: 10px; color: var(--t2); flex-shrink: 0;
-}
-.wc-cd-num { color: var(--gold); font-size: 11px; font-weight: 700; font-family: var(--font-data); }
-
-/* group filter pills */
-.group-filter {
-  display: flex; gap: 6px; margin-bottom: 14px;
-  overflow-x: auto; padding-bottom: 2px; scrollbar-width: none;
-}
-.group-filter::-webkit-scrollbar { display: none; }
-.gf {
-  flex-shrink: 0; padding: 4px 14px;
-  border: 1px solid var(--bd2); border-radius: 100px;
-  background: none; color: var(--t2);
-  font-family: var(--font); font-size: 10px; font-weight: 600;
-  cursor: pointer; transition: all .15s;
-}
-.gf.active { border-color: var(--gold); color: var(--gold); background: rgba(245,197,24,.07); }
-.gf:hover  { border-color: var(--t2); color: var(--t1); }
-
-/* accordion groups */
-.grp-accordion { margin-bottom: 8px; }
-.grp-header {
-  display: flex; align-items: center; gap: 8px;
-  padding: 9px 13px; cursor: pointer;
-  border: 1px solid rgba(245,197,24,.14);
-  border-radius: var(--r);
-  background: rgba(245,197,24,.02);
-  user-select: none; -webkit-user-select: none; transition: background .12s;
-}
-.grp-header:active { background: rgba(245,197,24,.06); }
-.grp-label { font-size: 10px; font-weight: 700; letter-spacing: 2px; color: var(--gold2); text-transform: uppercase; flex: 1; }
-.grp-count {
-  font-size: 10px; color: var(--t2);
-  background: var(--bg2); border: 1px solid var(--bd2); border-radius: 100px;
-  padding: 1px 8px; font-family: var(--font-data);
-}
-.grp-best { font-size: 10px; font-weight: 700; color: var(--gold); font-family: var(--font-data); }
-.grp-arrow { font-size: 10px; color: var(--t3); transition: transform .18s; }
-.grp-accordion.open .grp-arrow { transform: rotate(90deg); }
-.grp-body { display: none; padding-top: 6px; }
-.grp-accordion.open .grp-body { display: block; }
-
-/* WC empty state */
-.wc-empty {
-  text-align: center; padding: 60px 20px 40px;
-  color: var(--t2); font-size: 12px; line-height: 2.4;
-}
-.wc-empty-trophy { font-size: 52px; margin-bottom: 18px; display: block; filter: drop-shadow(0 0 24px rgba(245,197,24,.28)); }
-.wc-empty-title  { font-size: 14px; font-weight: 800; letter-spacing: 1.5px; color: var(--gold); margin-bottom: 8px; }
-.wc-cd-big { font-size: 36px; font-weight: 800; color: var(--gold); letter-spacing: 2px; margin: 14px 0 4px; font-family: var(--font-data); }
-.wc-cd-sub { font-size: 10px; color: var(--t3); letter-spacing: 1px; }
-.wc-cd-note {
-  font-size: 10px; color: var(--t3); margin-top: 22px;
-  max-width: 320px; margin-left: auto; margin-right: auto; line-height: 1.9;
-}
-
-/* ═══════════════════════════════════════════════
-   UTILITIES
-   ═══════════════════════════════════════════════ */
-.group-sep {
-  font-size: 9px; font-weight: 600; letter-spacing: 2px;
-  text-transform: uppercase; color: var(--gold2);
-  margin: 14px 0 7px;
-  display: flex; align-items: center; gap: 8px;
-}
-.group-sep::after { content: ''; flex: 1; height: 1px; background: rgba(245,197,24,.12); }
+.perf-table thead th.num, .perf-table td.num { text-align: right; font-family: var(--font-data); white-space: nowrap; }
+.perf-table tbody tr { border-bottom: 1px solid var(--bd); }
+.perf-table tbody tr:last-child { border-bottom: none; }
+.perf-table td { padding: 6px 6px; vertical-align: middle; font-size: 12px; line-height: 1.3; }
+/* Seule colonne qui s'étire : pas de `width:100%` (il poussait Unités et
+   G–P hors de l'écran sur 390 px), les autres cellules sont nowrap. */
+.perf-table td.lbl { color: var(--t1); word-break: break-word; }
+.perf-table td.rate { font-weight: 700; white-space: nowrap; font-family: var(--font-data); }
+/* Intervalle de Wilson : une information exigée (règle n°7), donc en --t2. */
+.ci { display: block; color: var(--t2); font-size: 10px; font-family: var(--font-data); font-weight: 400; margin-top: 1px; }
+.pos { color: var(--green); font-weight: 700; } .neg { color: var(--red); font-weight: 700; }
+.gp { white-space: nowrap; font-family: var(--font-data); font-size: 11px; }
+.h-match { color: var(--t1); font-weight: 700; }
+.h-sub { color: var(--t2); font-size: 10px; margin-top: 1px; }
+.h-sub b { color: var(--t1); font-weight: 600; }
+.perf-empty { text-align: center; padding: 60px 20px; color: var(--t2); font-size: 12px; }
+.perf-empty-icon { font-size: 32px; color: var(--bd3); margin-bottom: 14px; }
 
 /* ── Toast notification ────────────────────────── */
 #toast {
   position: fixed; bottom: calc(76px + var(--sbot));
   left: 50%; transform: translateX(-50%) translateY(20px);
   background: var(--bg3); border: 1px solid var(--bd2);
-  border-radius: 24px; padding: 10px 20px;
+  border-radius: var(--pill); padding: 10px 20px;
   font-size: 13px; font-weight: 500; color: var(--t1);
   white-space: nowrap; z-index: 200;
   box-shadow: 0 8px 32px rgba(0,0,0,.5);

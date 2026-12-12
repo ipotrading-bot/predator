@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#38BDF8">
+<meta name="theme-color" content="#030305">
+<meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -20,12 +21,11 @@
 <style>
 .wrap { max-width: 960px; }
 .nav-logo { color: var(--blue); }
-.nav-logo img { filter: drop-shadow(0 0 8px rgba(56,189,248,.35)); }
 .nav-pages a.on, .bnav a.on { color: var(--blue); }
 .page-hdr { margin-bottom: 14px; border-bottom: none; background: transparent; padding-left: 0; padding-right: 0; }
-.page-title { color: var(--blue); font-size: 15px; letter-spacing: 1.5px; }
+.page-title { color: var(--blue); font-size: 15px; letter-spacing: .06em; }
 .page-sub { font-size: 10px; color: var(--t2); margin-top: 5px; }
-.audit-note { font-size: 10px; color: var(--t3); background: rgba(56,189,248,.07); border: 1px solid rgba(56,189,248,.15); border-radius: 6px; padding: 8px 12px; margin-bottom: 14px; }
+.audit-note { font-size: 10px; color: var(--t2); background: rgba(56,189,248,.09); border-radius: var(--r-s); padding: 8px 12px; margin-bottom: 14px; }
 </style>
 </head>
 <body>
@@ -156,7 +156,7 @@
       </div>
 
       {% if d.tiers %}
-      <div style="display:flex;gap:4px;margin-top:6px;font-size:9px">
+      <div style="display:flex;gap:4px;margin-top:6px;font-size:10px">
         {% if d.tiers.HIGH_VALUE %}<span style="color:var(--green);background:rgba(0,224,58,.1);padding:1px 5px;border-radius:3px">H:{{ d.tiers.HIGH_VALUE }}</span>{% endif %}
         {% if d.tiers.VALUE %}<span style="color:var(--yellow);background:rgba(250,204,21,.1);padding:1px 5px;border-radius:3px">V:{{ d.tiers.VALUE }}</span>{% endif %}
         {% if d.tiers.LOW_VALUE %}<span style="color:var(--t2);background:rgba(255,255,255,.05);padding:1px 5px;border-radius:3px">L:{{ d.tiers.LOW_VALUE }}</span>{% endif %}
@@ -164,7 +164,7 @@
       {% endif %}
 
       {% if d.avg_clv is defined %}
-      <div style="margin-top:6px;font-size:9px;color:var(--t3);border-top:1px solid var(--border);padding-top:4px">
+      <div style="margin-top:6px;font-size:10px;color:var(--t3);border-top:1px solid var(--bd);padding-top:4px">
         CLV: <span style="color:{% if d.avg_clv >= 0 %}var(--green){% else %}var(--red){% endif %}">{{ '+' if d.avg_clv > 0 else '' }}{{ '%.1f'|format(d.avg_clv) }}%</span>
         &nbsp;&middot;&nbsp; Hit: <span>{{ d.hit_rate }}%</span>
         &nbsp;&middot;&nbsp; n={{ d.clv_count }}

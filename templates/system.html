@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#00E87F">
+<meta name="theme-color" content="#030305">
+<meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -30,6 +31,11 @@
    reste la garantie locale, avec :where() pour ne pas peser plus lourd que
    les classes Tailwind. */
 :where(#sbc-root) table { min-width: 0; }
+/* Les boutons du calculateur ne posent ni fond ni bordure propres (le reset
+   de Tailwind n'est pas dans system.css) : ils sortaient avec le fond du
+   navigateur — BLANC sur page sombre. :where() pour que le style en ligne
+   et les classes gardent la main. */
+:where(#sbc-root) button { background: none; border: 0; color: inherit; font: inherit; }
 #sbc-root input, #sbc-root select { color-scheme: dark; }
 #sbc-root input:focus, #sbc-root select:focus { outline: none; border-color: var(--purple) !important; }
 /* Barre de résultat mobile : le net vit sous le pouce pendant la saisie,
@@ -38,7 +44,7 @@
   background: rgba(3,3,5,.94); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
   border-top: 1px solid var(--bd); display: flex; justify-content: space-around; padding: 8px 12px; }
 .sys-bar div { text-align: center; }
-.sys-bar .l { font-size: 8.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--t2); font-weight: 600; }
+.sys-bar .l { font-size: 10px; letter-spacing: .03em; text-transform: uppercase; color: var(--t2); font-weight: 600; }
 .sys-bar .v { font-size: 15px; font-weight: 800; font-family: var(--font-data); line-height: 1.2; }
 @media (min-width: 1024px) { .sys-bar { display: none; } }
 </style>

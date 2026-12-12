@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#00E87F">
+<meta name="theme-color" content="#030305">
+<meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -25,33 +26,11 @@
 .page-hdr { padding: 14px 16px 0; }
 @media (min-width: 640px) { .page-hdr { padding: 18px 24px 0; } }
 
-.sec-hdr { font-size: 10px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: var(--t2);
-  padding: 16px 16px 8px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.sec-hdr::after { content: ''; flex: 1; height: 1px; background: var(--bd); min-width: 12px; }
-.sec-hdr em { color: var(--blue); font-style: normal; font-family: var(--font-data); }
-@media (min-width: 640px) { .sec-hdr { padding: 20px 24px 10px; } }
-
-/* Mêmes tableaux resserrés que /performance : aucune largeur minimale, la
-   colonne du libellé est la seule qui s'étire. */
-.tbl-outer { padding: 0 12px 14px; }
-@media (min-width: 640px) { .tbl-outer { padding: 0 24px 22px; } }
-.perf-table { width: 100%; min-width: 0; border-collapse: collapse; table-layout: auto; }
-.perf-table thead th { font-size: 8.5px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: var(--t2);
-  padding: 6px 6px; border-bottom: 1px solid var(--bd); background: var(--bg1); text-align: left; white-space: nowrap; }
-.perf-table thead th.num, .perf-table td.num { text-align: right; font-family: var(--font-data); white-space: nowrap; }
-.perf-table tbody tr { border-bottom: 1px solid var(--bd); }
-.perf-table tbody tr:last-child { border-bottom: none; }
-.perf-table td { padding: 6px 6px; vertical-align: top; font-size: 12px; line-height: 1.3; }
-.perf-table td.lbl { color: var(--t1); word-break: break-word; }
-.perf-table td.rate { font-weight: 700; white-space: nowrap; font-family: var(--font-data); }
-.ci { display: block; color: var(--t3); font-size: 8.5px; font-family: var(--font-data); font-weight: 400; margin-top: 1px; }
-.pos { color: var(--green); font-weight: 700; } .neg { color: var(--red); font-weight: 700; }
-.gp { white-space: nowrap; font-family: var(--font-data); font-size: 11px; }
+/* .sec-hdr, .tbl-outer, .perf-table, .ci, .pos/.neg, .gp, .h-match, .h-sub,
+   .perf-empty : predator.css (communs avec /performance). Ici, les lignes
+   s'ouvrent : le contenu s'aligne en haut. */
+.perf-table td { vertical-align: top; }
 .wz-n { font-family: var(--font-data); font-weight: 700; color: var(--t1); margin-left: 8px; }
-
-.h-match { color: var(--t1); font-weight: 700; }
-.h-sub { color: var(--t3); font-size: 10px; margin-top: 1px; }
-.h-sub b { color: var(--t2); font-weight: 600; }
 
 /* Page EXPLIQUÉE (demande opérateur du 2026-12-04) : sous chaque pari, la
    phrase du verdict, puis chaque information en clair — son titre, si elle
@@ -65,11 +44,9 @@ details.wz > summary::-webkit-details-marker { display: none; }
 .wz-f { margin-bottom: 9px; }
 .wz-f:last-child { margin-bottom: 2px; }
 .wz-ft { font-size: 11.5px; font-weight: 700; color: var(--t1); line-height: 1.4; }
-.wz-fe { font-weight: 600; font-size: 10.5px; color: var(--t3); }
+.wz-fe { font-weight: 600; font-size: 10.5px; color: var(--t2); }
 .wz-fe.pos { color: var(--green); } .wz-fe.neg { color: var(--red); }
 .wz-fx { font-size: 12px; line-height: 1.5; color: var(--t2); margin-top: 1px; }
-.perf-empty { text-align: center; padding: 60px 20px; color: var(--t2); font-size: 12px; }
-.perf-empty-icon { font-size: 32px; color: var(--bd2); margin-bottom: 14px; }
 </style>
 </head>
 <body>

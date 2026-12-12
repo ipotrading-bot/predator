@@ -6411,6 +6411,54 @@ une valeur périmée dans la table gagne quand même.
 
 ## Dashboard et base
 
+### Le navigateur réécrivait les couleurs : l'opérateur ne voyait pas ce qui était codé (2026-12-12)
+
+Symptôme (capture du téléphone de l'opérateur, Brave Android, session de
+modernisation de l'interface) : « TOTAL », « HCAP », « vu 12:50 », « matchs »
+et le nom de la LIGUE sortaient plus CLAIRS que le nom du match. Dans
+`api/static/css/predator.css` ces textes étaient en `--t3`, le gris le plus
+sombre.
+
+Cause : aucun des six gabarits ne déclarait `color-scheme: dark` (ni balise
+meta, ni `:root`) ; le mode nuit du navigateur réécrit alors les textes
+sombres en clair. Et les deux gris étaient illisibles tels que codés.
+
+MESURÉ le 2026-12-12 : `--t3: #252838` sur `--bg1: #0b0b12` = contraste
+1,3:1 ; `--t2: #565a7a` = 2,9:1. Rendu local brut (Chromium sans mode nuit,
+360 px, données de production) : les mêmes libellés y sont quasi invisibles,
+à l'inverse de la capture. Ce que l'opérateur voyait n'était écrit nulle
+part et changeait d'un navigateur à l'autre.
+
+Fait : `color-scheme: dark` déclaré (meta dans les six gabarits + `:root`) ;
+`--t2` à `#8E93B5` (6,5:1), `--t3` à `#5F6488` (3,4:1) ; les informations
+utiles posées en `--t3` (type de marché, âge de la cote, compteurs,
+intervalle de Wilson `.ci`) passées en `--t2` ; `theme-color` et manifeste de
+`#00E87F` à `#030305` (le fond). Même lot, dispositions inchangées : traits
+translucides, badges et puces en aplat, halos néon retirés, icônes dessinées
+(`.ic`, masques CSS) à la place des glyphes `▶ ⚠ 🎯 ↻` dont le dessin
+dépendait de la police du téléphone, plancher de 10 px, `.perf-table` /
+`.sec-hdr` définis une seule fois dans predator.css (ils étaient recopiés
+dans performance.html et wiz.html). `DASHBOARD_VERSION` 10.8 → 10.9.
+Deux défauts anciens corrigés au passage : les boutons du calculateur
+/system sortaient avec le fond BLANC du navigateur (system.css n'embarque pas
+le reset de Tailwind) ; la poignée de la fiche mobile s'affichait aussi sur
+grand écran (la règle de base venait après la media query et l'écrasait).
+
+Pas fait : `assets/system.jsx` non retouché (pas de reconstruction) ;
+l'entrée de la fiche est animée en CSS pur, le JS pose toujours
+`style.display` parce que `softReload` le lit ; les emoji de sport restent
+(table injectée, règle n°6). **À VÉRIFIER après déploiement** : le rendu sur
+le téléphone de l'opérateur, mode nuit activé puis désactivé — non mesuré.
+
+⚠️ Ne jamais retirer `color-scheme: dark`. Ne jamais poser une information
+utile en `--t3`. Ne pas remettre `font-variant-numeric: tabular-nums` sur
+`body` : la variante tabulaire d'Inter élargit aussi le trait d'union
+(« Nancy - Lorraine ») ; elle est limitée aux compteurs.
+
+Gardien : `tests/test_charte_visuelle.py` (thème déclaré, contraste CALCULÉ
+des jetons, plancher 10 px, icônes dessinées, barre d'état = fond) et
+`tests/test_perf_page.py::test_les_tableaux_ne_heritent_plus_de_la_largeur_minimale_du_ledger`.
+
 ### La fonction tournait sur un autre continent que la base (2026-11-28)
 
 Symptôme (plainte opérateur du 2026-11-28) : « Predator est lent au
