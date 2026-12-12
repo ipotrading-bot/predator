@@ -112,7 +112,19 @@ def _persister_resume(sb, lignes: list[str], now: str) -> bool:
 SPORT_DEFAULTS: dict[str, float] = {
     "soccer":      1.2,   # WC + Copa Lib + MLS + Brasileirão + Amicaux — abaissé pour capturer plus de signaux
     "basketball":  1.5,   # NBA Finals — abaissé ; prob gate 0.65 bloquait tous les signaux
-    "hockey":      2.0,   # NHL Cup Finals
+    # Hockey à 1,5 % — DÉCISION OPÉRATEUR du 2026-12-12 (« ok appliquer 1,5 »,
+    # après « je n'ai pas beaucoup les signaux de nfl et hockey ainsi que
+    # tennis »). Mesuré sur 247 scans standard (11-18 → 12-12) : 439 paris
+    # distincts refusés sur leur EV, UN SEUL entre 1,5 et 2,0 % — le gain est
+    # d'environ un pari par mois, le frein est le prix de 1xbet (EV médian
+    # −5 %). Ce qui autorise la tranche : envoyés à 1,5–2,0 % d'EV, tous
+    # sports, post-époque — 179-114, 61 % [IC95 55–66] pour un point mort à
+    # 57 % (n=293). Le DÉFAUT et non une clé meta : 18 réglés < _MIN_SAMPLES,
+    # compute_and_save retirerait tout seuil posé. 1,5 est EV_EDGE_FLOOR : on
+    # ne descend pas plus bas (les refus de justesse sous la barre font 30-22,
+    # −2,9 u au 12-12 — verdict à 150 réglés ou au 2027-01-31, core/constants).
+    # Perte prouvée → _THRESHOLD_MAX, par _verdict_seuil, sans personne.
+    "hockey":      1.5,
     "baseball":    2.0,   # MLB + KBO + NPB — lag timezone documenté
     "rugbyleague": 2.0,   # NRL
     "aussierules": 2.0,   # AFL
@@ -137,13 +149,20 @@ SPORT_DEFAULTS: dict[str, float] = {
     "euroleague_basketball": 2.0,
     # Phase 3 (2026-08-22) — NCAAF + tennis majeur, même prudence.
     "college_football":      2.0,
-    # Tennis : le défaut RESTE 2,0. `meta.threshold_tennis = 1.5` a été posé
-    # à la main le 2026-11-17 sur décision opérateur — la valeur que
-    # _verdict_seuil rendait déjà (« gain prouvé » : 44 réglés, 73 % [IC95
-    # 58–84] pour un point mort à 55 %) et que _mouvement_permis retenait
-    # encore 13 réglés. Poser la cible elle-même ne rejoue aucun cliquet :
-    # _poser_ou_retirer ne touche pas un seuil déjà à sa cible.
-    "tennis":                2.0,
+    # Tennis à 1,5 % PAR DÉFAUT — DÉCISION OPÉRATEUR du 2026-12-12. Le 11-17
+    # il avait fait poser `meta.threshold_tennis = 1.5` à la main, le défaut
+    # restant à 2,0 : l'audit du 12-07 l'a RETIRÉ (verdict passé de « gain » à
+    # « neutre » pour deux paris — Wilson bas 56 % contre un point mort à
+    # 57 %, n=57), le verdict est redevenu « gain » le 12-12 (n=59) et la
+    # règle des 20 réglés neufs gelait alors le seuil à 2,0 jusqu'à ~77
+    # réglés. Une clé meta à la cible d'un verdict vit et meurt avec ce
+    # verdict ; une décision opérateur se pose dans le DÉFAUT (comme la NFL).
+    # Même mesure que le hockey ci-dessus : tranche 1,5–2,0 % à 61 % [IC95
+    # 55–66], point mort 57 % (n=293) ; tennis envoyé : 69 % [IC95 57–80],
+    # point mort 57 % (n=59). Un « gain prouvé » posera 1,0 en meta : sans
+    # effet, EV_EDGE_FLOOR borne au chargement
+    # (run_engine._segment_min_edge). Perte prouvée → 6,0.
+    "tennis":                1.5,
 }
 _THRESHOLD_MIN = 1.0   # Floor soccer — permet de capter amicaux et WC avec petit edge
 _THRESHOLD_MAX = 6.0   # Hard cap — et seuil posé sur une PERTE PROUVÉE (voir _cible_seuil)

@@ -12,6 +12,12 @@ toujours pauvre ».
 
 Gardés ici : les deux valeurs, le plancher du moteur, et le fait qu'un seuil
 posé à sa cible n'est ni réécrit ni retiré.
+
+AMENDÉ le 2026-12-12 : la clé tennis posée à la main a été retirée par l'audit
+du 12-07 (verdict redevenu neutre), et l'opérateur a fait passer les DÉFAUTS
+du tennis et du hockey à 1,5 — voir tests/test_seuils_decision_2026_12_12.py.
+Le point 1 ci-dessus est donc de l'histoire ; restent gardés ici la NFL et la
+mécanique de `_poser_ou_retirer`.
 """
 from core import learning_layer as ll
 from core.constants import EV_EDGE_FLOOR
@@ -26,13 +32,15 @@ class TestNFL:
         assert ll._cible_seuil("neutre", ll.SPORT_DEFAULTS["americanfootball"]) is None
 
     def test_les_sports_voisins_ne_bougent_pas(self):
-        for sport in ("hockey", "tennis", "mma", "euroleague_basketball"):
+        # hockey et tennis sont passés à 1,5 le 2026-12-12 (décision opérateur).
+        for sport in ("mma", "euroleague_basketball"):
             assert ll.SPORT_DEFAULTS[sport] == 2.0
 
 
 class TestTennis:
-    def test_la_valeur_posee_est_la_cible_du_gain_prouve(self):
-        assert ll._cible_seuil("gain", ll.SPORT_DEFAULTS["tennis"]) == 1.5
+    def test_la_valeur_posee_etait_la_cible_du_gain_prouve(self):
+        """Le 11-17 le défaut valait 2,0 : la cible d'un gain prouvé était 1,5."""
+        assert ll._cible_seuil("gain", 2.0) == 1.5
 
     def test_un_seuil_deja_a_sa_cible_nest_ni_reecrit_ni_retire(self):
         """Le posé à la main ne rejoue aucun cliquet : aucune écriture, et la

@@ -4694,6 +4694,40 @@ même façon pour tous les segments ne dit rien d'un segment** : la lire contre
 sa moyenne commune. Gardiens : `tests/test_seuils_sans_cliquet.py`,
 `tests/test_ecart_sharp.py`, `tests/test_incident_2026_09_15.py::TestCliquet`.
 
+### Le seuil tennis décidé par l'opérateur, défait par l'audit trois semaines plus tard (2026-12-12)
+
+Symptôme : « je n'ai pas beaucoup les signaux de nfl et hockey ainsi que
+tennis ». Les logs de scan affichaient `tennis=2.00%` depuis le 12-07, alors
+que l'opérateur avait fait poser `meta.threshold_tennis = 1.5` le 11-17.
+`ops.py status` n'en disait rien : sa section « Seuils » est vide quand aucune
+clé n'est posée.
+
+Cause : la clé avait été posée À LA CIBLE du verdict du moment (« gain
+prouvé » → défaut − 0,5). L'audit du 12-07 a rendu « neutre » — Wilson bas
+56 % contre un point mort à 57 %, n=57 — et `_poser_ou_retirer` a retiré la
+clé, comme prévu pour un seuil appris. Deux paris plus tard (12-12, n=59) le
+verdict était de nouveau « gain », mais la règle des 20 réglés neufs gelait le
+seuil à 2,0 jusqu'à ~77 réglés. Rien n'a dysfonctionné : une décision
+opérateur avait été rangée là où vit un seuil APPRIS.
+
+Mesure (247 scans standard, 11-18 → 12-12, paris distincts refusés sur leur
+EV, meilleur EV vu) : tennis 451 refusés dont 0 entre 1,5 et 2,0 % ; hockey
+439 dont 1 ; NFL 256 dont 0 au-dessus de 1,0 %. Le frein est le prix de 1xbet
+(EV médian −3 à −5 %), pas la barre. Ce que vaut la tranche : envoyés à
+1,5–2,0 % d'EV, tous sports, post-époque — 179-114, 61 % [IC95 55–66] pour un
+point mort à 57 %, +15,3 u (n=293). Sous 1,5 %, les refus de justesse font
+30-22, −2,9 u : le plancher `EV_EDGE_FLOOR` ne bouge pas.
+
+Correctif (décision opérateur, « ok appliquer 1,5 ») : `SPORT_DEFAULTS` du
+tennis et du hockey à 1,5 — le défaut, pas une clé meta. Un verdict neutre
+retombe désormais sur 1,5 ; une perte prouvée remonte toujours seule à 6,0.
+
+À retenir : **une clé `threshold_*` appartient au mécanisme, qui la retire dès
+que son verdict change ; une décision opérateur sur un seuil se pose dans
+`SPORT_DEFAULTS`**. Et pour connaître le seuil réellement appliqué, lire la
+ligne `Dynamic thresholds` du log de scan, pas la table `meta`. Gardien :
+`tests/test_seuils_decision_2026_12_12.py`.
+
 ### Audit général du 2026-10-29 : jumeaux sans date, retournement d'exchange, nul NFL, droits publics, taxe
 
 Demande opérateur : « auditer le code, les principes, les mécanismes, les
