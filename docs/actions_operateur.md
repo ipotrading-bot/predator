@@ -388,17 +388,37 @@ avoir.
 ## 6bis. Couche IA retirée — secrets IA à SUPPRIMER (2026-12-13)
 
 Le routeur IA (`core/ai_router.py`) et `ops.py ai` sont retirés sur ta
-décision (INCIDENTS.md, « Couche IA »). Plus rien ne lit ces secrets ; rien
-n'a été supprimé de ton côté :
+décision (INCIDENTS.md, « Couche IA »). Plus rien ne lit ces secrets.
 
-    GEMINI_API_KEY, NEBIUS_API_KEY, OPENROUTER_API_KEY, NVIDIA_NIM_API_KEY,
-    OVH_AI_API_KEY, OLLAMA_API_KEY, COHERE_API_KEY, MODELSCOPE_API_KEY,
-    MISTRAL_API_KEY, OLLAMA_SEARCH_KEY
+Fait le 2026-12-13 :
 
-Là où ils sont posés : GitHub (`ops.py secrets-prune` liste ceux qu'un
-workflow a lus un jour), Vercel (`ops.py vercel env del <NOM>`),
-`app_secrets` (`ops.py supabase secrets del <NOM>`), ton fichier de
-credentials local.
+- `app_secrets` : `OLLAMA_SEARCH_KEY` supprimée. Il n'y reste que
+  `BSD_API_KEY`, `ODDS_API_IO_KEY`, `ODDS_API_KEY` et `ODDS_API_KEYS`.
+- Vercel : vérifié, aucune clé IA n'y est posée.
+
+**Reste à faire de TON côté : les secrets GitHub Actions.** Ni le
+Codespace (403) ni `GH_TOKEN` (401) n'ont le droit de les supprimer. Sur
+une machine où `gh auth status` montre ton compte (un 404 veut dire « déjà
+absent », ce n'est pas un échec) :
+
+    for k in CHUTES_API_KEY COHERE_API_KEY GEMINI_API_KEY GEMINI_API_KEY_ALT \
+      GEMINI_API_KEY_AUDIT GROQ_API_KEY GROQ_API_KEY_2 GROQ_API_KEY_3 \
+      GROQ_API_KEY_4 GROQ_API_KEY_5 MISTRAL_API_KEY MODELSCOPE_API_KEY \
+      NEBIUS_API_KEY NVIDIA_NIM_API_KEY OLLAMA_API_KEY OPENROUTER_API_KEY \
+      OVH_AI_API_KEY PERPLEXITY_API_KEY SAMBANOVA_API_KEY SCALEWAY_API_KEY \
+      SILICONFLOW_API_KEY TAVILY_API_KEY UPSTAGE_API_KEY ZHIPU_API_KEY; do
+      gh secret delete "$k" --repo ipotrading-bot/predator
+    done
+
+Ou, depuis le site : Settings → Secrets and variables → Actions, supprimer
+ces noms un par un.
+
+La liste vient de `python scripts/ops.py secrets-prune`, qui calcule les
+secrets qu'un workflow a lus un jour et qu'aucun ne lit plus. Ici, on n'en
+garde que les clés d'IA. Les autres orphelins de cette liste (relais,
+proxies, `NEWS_API_KEY`, `RAPIDAPI_KEY`, Cloudflare,
+`VERCEL_URL`) ne sont pas des clés IA : ils sont laissés à ta décision.
+Retire aussi ces noms de ton fichier de credentials local.
 
 ## Le goulot qui suivait — CLOS le 2026-09-03
 
