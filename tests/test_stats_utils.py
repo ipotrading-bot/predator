@@ -1,12 +1,12 @@
 """
 tests/test_stats_utils.py — core/stats_utils.py (Task 4): Wilson CI,
-tax-adjusted breakeven probability, Brier score, calibration buckets.
+tax-adjusted breakeven probability, Brier score. (`bucket_predictions`,
+sans lecteur de production, est retirée le 2026-12-13 avec ses tests.)
 """
 import pytest
 
 from core.stats_utils import (
     brier_score,
-    bucket_predictions,
     p_breakeven,
     wilson_ci,
 )
@@ -73,11 +73,11 @@ class TestPBreakeven:
         assert ev_nette > 0
 
     def test_higher_odds_need_lower_win_probability_to_break_even(self):
-        assert p_breakeven(2.0) > p_breakeven(4.0)
+        assert p_breakeven(2.0, tax_rate=0.20) > p_breakeven(4.0, tax_rate=0.20)
 
     def test_invalid_odds_returns_certainty(self):
-        assert p_breakeven(1.0) == 1.0
-        assert p_breakeven(0.5) == 1.0
+        assert p_breakeven(1.0, tax_rate=0.0) == 1.0
+        assert p_breakeven(0.5, tax_rate=0.0) == 1.0
 
 
 class TestBrierScore:
@@ -92,30 +92,3 @@ class TestBrierScore:
 
     def test_empty_predictions_returns_none(self):
         assert brier_score([]) is None
-
-
-class TestBucketPredictions:
-    def test_splits_into_correct_buckets(self):
-        preds = [(0.55, 1), (0.65, 0), (0.72, 1), (0.85, 1)]
-        buckets = bucket_predictions(preds)
-        assert buckets["50-60%"]["n"] == 1
-        assert buckets["60-70%"]["n"] == 1
-        assert buckets["70-80%"]["n"] == 1
-        assert buckets["80-100%"]["n"] == 1
-
-    def test_empty_bucket_reports_none_not_crash(self):
-        preds = [(0.55, 1)]
-        buckets = bucket_predictions(preds)
-        assert buckets["80-100%"]["n"] == 0
-        assert buckets["80-100%"]["win_rate"] is None
-
-    def test_detects_overconfidence_within_a_bucket(self):
-        # All "80%+ confident" picks that only win half the time — a
-        # miscalibration a plain aggregate win rate could hide if mixed
-        # with genuinely strong lower-confidence picks elsewhere.
-        preds = [(0.85, 1), (0.85, 0), (0.85, 1), (0.85, 0)]
-        buckets = bucket_predictions(preds)
-        b = buckets["80-100%"]
-        assert b["win_rate"] == 0.5
-        assert b["avg_predicted"] == pytest.approx(0.85)
-        assert b["win_rate"] < b["avg_predicted"]

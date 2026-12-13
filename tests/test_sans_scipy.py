@@ -54,8 +54,8 @@ class TestLaDependanceEstReellementPartie:
     def test_aucun_module_nimporte_scipy(self):
         """Sur l'AST, pas sur le texte : un commentaire a le droit d'expliquer
         POURQUOI scipy a été retiré — c'est même l'intérêt des docstrings de
-        `tax_engine`. Même parti pris que pour les modèles IA morts nommés en
-        commentaire (tests/test_ai_router.py)."""
+        `tax_engine`. Même parti pris que pour les noms de modèles IA
+        (tests/test_ia_retiree.py)."""
         coupables = []
         for chemin in _modules_du_depot():
             arbre = ast.parse(chemin.read_text(encoding="utf-8"), str(chemin))

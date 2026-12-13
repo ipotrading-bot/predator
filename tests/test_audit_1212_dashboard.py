@@ -180,7 +180,7 @@ class TestPerformanceEtatVide:
         assert appels, "le calcul doit avoir atteint _resolution_rate"
         kw = rendus["performance.html"]
         assert kw["global_s"] == {} and kw["une"] == {}
-        assert kw["monthly"] == [] and kw["leagues"] == [] and kw["markets"] == []
+        assert kw["history"] == [] and kw["leagues"] == [] and kw["markets"] == []
 
 
 # ── (7) Les pastilles sharps sont celles que le moteur écrit ─────────────

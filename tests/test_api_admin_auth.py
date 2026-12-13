@@ -4,8 +4,8 @@ tests/test_api_admin_auth.py — /api/audit/run était ouverte à tout Internet.
 CE QUI A ÉTÉ MESURÉ (2026-08-22)
 
 `POST /api/audit/run` déclenchait `audit.yml` — 45 minutes de runner, le
-settlement complet, et la consommation de la réserve IA que
-`core/ai_router.py` garde en négatif exprès — sans la moindre
+settlement complet, et à l'époque la consommation de la réserve IA (couche
+IA retirée le 2026-12-13) — sans la moindre
 authentification, sans cooldown, sans limite de débit. Le dashboard est servi
 depuis une URL Vercel publique, et AUCUNE interface du dépôt n'appelle cette
 route : elle n'était connue que du README. Une boucle `curl` anonyme suffisait

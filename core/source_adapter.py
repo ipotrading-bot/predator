@@ -1,10 +1,14 @@
 """
 core/source_adapter.py — cadre commun des sources de cotes.
 
-ÉTAT (2026-12-13) : odds.500.com (core/odds500.py), 7M (core/sevenm.py) et le
-dictionnaire core/team_aliases.py sont RETIRÉS depuis le 2026-09-03. Ce qui
-suit les cite comme l'histoire des mesures qui ont fondé ce cadre ; les
-sources vivantes sont celles de `CALL_ORDER`.
+ÉTAT (2026-12-13) : odds.500.com, 7M et le dictionnaire d'alias sont
+RETIRÉS depuis le 2026-09-03 (leurs modules n'existent plus), Polymarket
+depuis le 2026-12-13. Ce qui suit les cite comme l'histoire des mesures qui
+ont fondé ce cadre ; les sources vivantes sont celles de `CALL_ORDER`.
+Lecteurs vivants : `league_rank` (tri avant cap, titan007 et odds-api.io),
+`ligue_exclue` / `hors_perimetre_vivant` (périmètre), `league_key_*`
+(corrélation, affichage), `pair_fixtures` / `cross_check` / scorecard
+(mesure de consensus Kalshi, core/free_sources).
 
 CE QUE ÇA RÉSOUT
 ----------------
@@ -62,14 +66,6 @@ from datetime import datetime, timedelta, timezone
 
 log = logging.getLogger("PREDATOR.source_adapter")
 
-# ── Rôles ────────────────────────────────────────────────────────────
-# sharp     : prix de référence, sert de fair price (Pinnacle, exchanges)
-# soft      : prix jouable, celui qu'on parie (1xBet, Bet365…)
-# consensus : troisième avis, ne crée jamais un signal seul
-# scores    : résultats/settlement uniquement
-# names     : dictionnaire de noms canoniques, aucun prix
-ROLES = ("sharp", "soft", "consensus", "scores", "names")
-
 KICKOFF_TOLERANCE_MIN = int(os.environ.get("SOURCE_KICKOFF_TOL_MIN", "15"))
 
 # Distance maximale entre deux vecteurs de probabilités dévigorisées pour que
@@ -90,43 +86,12 @@ SUSPECT_DIVERGENCE_PTS = float(os.environ.get("SOURCE_SUSPECT_PTS", "3.0"))
 # tranchée au hasard — voir le garde d'ambiguïté dans `pair_fixtures`.
 AMBIGUITY_MARGIN_PTS = float(os.environ.get("SOURCE_AMBIGUITY_MARGIN_PTS", "2.0"))
 
-# ── Mode ombre ───────────────────────────────────────────────────────
-# Une source neuve enregistre et compare, mais ne crée aucun signal misable
-# tant qu'elle n'a pas fait ses preuves. Reprend la logique de
-# tests/test_shadow_mode.py : on ne coupe pas la collecte, on retire la
-# recommandation — sinon on n'apprendrait jamais si la source est bonne.
-SHADOW_MIN_MATCHES     = int(os.environ.get("SOURCE_SHADOW_MIN_MATCHES", "100"))
-SHADOW_MAX_MEDIAN_PTS  = float(os.environ.get("SOURCE_SHADOW_MAX_MED_PTS", "2.0"))
-
-# Ordre d'appel par scan — le gratuit vient en repli du Tier 1 payant, jamais
-# à sa place. (La recherche web, ancien dernier recours, est retirée depuis
-# le 2026-09-02 : plus aucune source ne s'appelle ainsi.)
+# Registre des sources de cotes VIVANTES, dans l'ordre d'appel d'un scan (le
+# gratuit vient en repli du Tier 1 payant, jamais à sa place). Règle 13 /
+# AUDIT.md §3bis : une source sort d'ici dans le commit qui la retire, ce que
+# vérifient les gardiens de tests/test_titan007.py et tests/test_smarkets.py.
 CALL_ORDER = ("odds_api", "titan007", "matchbook", "smarkets",
               "odds_api_io", "prediction_markets")
-
-
-@dataclass(frozen=True)
-class SourceSpec:
-    """Carte d'identité d'un adaptateur — déclarative, lue par ops.py et le
-    scorecard. `trust` est une valeur INITIALE : le scorecard la rétrograde."""
-    name: str
-    role: str
-    trust: float
-    daily_budget: int
-    langs: tuple = ("en",)
-    quota_bucket: str = ""
-    host: str = ""
-    legal: str = ""
-
-    def __post_init__(self):
-        if self.role not in ROLES:
-            raise ValueError(f"rôle inconnu: {self.role!r} (attendu {ROLES})")
-        if not 0.0 <= self.trust <= 1.0:
-            raise ValueError(f"trust hors [0,1]: {self.trust}")
-
-    @property
-    def bucket(self) -> str:
-        return self.quota_bucket or self.name
 
 
 # ── Probabilités ─────────────────────────────────────────────────────
@@ -153,15 +118,6 @@ def novig_probs(odds: list) -> list:
     return [q / total for q in qs] if total > 0 else []
 
 
-def vig_pct(odds: list) -> float:
-    """Marge du book, en %. Signature sans langue d'un bookmaker : Pinnacle
-    tourne à 2-4 % sur du 1X2, un exchange sous 1 %, 皇冠/澳门 au-dessus de
-    10 %. C'est ce qui a permis d'identifier les books de 500.com dont le nom
-    est masqué pour un visiteur anonyme (voir core/odds500.py)."""
-    qs = [1.0 / o for o in odds if isinstance(o, (int, float)) and o > 1.01]
-    return (sum(qs) - 1.0) * 100 if qs else 0.0
-
-
 def divergence_pts(odds_a: list, odds_b: list) -> float:
     """Écart maximal entre deux prix pour le même marché, en POINTS de
     probabilité dévigorisée. Rend -1.0 si la comparaison n'a pas de sens
@@ -176,7 +132,7 @@ def divergence_pts(odds_a: list, odds_b: list) -> float:
 def cross_check(prices_by_path: dict, threshold: float | None = None) -> tuple:
     """Consensus sharp multi-source.
 
-    `prices_by_path` : {"odds_api": [2.10, 3.40, 3.30], "odds500": [...]} —
+    `prices_by_path` : {"slate": [2.10, 3.40, 3.30], "consensus": [...]} —
     le MÊME marché vu par des chemins indépendants.
 
     Rend (ok, worst_pts, detail). `ok=False` ⇒ SUSPECT_DATA : un des chemins
@@ -248,7 +204,9 @@ class Fixture:
 # l'appariement se rabat sur (temps + structure), plus strict. Ajouter une
 # entrée ne fait qu'AUTORISER un appariement, jamais l'imposer.
 LEAGUE_MAP = {
-    # 500.com (chinois) — Big 5 + portefeuille
+    # 500.com (chinois, source retirée le 2026-09-03) — plus aucune source
+    # vivante ne les produit ; gardés parce que `league_key_affichage`
+    # regroupe aussi les lignes ANCIENNES (présence au ledger non mesurée).
     "英超": "epl", "英冠": "efl_championship", "西甲": "laliga", "意甲": "seriea",
     "德甲": "bundesliga", "法甲": "ligue1", "法乙": "ligue2", "荷甲": "eredivisie",
     "葡超": "primeira", "苏超": "spl", "瑞超": "allsvenskan", "挪超": "eliteserien",
@@ -256,7 +214,7 @@ LEAGUE_MAP = {
     "阿甲": "argentina_primera", "日职": "j_league", "日乙": "j_league_2",
     "韩职": "k_league", "欧冠": "ucl", "欧联": "uel", "德国杯": "dfb_pokal",
     "芬兰超级联赛": "veikkausliiga",
-    # libellés anglais rencontrés chez 7M / Kalshi / Polymarket
+    # libellés anglais (7M et Polymarket, retirés ; Kalshi)
     "english premier league": "epl", "premier league": "epl", "epl": "epl",
     "spanish la liga": "laliga", "la liga": "laliga", "laliga": "laliga",
     "italian serie a": "seriea", "serie a": "seriea",
@@ -269,11 +227,9 @@ LEAGUE_MAP = {
     "j league": "j_league", "j1 league": "j_league",
     "k league": "k_league", "k league 1": "k_league",
     "nba": "nba", "nfl": "nfl", "mlb": "mlb", "euroleague": "euroleague",
-    # libellés EXACTS relevés le 2026-08-22 sur le sitemap 7M (core/sevenm.py).
-    # Recopiés depuis la source plutôt que devinés : c'est cette table qui
-    # autorise l'appariement 500.com↔7M, donc la construction gratuite du
-    # dictionnaire d'alias. Une entrée manquante ne casse rien — elle prive
-    # seulement d'un appariement (voir `pair_fixtures`).
+    # libellés EXACTS relevés le 2026-08-22 sur le sitemap 7M (source
+    # retirée le 2026-09-03). Ils servent encore au tri (`league_rank`) et au
+    # regroupement d'affichage ; une entrée manquante ne casse rien.
     "efl championship": "efl_championship", "efl league one": "efl_league_one",
     "efl league two": "efl_league_two", "national league": "national_league",
     "spanish segunda division": "laliga2", "primeira liga": "primeira",
@@ -590,29 +546,6 @@ def hors_perimetre_vivant(sport, league, motifs) -> str:
     return f"ligue exclue (« {motif} »)" if motif else ""
 
 
-def detect_lang(text: str) -> str:
-    """Langue d'un libellé d'équipe, par plage Unicode. Sert à router la
-    résolution d'alias (7M gratuit, puis IA), pas à traduire quoi que ce soit."""
-    if not text:
-        return "en"
-    has_kana = has_hangul = has_han = False
-    for ch in text:
-        code = ord(ch)
-        if 0x3040 <= code <= 0x30FF:
-            has_kana = True
-        elif 0xAC00 <= code <= 0xD7AF or 0x1100 <= code <= 0x11FF:
-            has_hangul = True
-        elif 0x4E00 <= code <= 0x9FFF or 0x3400 <= code <= 0x4DBF:
-            has_han = True
-    if has_hangul:
-        return "ko"
-    if has_kana:
-        return "ja"       # les kana tranchent : du han seul reste du chinois
-    if has_han:
-        return "zh"
-    return "en"
-
-
 def structure_distance(a: Fixture, b: Fixture) -> float:
     """Distance entre les signatures de cotes, en points. -1.0 si l'une des
     deux n'a pas de cotes exploitables : « pas comparable » n'est pas
@@ -640,9 +573,7 @@ def pair_fixtures(left: list, right: list,
     et la structure ne suffisent pas ; on exige la ligue.
 
     Rend une liste de (fixture_gauche, fixture_droite, evidence). `evidence`
-    porte l'écart de coup d'envoi, la clé de ligue et la distance structurelle
-    — c'est ce que le dictionnaire d'alias consomme pour monter ou invalider
-    une confiance (core/team_aliases.py).
+    porte l'écart de coup d'envoi, la clé de ligue et la distance structurelle.
 
     Appariement GLOUTON par meilleure distance : chaque fixture n'est utilisée
     qu'une fois. Un match ambigu (deux candidats aussi proches) est laissé
@@ -734,8 +665,9 @@ def pair_fixtures(left: list, right: list,
 
 
 # ── Scorecard par source (table `meta`) ──────────────────────────────
-# Symétrique de la boucle d'apprentissage : on MESURE en continu, on logge, et
-# la rétrogradation est explicite. Rien n'est appliqué en silence.
+# Mesure seule : écrit par core/free_sources, lu par personne d'autre (la
+# promotion / rétrogradation automatique est retirée le 2026-12-13, elle
+# n'avait aucun appelant).
 
 _SCORECARD_KEY = "source_scorecard_{name}"
 
@@ -791,8 +723,7 @@ def _median(values: list) -> float | None:
 
 
 # On ne garde qu'une fenêtre glissante d'échantillons : un scorecard doit
-# refléter l'état ACTUEL de la source. Une source qui a dérivé il y a trois
-# mois puis s'est corrigée ne doit pas rester rétrogradée à vie.
+# refléter l'état ACTUEL de la source, pas une dérive vieille de trois mois.
 SCORECARD_WINDOW = int(os.environ.get("SOURCE_SCORECARD_WINDOW", "300"))
 
 
@@ -818,58 +749,3 @@ def record_observation(card: dict, divergence_pts_value: float | None = None,
         card["freshness_samples"] = fresh[-SCORECARD_WINDOW:]
         card["freshness_median_s"] = _median(card["freshness_samples"])
     return card
-
-
-def evaluate_promotion(card: dict, spec: SourceSpec) -> tuple:
-    """Une source sort-elle du mode ombre ?
-
-    Rend (shadow_after, verdict, detail). Les deux conditions du cahier des
-    charges, ET aucune autre : au moins SHADOW_MIN_MATCHES matchs appariés, et
-    une divergence MÉDIANE sous SHADOW_MAX_MEDIAN_PTS face à une source de
-    confiance. La médiane, pas la moyenne : un seul prix périmé ne doit ni
-    bloquer une bonne source, ni sauver une mauvaise.
-
-    Une source déjà promue qui dérive est RÉTROGRADÉE ici même — c'est
-    l'asymétrie voulue : la promotion demande 100 matchs, la rétrogradation
-    est immédiate.
-    """
-    matched = int(card.get("matched") or 0)
-    med = card.get("median_divergence_pts")
-    shadow = bool(card.get("shadow", True))
-
-    if med is None:
-        return True, "insuffisant", {"matched": matched, "median_pts": None,
-                                     "reason": "aucune divergence mesurée"}
-    if not shadow and med > SHADOW_MAX_MEDIAN_PTS:
-        return True, "rétrogradée", {"matched": matched, "median_pts": med,
-                                     "reason": f"divergence médiane {med:.2f} > {SHADOW_MAX_MEDIAN_PTS} pts"}
-    if shadow and matched >= SHADOW_MIN_MATCHES and med <= SHADOW_MAX_MEDIAN_PTS:
-        return False, "promue", {"matched": matched, "median_pts": med,
-                                 "reason": f"{matched} matchs, divergence médiane {med:.2f} pts"}
-    if shadow:
-        return True, "en ombre", {"matched": matched, "median_pts": med,
-                                  "reason": f"{matched}/{SHADOW_MIN_MATCHES} matchs, médiane {med:.2f} pts"}
-    return False, "confirmée", {"matched": matched, "median_pts": med, "reason": "ok"}
-
-
-def effective_trust(card: dict, spec: SourceSpec) -> float:
-    """Confiance réellement applicable : la valeur déclarée, divisée par deux
-    tant que la source est en ombre. Une source en ombre ne crée aucun signal
-    misable (c'est run_engine qui l'applique) ; cette valeur sert au poids
-    qu'elle prend dans un consensus, où sa présence reste informative."""
-    trust = card.get("trust")
-    base = float(trust) if isinstance(trust, (int, float)) else spec.trust
-    return round(base * (0.5 if card.get("shadow", True) else 1.0), 3)
-
-
-# ── Book d'exécution ──────────────────────────────────────────────────
-
-def est_book_execution(nom: str) -> bool:
-    """« 1xBet », « 1xbet », « 1x Bet », « Bet 365 » désignent un book où
-    l'opérateur mise (`core.constants.EXECUTION_BOOKS`). MelBet, 1xBit et
-    BetWinner sont de la famille 1xbet mais ce ne sont PAS ce book : leurs
-    lignes ne sont pas garanties identiques au moment de miser (2026-09-07).
-    Depuis le 2026-09-08 la logique vit dans `core.execution_books` ; ce nom
-    reste pour ses appelants."""
-    from core.execution_books import est_book_execution as _est
-    return _est(nom)

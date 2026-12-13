@@ -93,10 +93,6 @@ class TestPerfView:
         import api.index as dash
         assert "_perf_filter_rows(" in inspect.getsource(dash.performance)
 
-    def test_scripts_skip_retired_sports(self):
-        for p in ("scripts/rank_sports.py", "scripts/calibration_report.py"):
-            assert "RETIRED_SPORTS" in open(p).read()
-
     def test_archive_script_exists_and_never_deletes_blindly(self):
         sql = open("sql/archive_retired_sports.sql").read()
         assert "ai_learning_ledger_archive" in sql and "archived_at" in sql

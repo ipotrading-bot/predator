@@ -171,12 +171,6 @@ _ESPN_USER_AGENT = os.environ.get(
     "ESPN_USER_AGENT", "predator-settlement/1.0 (+https://github.com/ipotrading-bot/predator)")
 _SOURCE_HEADERS = {"espn": {"User-Agent": _ESPN_USER_AGENT}}
 
-# Fenêtre de dates sans `match_date` : les N derniers jours. Aucun appelant
-# du règlement ne cherche plus sans date (la relance du ledger relit le coup
-# d'envoi et refuse sans lui) ; court, sinon la paire unique exigée devient
-# ambiguë dès qu'un même duo a rejoué.
-_ESPN_JOURS_SANS_DATE = 3
-
 _TIMEOUT = int(os.environ.get("SCORE_SOURCES_TIMEOUT", "15"))
 
 # Requêtes par SIGNAL sur la voie par équipe : 2 searchteams + au plus 4
@@ -336,23 +330,57 @@ def _mlb_du_jour(jour: str) -> list:
     return _CACHE_MLB[jour]
 
 
-# Écart maximal entre le coup d'envoi du signal et le `gameDate` de statsapi.
-# Le match suivant d'une série se joue ~un jour plus tard : il sort. Les deux
-# matchs d'un doubleheader restent dedans tous les deux : refus.
-_MLB_ECART_MAX_H = 12
+# Écart maximal entre le coup d'envoi du signal et celui que DATE la source
+# (statsapi `gameDate`, ESPN `date`, LiveScore `Esd`). Le match suivant d'une
+# série ou d'un doublé de week-end se joue ~un jour plus tard : il sort. Les
+# deux matchs d'un doubleheader restent dedans tous les deux : refus.
+_ECART_COUP_D_ENVOI_MAX_H = 12
+
+# Sports SANS garde de coup d'envoi sur ESPN et LiveScore : l'heure d'un match
+# de tennis est un « pas avant » (le match suit le précédent sur le court,
+# reports au lendemain mesurés — core/closing_line, « heure de l'EXCHANGE »),
+# et un match reporté dans le tournoi reste le même pari pour le book. Deux
+# joueurs ne se rejouent pas en trois jours : la garde n'y protège de rien.
+_SANS_GARDE_COUP_D_ENVOI = frozenset({"tennis"})
 
 
 def _mlb_du_creneau(r: dict, match_date: str, match_time: str) -> bool:
     """La ligne statsapi est-elle le match du signal ? Avec l'heure du signal :
-    à _MLB_ECART_MAX_H près. Sans elle : même jour UTC. `gameDate` absent ou
-    illisible : non."""
+    à _ECART_COUP_D_ENVOI_MAX_H près. Sans elle : même jour UTC. `gameDate`
+    absent ou illisible : non."""
     t = coup_d_envoi(r.get("date")) if r.get("date") else None
     if t is None:
         return False
     ref = coup_d_envoi(match_time) if match_time else None
     if ref is not None:
-        return abs((t - ref).total_seconds()) <= _MLB_ECART_MAX_H * 3600
+        return abs((t - ref).total_seconds()) <= _ECART_COUP_D_ENVOI_MAX_H * 3600
     return t.strftime("%Y-%m-%d") == match_date
+
+
+def _garde_coup_d_envoi(sport: str | None, match_time: str) -> bool:
+    """La garde de coup d'envoi s'applique-t-elle (heure du signal connue,
+    sport à camps fixes) ?"""
+    return bool(match_time) and (sport or "").lower() not in _SANS_GARDE_COUP_D_ENVOI
+
+
+def _au_coup_d_envoi(date_source, match_time: str, sport: str | None) -> bool:
+    """Le candidat d'une source est-il daté au coup d'envoi du signal, à
+    _ECART_COUP_D_ENVOI_MAX_H près ? True quand la garde ne s'applique pas
+    ou qu'une des deux heures manque : le contrat d'avant (fenêtre de trois
+    jours, candidat unique) reste alors seul juge — la garde ne fait que
+    retirer des candidats datés ailleurs, jamais en inventer.
+
+    Le défaut qu'elle ferme (même racine que la série MLB du 2026-12-12) :
+    un match reporté ou pas encore terminé, avec un voisin TERMINÉ dans la
+    fenêtre entre les deux mêmes équipes (séries NHL/NBA, doublé AHL du
+    week-end), se réglait sur le voisin."""
+    if not _garde_coup_d_envoi(sport, match_time):
+        return True
+    ref = coup_d_envoi(match_time)
+    t = coup_d_envoi(date_source) if date_source else None
+    if ref is None or t is None:
+        return True
+    return abs((t - ref).total_seconds()) <= _ECART_COUP_D_ENVOI_MAX_H * 3600
 
 
 def result_from_mlb(match_name: str, match_date: str, match_time: str = "") -> dict | None:
@@ -410,19 +438,14 @@ def result_from_mlb(match_name: str, match_date: str, match_time: str = "") -> d
 # ── 1bis. ESPN (scoreboard public, sans clé) ─────────────────────────
 
 def _espn_fenetre(match_date: str) -> str | None:
-    """Fenêtre `AAAAMMJJ-AAAAMMJJ` : veille → lendemain autour de la date, ou
-    les _ESPN_JOURS_SANS_DATE derniers jours sans date. Elle n'est PAS envoyée
-    telle quelle : `_espn_events` la lit jour par jour (`_espn_jour`)."""
-    if match_date:
-        try:
-            d = datetime.fromisoformat(match_date)
-        except ValueError:
-            return None
-        debut, fin = d - timedelta(days=1), d + timedelta(days=1)
-    else:
-        fin = datetime.utcnow()
-        debut = fin - timedelta(days=_ESPN_JOURS_SANS_DATE)
-    return f"{debut:%Y%m%d}-{fin:%Y%m%d}"
+    """Fenêtre `AAAAMMJJ-AAAAMMJJ` : veille → lendemain autour de la date ;
+    None sans date (rien n'est cherché, voir `fetch_score`). Elle n'est PAS
+    envoyée telle quelle : `_espn_events` la lit jour par jour (`_espn_jour`)."""
+    try:
+        d = datetime.fromisoformat(match_date)
+    except (TypeError, ValueError):
+        return None
+    return f"{d - timedelta(days=1):%Y%m%d}-{d + timedelta(days=1):%Y%m%d}"
 
 
 def _espn_jour(path: str, jour: str) -> list:
@@ -1069,8 +1092,8 @@ _ESPN_TERMINES = frozenset({"STATUS_FINAL", "STATUS_FULL_TIME", "STATUS_FINAL_OT
                             "STATUS_FINAL_AET", "STATUS_FINAL_PEN"})
 
 
-def _espn_candidat(ev: dict, home: str, away: str,
-                   sport: str | None = None) -> tuple[int, int, tuple | None] | None:
+def _espn_candidat(ev: dict, home: str, away: str, sport: str | None = None,
+                   match_time: str = "") -> tuple[int, int, tuple | None] | None:
     """(home_score, away_score, décompte) si UNE competition de l'événement est
     TERMINÉE et que ses deux compétiteurs s'apparient strictement aux deux noms
     du signal ; None sinon. Sans score chiffré (combat MMA, match de tennis),
@@ -1078,10 +1101,14 @@ def _espn_candidat(ev: dict, home: str, away: str,
     (no contest, nul) ne règle pas. Le `décompte` est le compte réel des
     `linescores` quand ESPN les publie (jeux du tennis) : c'est LUI qui règle
     un total, jamais le drapeau. Une même competition rendue deux fois (même
-    id, deux chemins ou deux tableaux) ne compte qu'une fois."""
+    id, deux chemins ou deux tableaux) ne compte qu'une fois. Une competition
+    datée loin du coup d'envoi du signal n'est pas son match
+    (`_au_coup_d_envoi`)."""
     trouves = []
     vus_ids: set = set()
     for comp in _espn_competitions(ev):
+        if not _au_coup_d_envoi(comp.get("date") or ev.get("date"), match_time, sport):
+            continue
         statut = (comp.get("status") or {}).get("type") or {}
         if not (statut.get("completed") and statut.get("state") == "post"):
             continue
@@ -1259,10 +1286,12 @@ def _espn_cle(ev: dict, home: str, away: str, path: str) -> str:
     return str(ev.get("id") or f"{path}|{ev.get('date')}")
 
 
-def result_from_espn(match_name: str, sport: str, match_date: str) -> dict | None:
+def result_from_espn(match_name: str, sport: str, match_date: str,
+                     match_time: str = "") -> dict | None:
     """Score final via le scoreboard public ESPN — même contrat que les autres
     voies : les DEUX noms appariés strictement, candidat UNIQUE, statut
-    terminé seulement, None sur panne."""
+    terminé seulement, None sur panne. `match_time` : seul le candidat daté
+    au coup d'envoi du signal compte (`_au_coup_d_envoi`)."""
     parts = _split(match_name)
     if not parts:
         return None
@@ -1275,7 +1304,7 @@ def result_from_espn(match_name: str, sport: str, match_date: str) -> dict | Non
     source = "espn"
     for path in chemins:
         for ev in _espn_events(path, fenetre):
-            score = _espn_candidat(ev, home, away, sport)
+            score = _espn_candidat(ev, home, away, sport, match_time)
             if score is not None:
                 # Clé = id de la competition appariée quand elle en a un (tennis :
                 # atp et wta rendent le même tournoi), sinon celui de l'événement.
@@ -1384,6 +1413,15 @@ _LS_FINISHED_TENNIS = frozenset({"ft"})
 _LS_SETS_MAX = 5
 
 
+def _ls_debut(esd) -> str:
+    """`Esd` LiveScore (20261212000000) → ISO UTC ; "" si illisible. Pur."""
+    brut = str(esd or "")
+    if len(brut) != 14 or not brut.isdigit():
+        return ""
+    return (f"{brut[:4]}-{brut[4:6]}-{brut[6:8]}T"
+            f"{brut[8:10]}:{brut[10:12]}:{brut[12:14]}+00:00")
+
+
 def _livescore_du_jour(segment: str, jour: str) -> list:
     """Tous les matchs d'un sport pour une journée UTC, aplatis.
 
@@ -1421,6 +1459,10 @@ def _livescore_du_jour(segment: str, jour: str) -> list:
                     # Vainqueur déclaré par LiveScore (1 ou 2) : un contrôle
                     # de plus au tennis, jamais la source de l'issue.
                     "gagnant": ev.get("Ewt"),
+                    # Coup d'envoi UTC (`Esd`, AAAAMMJJHHMMSS — l'URL demande
+                    # le fuseau 0 ; mesuré le 2026-12-13 sur la NHL : un match
+                    # de 19:00 à New York porte 20261212000000).
+                    "debut": _ls_debut(ev.get("Esd")),
                 })
         _CACHE_LS[cle] = rows
     return _CACHE_LS[cle]
@@ -1525,10 +1567,12 @@ def livescore_connait(match_name: str, sport: str, match_date: str) -> bool:
                for ev in _livescore_du_jour(segment, jour))
 
 
-def result_from_livescore(match_name: str, sport: str, match_date: str) -> dict | None:
+def result_from_livescore(match_name: str, sport: str, match_date: str,
+                          match_time: str = "") -> dict | None:
     """Score final via l'API publique LiveScore. Même contrat que les autres
     voies : les DEUX noms appariés sur le MÊME événement, candidat UNIQUE,
-    statut terminé seulement, None sur panne."""
+    statut terminé seulement, None sur panne. `match_time` : seul l'événement
+    daté au coup d'envoi du signal compte (`_au_coup_d_envoi`)."""
     parts = _split(match_name)
     segment = _LS_SPORTS.get((sport or "").lower())
     if not parts or not segment:
@@ -1539,6 +1583,8 @@ def result_from_livescore(match_name: str, sport: str, match_date: str) -> dict 
         for ev in _livescore_du_jour(segment, jour):
             sens = _ls_sens(segment, ev, home, away)
             if not sens:
+                continue
+            if not _au_coup_d_envoi(ev.get("debut"), match_time, sport):
                 continue
             issue = _ls_issue(segment, ev)
             if issue is None:
@@ -1883,7 +1929,8 @@ def fetch_score(match_name: str, sport: str, match_date: str = "",
     jamais un état terminal : la ligne repassera.
 
     `match_time` (coup d'envoi ISO du signal) date le match chez MLB
-    statsapi ; sans lui, le jour `match_date` en tient lieu.
+    statsapi, ESPN et LiveScore (`_au_coup_d_envoi`) ; sans lui, le jour
+    `match_date` en tient lieu.
 
     `tsdb_ok=False` coupe le DERNIER étage, TheSportsDB, dont le budget est
     journalier et étroit (150). MLB statsapi, ESPN et LiveScore, eux, restent
@@ -1901,19 +1948,28 @@ def fetch_score(match_name: str, sport: str, match_date: str = "",
 
     365scores (2026-11-13) remplace la recherche web Ollama, devenue
     payante : source structurée, une journée par requête, placée APRÈS
-    LiveScore et avant TheSportsDB pour la même raison que lui."""
+    LiveScore et avant TheSportsDB pour la même raison que lui.
+
+    SANS DATE, RIEN N'EST CHERCHÉ (2026-12-13) : ESPN lisait alors les trois
+    derniers jours et TheSportsDB le dernier résultat de l'équipe — une
+    revanche récente des deux mêmes équipes réglait le vieux pari. Aucun
+    appelant n'en passe plus (settlement : coup d'envoi ou scan ; relance :
+    coup d'envoi relu, sinon la ligne n'est pas cherchée)."""
+    if not match_date:
+        log.info("SETTLE SKIP | %s — sans date de match, rien n'est cherché", match_name)
+        return None
     if (sport or "").lower() == "baseball":
         r = result_from_mlb(match_name, match_date, match_time)
         if r:
             # statsapi connaît le match : il fait foi, réglé ou pas.
             return r if r.get("completed") else None
-    r = result_from_espn(match_name, sport, match_date)
+    r = result_from_espn(match_name, sport, match_date, match_time)
     if r:
         return r
     # LiveScore AVANT TheSportsDB : une requête y couvre toute la journée d'un
     # sport, donc ce qu'elle règle est autant de budget étroit épargné au
     # dernier étage — c'est la raison d'être de sa position ici.
-    r = result_from_livescore(match_name, sport, match_date)
+    r = result_from_livescore(match_name, sport, match_date, match_time)
     if r:
         return r
     r = result_from_365scores(match_name, sport, match_date)

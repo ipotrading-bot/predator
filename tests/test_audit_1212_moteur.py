@@ -158,36 +158,8 @@ def test_les_pannes_de_purge_sont_en_warning(caplog):
     assert len(warnings) >= 5, [r.getMessage() for r in caplog.records]
 
 
-# ── #12 : chemin sans identifiant — drapeau fantôme figé ──────────────────
-
-def _payload(**over):
-    base = {"match": "A vs B", "market": "Over 2.5", "match_id": "", "market_key": "",
-            "xbet_odd": 1.95, "edge_pct": 3.0, "sharp_prob": 0.55, "status": "active"}
-    base.update(over)
-    return base
-
-
-class TestCheminSansIdentifiant:
-    def test_un_recommande_ne_devient_pas_fantome(self):
-        sb = _SB([{"id": 1, "match": "A vs B", "market": "Over 2.5", "status": "active",
-                   "is_shadow": False, "shadow_reason": None}])
-        assert eng._save(sb, _payload(is_shadow=True, shadow_reason="t_minus_2h")) is True
-        assert sb.rows[0]["is_shadow"] is False
-        assert sb.rows[0]["shadow_reason"] is None
-        assert sb.rows[0]["edge_pct"] == 3.0          # le prix, lui, est rafraîchi
-
-    def test_un_fantome_reversible_est_promu(self):
-        sb = _SB([{"id": 1, "match": "A vs B", "market": "Over 2.5", "status": "active",
-                   "is_shadow": True, "shadow_reason": "basket_avant_effectifs"}])
-        assert eng._save(sb, _payload(is_shadow=False, shadow_reason=None)) is True
-        assert sb.rows[0]["is_shadow"] is False and sb.rows[0]["shadow_reason"] is None
-
-    def test_un_fantome_non_reversible_reste_fantome(self):
-        sb = _SB([{"id": 1, "match": "A vs B", "market": "Over 2.5", "status": "active",
-                   "is_shadow": True, "shadow_reason": "t_minus_2h"}])
-        assert eng._save(sb, _payload(is_shadow=False, shadow_reason=None)) is True
-        assert sb.rows[0]["is_shadow"] is True
-        assert sb.rows[0]["shadow_reason"] == "t_minus_2h"
+# ── #12 : chemin sans identifiant — RETIRÉ (seconde vague, 2026-12-13) ──
+# Gardiens dans tests/test_vague2_moteur.py (TestSansIdentifiant).
 
 
 # ── #13 / #17 : jambes à None, handicap nul sans signe ────────────────────

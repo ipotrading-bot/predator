@@ -1,12 +1,12 @@
 """
-tests/test_diagnostic_sans_sharp.py — les matchs du Tier 2 écartés « Échec
-prix Sharp » étaient loggés en total par sport seulement (mesure du
-2026-09-29) : impossible de dire combien étaient un NOM non apparié plutôt
-qu'un marché sans sharp. Le diagnostic nomme le candidat le plus proche, sans
-jamais poser de prix ni casser le scan.
+tests/test_diagnostic_sans_sharp.py — `core.exchange_match.candidat_proche`.
+
+Le diagnostic « SANS SHARP » de run_engine qui s'en servait est RETIRÉ
+(2026-12-13) : mesure conclue le 2026-10-02, 49 noms probables sur 3 310
+écartés (1,5 %, sous la barre de 5 % fixée d'avance), rien à construire.
+Les fonctions de core/exchange_match restent ; ce fichier garde leur contrat.
 """
 
-import run_engine
 from core.exchange_match import (FENETRE_NOM_H, lookup_exchange, nom_probable,
                                  preparer_candidats)
 from core.exchange_match import candidat_proche as _cp
@@ -55,48 +55,3 @@ class TestCandidatProche:
     def test_aucun_candidat(self):
         assert candidat_proche(_m("Lyon", "Nice"), {}) is None and not nom_probable(None)
 
-
-class _Log:
-    def __init__(self):
-        self.lignes = []
-
-    def info(self, fmt, *a):
-        self.lignes.append(fmt % a)
-
-    warning = info
-
-
-class TestDiagnosticDuScan:
-    def test_compte_et_echantillonne_par_sport(self):
-        log = _Log()
-        ecartes = [_m("1. FC Köln", "VfB Stuttgart"), _m("Lyon", "Nice"),
-                   _m("Real Madrid", "Olympiacos", sport="basketball")]
-        pools = [{"k": _row("FC Cologne", "VfB Stuttgart")}, {}]
-        assert run_engine._diagnostic_sans_sharp(ecartes, pools, log) == {"soccer": 1}
-        assert any("NOM PROBABLE" in l and "Köln" in l for l in log.lignes)
-        assert any("basketball=0/1" in l and "soccer=1/2" in l for l in log.lignes)
-
-    def test_echantillon_borne(self):
-        log = _Log()
-        ecartes = [_m(f"Club {i:03d}", f"Autre {i:03d}") for i in range(40)]
-        run_engine._diagnostic_sans_sharp(ecartes, [{}], log)
-        assert sum(l.startswith("SANS SHARP") for l in log.lignes) == run_engine.SANS_SHARP_ECHANTILLON
-
-    def test_ne_leve_jamais(self, monkeypatch):
-        def boum(*_):
-            raise RuntimeError("boum")
-        monkeypatch.setattr(run_engine, "_candidat_proche", boum)
-        log = _Log()
-        assert run_engine._diagnostic_sans_sharp([_m("Lyon", "Nice")], [{}], log) == {}
-        assert any("diagnostic sans sharp" in l for l in log.lignes)
-
-    def test_branche_sur_le_tri_du_tier2(self):
-        import inspect
-        src = inspect.getsource(run_engine)
-        assert "_diagnostic_sans_sharp(ecartes_sans_sharp, [exchange_prices, sharp_payes], log)" in src
-
-    def test_ne_pose_aucun_prix(self):
-        m = _m("1. FC Köln", "VfB Stuttgart")
-        avant = dict(m)
-        run_engine._diagnostic_sans_sharp([m], [{"k": _row("FC Cologne", "VfB Stuttgart")}], _Log())
-        assert m == avant

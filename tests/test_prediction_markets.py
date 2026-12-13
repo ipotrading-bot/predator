@@ -1,17 +1,14 @@
 """
-tests/test_prediction_markets.py — Kalshi & Polymarket : lire les bons champs.
+tests/test_prediction_markets.py — Kalshi : lire les bons champs.
 
-Les deux pièges couverts ici ont réellement coûté du temps le 2026-08-22 et
-sont invisibles sans test :
-  - Kalshi rend `yes_bid`/`yes_ask` à **null** sur l'API publique (0 marché
-    sur 200 échantillonnés en portait) ; les prix sont dans les champs
-    `*_dollars`, en CHAÎNE ;
-  - Polymarket sérialise `outcomes`/`outcomePrices` en CHAÎNES JSON.
+Le piège couvert ici a réellement coûté du temps le 2026-08-22 et est
+invisible sans test : Kalshi rend `yes_bid`/`yes_ask` à **null** sur l'API
+publique (0 marché sur 200 échantillonnés en portait) ; les prix sont dans
+les champs `*_dollars`, en CHAÎNE. (Polymarket est retiré le 2026-12-13 :
+HTTP 406 à chaque appel depuis les runners, aucun lecteur.)
 
 Les charges utiles ci-dessous sont des réponses réelles, réduites.
 """
-import json
-
 import pytest
 
 from core import prediction_markets as pm
@@ -97,64 +94,15 @@ class TestKalshi:
         assert pm.fetch_kalshi("epl") == []
 
 
-class TestPolymarket:
-    def _event(self, slug, legs, end="2026-08-22T11:30:00Z"):
-        return {"slug": slug, "endDate": end, "title": "T",
-                "markets": [{"groupItemTitle": name,
-                             # CHAÎNES JSON, comme en production
-                             "outcomes": json.dumps(["Yes", "No"]),
-                             "outcomePrices": json.dumps([f"{p}", f"{1 - p:.4f}"])}
-                            for name, p in legs]}
-
-    def test_les_champs_chaines_json_sont_parses(self, stub):
-        # Prix RÉELS du 2026-08-22 : epl-hul-mun-2026-08-22.
-        stub["tag_slug=epl"] = [self._event("epl-hul-mun-2026-08-22", [
-            ("Hull City AFC", 0.095),
-            ("Draw (Hull City AFC vs. Manchester United FC)", 0.185),
-            ("Manchester United FC", 0.715)])]
-        fx = pm.fetch_polymarket("epl")
-        assert len(fx) == 1
-        assert fx[0].odds[0] == pytest.approx(1 / 0.095, rel=1e-3)
-        assert fx[0].odds[2] == pytest.approx(1 / 0.715, rel=1e-3)
-
-    def test_le_nul_est_place_au_milieu(self, stub):
-        stub["tag_slug=epl"] = [self._event("m", [
-            ("Draw (A vs. B)", 0.185), ("Hull City AFC", 0.095),
-            ("Manchester United FC", 0.715)])]
-        fx = pm.fetch_polymarket("epl")[0]
-        assert fx.odds[1] == pytest.approx(1 / 0.185, rel=1e-3)
-
-    def test_ce_prix_reel_concorde_avec_500com(self, stub):
-        """La mesure qui a validé la carte des books masqués de 500.com :
-        deux hôtes sans aucun lien tombent à ~1 point l'un de l'autre."""
-        from core.source_adapter import divergence_pts
-        stub["tag_slug=epl"] = [self._event("epl-hul-mun-2026-08-22", [
-            ("Hull City AFC", 0.095), ("Draw", 0.185),
-            ("Manchester United FC", 0.715)])]
-        poly = pm.fetch_polymarket("epl")[0].odds
-        pinnacle_500 = [9.19, 5.14, 1.36]
-        assert 0 <= divergence_pts(poly, pinnacle_500) < 1.5
-
-    def test_reponse_inattendue_rend_liste_vide(self, stub):
-        stub["tag_slug=epl"] = {"erreur": "pas une liste"}
-        assert pm.fetch_polymarket("epl") == []
-
-    def test_un_marche_a_une_seule_issue_est_ignore(self, stub):
-        stub["tag_slug=nfl"] = [self._event("solo", [("A", 0.5)])]
-        assert pm.fetch_polymarket("nfl") == []
-
-
 class TestDoctrine:
     def test_user_agent_ascii_pur(self):
-        """C'est ICI que le piège a été trouvé : gamma-api.polymarket.com rend
-        403 sur un User-Agent non-ASCII, là où curl passait."""
+        """Un User-Agent non-ASCII a valu un 403 le 2026-08-22, là où curl
+        passait."""
         pm._UA.encode("ascii")
 
-    def test_role_consensus_jamais_sharp(self):
-        """Ces marchés sont trop peu liquides hors grandes affiches pour
-        servir de fair price ; ils servent d'arbitre, pas de référence."""
-        assert pm.SPEC_KALSHI.role == "consensus"
-        assert pm.SPEC_POLYMARKET.role == "consensus"
-
-    def test_le_budget_est_partage_entre_les_deux_marches(self):
-        assert pm.SPEC_KALSHI.bucket == pm.SPEC_POLYMARKET.bucket
+    def test_polymarket_est_retire(self):
+        """HTTP 406 à chaque appel depuis les runners, mesure sans lecteur :
+        plus aucun appel vers gamma-api.polymarket.com (2026-12-13)."""
+        import inspect
+        assert "polymarket.com" not in inspect.getsource(pm)
+        assert not hasattr(pm, "fetch_polymarket")

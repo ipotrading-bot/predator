@@ -1,5 +1,10 @@
 """
-core/free_sources.py — marchés de prédiction : un avis INDÉPENDANT de tout bookmaker.
+core/free_sources.py — marché de prédiction : un avis INDÉPENDANT de tout bookmaker.
+
+ÉTAT (2026-12-13) : MESURE SANS LECTEUR. Elle n'écrit que le scorecard
+`meta.source_scorecard_prediction_markets` et des lignes de log ; aucune
+émission, page ou rapport ne les lit. Kalshi seul depuis le retrait de
+Polymarket (HTTP 406 depuis les runners, voir core/prediction_markets.py).
 
 CE QUI RESTE DE LA « MISSION 3 » (2026-09-03)
 ---------------------------------------------
@@ -12,10 +17,10 @@ retirée, avec 7M et le dictionnaire qui n'existaient que pour traduire ses
 noms. Une source qu'on ne peut plus lire n'a pas de mode ombre, elle a une
 date de sortie.
 
-Il reste la mesure de CONSENSUS contre Kalshi/Polymarket, branchée dans
+Il reste la mesure de CONSENSUS contre Kalshi, branchée dans
 `core/harvester._measure_consensus` : elle ne dépend d'aucune de ces sources.
 
-Kalshi et Polymarket ne recopient personne : c'est de l'argent réel posé par
+Kalshi ne recopie personne : c'est de l'argent réel posé par
 des gens qui n'ont pas lu la même ligne. C'est ce qui en fait un arbitre
 utile quand deux chemins « Pinnacle » divergent — l'un des deux est périmé,
 et deux books ne le diront jamais.
@@ -25,10 +30,10 @@ et ne modifient aucun prix. Le module existait depuis le 2026-08-22 et
 n'était importé nulle part hors de ses tests (capacité morte en silence,
 motif « listes qui divergent », INCIDENTS.md) — c'est ce branchement-ci.
 
-COUVERTURE HONNÊTE : Kalshi et Polymarket ne cotent que 4 compétitions
-(EPL, UCL, NFL, NBA). Le slate de Predator étant surtout composé de ligues
-mineures, le recoupement est structurellement FAIBLE. Mesuré vivant le
-2026-08-26 : kalshi epl=18 ucl=4, polymarket epl=52 ucl=30.
+COUVERTURE HONNÊTE : Kalshi ne cote que 4 compétitions (EPL, UCL, NFL,
+NBA), et seules EPL et UCL sont confrontées (`_CONSENSUS_LEAGUES`). Mesuré
+vivant le 2026-08-26 : kalshi epl=18 ucl=4 ; le 2026-12-12 : 13 matchs,
+0 paire sur 130×13.
 """
 import logging
 import os
@@ -99,10 +104,14 @@ def measure_slate_consensus(sport_id: int, matches: list) -> int:
         return 0
 
     left = [f for f in (_as_fixture(m, "slate") for m in matches) if f]
-    pairs = pair_fixtures(left, right)
+    # Ligue CONNUE des deux côtés et identique (`require_league`) : la garde
+    # que `pair_fixtures` documente pour les appariements entre sources sans
+    # nom commun. Sans elle, deux matchs d'une même minute, gros favori des
+    # deux côtés, s'apparient sur le temps et la structure seuls.
+    pairs = pair_fixtures(left, right, require_league=True)
     if not pairs:
-        log.info("free_sources: marchés de prédiction — %d marchés cotés, "
-                 "0 appariés au slate (ils ne couvrent qu'EPL/UCL/NFL/NBA)",
+        log.info("free_sources: marché de prédiction — %d marchés cotés, "
+                 "0 apparié au slate (EPL/UCL seulement, ligue exigée)",
                  len(right))
         return 0
 

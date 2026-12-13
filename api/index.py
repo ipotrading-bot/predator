@@ -29,13 +29,10 @@ import requests
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request, send_from_directory
 
-# (Allégé le 2026-08-22.) Les imports de la couche d'apprentissage
-# (SPORT_DEFAULTS, load_thresholds, load_segment_thresholds,
-# load_learning_summary), du disjoncteur par sport et de bucket_predictions
-# ont été retirés avec les sections qu'ils alimentaient sur /performance :
-# seuils appris, dernier cycle d'apprentissage, calibration de Brier. Ces
-# mesures existent toujours — elles vivent dans la base et dans
-# scripts/weekly_report.py — elles ne sont simplement plus rendues ici.
+# Le dashboard ne lit de la couche d'apprentissage que les seuils posés
+# (`meta.threshold_*`, /ledger et /audit) et deux fonctions pures
+# (`seuil_affiche`, `dans_bande_cote`). Aucune route ne lit le résumé du
+# cycle ni le classement des sports.
 from core.perf_view import (ALL_MONTHS as _ALL_MONTHS,
                             avec_date_du_match as _avec_date_du_match,
                             depuis_label as _depuis_label,
@@ -86,7 +83,9 @@ app = Flask(__name__, template_folder=_template_dir, static_folder=_static_dir, 
 # ses propres styles, et le menu change sur les cinq gabarits.
 # 10.13 (2026-12-13) : relecture du 12-12 — fiche de pari par type de marché,
 # hauteur de la fiche sur mobile (CSS), /ledger et /audit sans tables recopiées.
-DASHBOARD_VERSION = "10.13"
+# 10.14 (2026-12-13) : handicap nul affiché « 0.0 » (plus « -0.0 »), tailles de
+# /system par rôles `--fs-*`, colonnes lues réduites à celles affichées.
+DASHBOARD_VERSION = "10.14"
 
 
 # Instants de tir des scans pour le compte à rebours « prochain scan » du
@@ -201,21 +200,24 @@ def no_cache(response):
     return response
 
 
-def _db(write: bool = False):
+def _db():
     """Client Supabase du dashboard — clé de LECTURE, toujours.
 
-    ⚠️ `write=True` N'EST PLUS UTILISÉ NULLE PART depuis C3 (2026-08-27), et
-    le paramètre n'est conservé que pour ne pas casser une signature. Le
-    dashboard n'écrit plus rien : `/api/scan`, sa seule écriture, passe par
-    `demander_scan()`, fonction Postgres `security definer` appelable avec la
-    clé anon (sql/migrate_v10_9_scan_request_rpc.sql).
+    Le dashboard n'écrit plus rien depuis C3 (2026-08-27) : `/api/scan`, sa
+    seule écriture, passe par `demander_scan()`, fonction Postgres `security
+    definer` appelable avec la clé anon (sql/migrate_v10_9_scan_request_rpc.sql).
 
     C'est ce qui permet de RETIRER `SUPABASE_SERVICE_KEY` du déploiement
     Vercel : tant qu'elle y était, une faille de la fonction publique donnait
     les pleins pouvoirs sur `signals`, `ai_learning_ledger`, `meta` et
     `app_secrets`. Rend None si rien n'est configuré, pour que les routes se
-    dégradent proprement au lieu de lever."""
-    return _get_db_client(write=write)
+    dégradent proprement au lieu de lever — et le JOURNALISE : sans cette
+    ligne, des variables perdues au déploiement donnaient des pages vides
+    sans aucune trace (seul /api/health le disait)."""
+    sb = _get_db_client(write=False)
+    if sb is None:
+        log.warning("base non configurée (SUPABASE_URL / SUPABASE_KEY) : page sans données")
+    return sb
 
 
 # ── Aucune MISE ne sort du dashboard (décision opérateur 2026-09-09) ──
@@ -260,21 +262,60 @@ def _sans_mise(rows: list) -> list:
 
 
 def _get_meta(sb, key: str) -> dict | None:
+    """La valeur JSON de `meta.<key>` (clé primaire : une ligne au plus), ou
+    None. Une panne ou une valeur illisible est JOURNALISÉE : sans log, un
+    bandeau « dernier scan » disparu ne disait pas pourquoi."""
     try:
-        res = (sb.table("meta").select("value,updated_at")
-               .eq("key", key)
-               .order("updated_at", desc=True)
-               .limit(1).execute())
+        res = sb.table("meta").select("value").eq("key", key).limit(1).execute()
         if res.data:
             return json.loads(res.data[0]["value"])
-    except Exception:
-        pass
+    except Exception as e:
+        log.warning("meta.%s illisible : %s", key, str(e)[:120])
     return None
+
+
+def _seuils_poses(sb, page: str) -> dict:
+    """{sport: seuil} des clés `meta.threshold_<sport>` posées, pour /ledger et
+    /audit. Une valeur vide ou illisible saute SA ligne (journalisée) au lieu
+    de vider la page ; une panne de lecture rend {} (journalisée)."""
+    seuils: dict = {}
+    try:
+        res = sb.table("meta").select("key,value").like("key", "threshold_%").execute()
+    except Exception as e:
+        log.warning("%s : seuils illisibles (%s)", page, str(e)[:120])
+        return seuils
+    for row in (res.data or []):
+        try:
+            seuils[row["key"].replace("threshold_", "", 1)] = float(row["value"])
+        except (TypeError, ValueError, KeyError, AttributeError):
+            log.warning("%s : seuil illisible ignoré (%s)", page, row.get("key"))
+    return seuils
 
 
 # ── Dashboard ────────────────────────────────────────────────────────
 
-_HIGH_QUALITY = {"HIGH_VALUE", "VALUE", "LOW_VALUE", "SUSPECT_DATA"}
+# Handicap nul écrit « -0.0 » (str(-0.0)) côté extérieur jusqu'au 2026-12-13,
+# « 0.0 » depuis : 75 lignes anciennes portent encore le signe. AFFICHAGE
+# seul — la base, les clés de dédup et l'empreinte Telegram gardent la forme
+# écrite. Un « -0.0 » isolé, jamais « -0.05 » ni « -10.0 ».
+_ZERO_NEGATIF = re.compile(r"(?<![\w.])-0\.0(?![\d.])")
+
+
+def _ligne_affichee(texte):
+    """« Équipe -0.0 » → « Équipe 0.0 », « SOC PS -0.0 » → « SOC PS 0.0 ».
+    Tout le reste est rendu tel quel (None compris). Filtre Jinja `ligne`."""
+    return _ZERO_NEGATIF.sub("0.0", texte) if isinstance(texte, str) else texte
+
+
+app.add_template_filter(_ligne_affichee, "ligne")
+
+# Colonnes de `signals` que l'accueil affiche ou dont il a besoin (dédup,
+# regroupement par match, pastille Wiz, badge ⚠, fiche de pari). Un
+# `select("*")` rapatriait aussi les colonnes de clôture, d'ouverture et de
+# mise, recopiées ensuite dans le script de la page.
+_COLONNES_ACCUEIL = ("id,match_id,match,sport,league,match_time,market,market_key,"
+                     "selection_name,risk_flag,edge_pct,xbet_odd,pinnacle_price,"
+                     "soft_book,advice,sharp_sources,consensus_score,scanned_at")
 
 
 def _parse_match_time(s: str):
@@ -413,7 +454,7 @@ def dashboard():
             # distinguait en base et la page les affichait comme les autres,
             # alors que Telegram les taisait : l'opérateur pariait dessus.
             # sql/migrate_v10_12_signals_shadow.sql.
-            res = (sb.table("signals").select("*").eq("status", "active")
+            res = (sb.table("signals").select(_COLONNES_ACCUEIL).eq("status", "active")
                    .eq("is_shadow", False)
                    .order("created_at", desc=True).limit(200).execute())
             raw = res.data or []
@@ -433,10 +474,16 @@ def dashboard():
             # 2026-07-22) : l'ancienne fenêtre de grâce de 2h après le coup
             # d'envoi gardait des signaux non jouables qui noyaient les
             # signaux encore pariables. Un signal sans match_time reste
-            # affiché — on ne peut pas prouver qu'il a commencé.
-            filtered = [s for s in seen.values()
-                        if s.get("risk_flag") in _HIGH_QUALITY and _is_playable(s, _now)]
+            # affiché — on ne peut pas prouver qu'il a commencé. Aucun filtre
+            # sur `risk_flag` : l'ancien admettait les quatre drapeaux, il ne
+            # filtrait rien (retiré le 2026-12-13).
+            filtered = [s for s in seen.values() if _is_playable(s, _now)]
             signals = sorted(filtered, key=_cle_tri_accueil)
+            # Handicap nul « -0.0 » des lignes anciennes : la carte ET la fiche
+            # (script de la page) lisent ces deux champs.
+            for s in signals:
+                for champ in ("selection_name", "market"):
+                    s[champ] = _ligne_affichee(s.get(champ))
 
             # (Supprimé 2026-07-22) Le fallback « moins de 3 signaux actifs →
             # compléter avec les matchs récemment settlés » remplissait le
@@ -485,8 +532,7 @@ def dashboard():
         s["hors_ref"] = avertissement_hors_reference(s.get("soft_book"), s.get("market_key"))
     groups = _group_by_match(signals)
 
-    from core.constants import (EXECUTION_BOOK,
-                                EXECUTION_BOOKS, SOFT_SLATE_TTL_H)
+    from core.constants import EXECUTION_BOOK, SOFT_SLATE_TTL_H
     # `execution_book` = book de référence, pour les seuls libellés sans
     # ligne sous la main ; chaque signal porte SON book (`soft_book`,
     # sql/migrate_v10_13) et la fiche l'affiche par ligne (2026-09-08).
@@ -499,8 +545,7 @@ def dashboard():
                            sport_label_short=_SPORT_LABEL_SHORT,
                            sport_order=_SPORT_ORDER,
                            soft_ttl_h=SOFT_SLATE_TTL_H,
-                           execution_book=EXECUTION_BOOK,
-                           execution_books=EXECUTION_BOOKS)
+                           execution_book=EXECUTION_BOOK)
 
 
 # ── Ledger ───────────────────────────────────────────────────────────
@@ -580,8 +625,10 @@ def ledger():
     try:
         sb = _db()
         if sb:
+            # Les seules colonnes que la page affiche ou agrège.
             res = (sb.table("signals")
-                   .select("*")
+                   .select("sport,match,league,market,market_key,edge_pct,pinnacle_price,"
+                           "closing_line,clv_pct,status,closed_at,scanned_at")
                    .in_("status", ["settled", "closed", "expired"])
                    # Tri par DATE DE CLÔTURE : trier par `clv_pct` mettait en
                    # tête les lignes qui en ont un, et depuis le 2026-09-09
@@ -611,12 +658,7 @@ def ledger():
                         "worst_clv": round(min(clv_vals), 2),
                     })
 
-                # Load current dynamic thresholds
-                t_res = sb.table("meta").select("key,value").like("key", "threshold_%").execute()
-                thresholds = {}
-                for row in (t_res.data or []):
-                    sport = row["key"].replace("threshold_", "")
-                    thresholds[sport] = float(row["value"])
+                thresholds = _seuils_poses(sb, "/ledger")
 
                 # Les défauts viennent du MOTEUR (SPORT_DEFAULTS + plancher) :
                 # la table recopiée ici jusqu'au 2026-12-12 annonçait football
@@ -682,7 +724,7 @@ def audit():
             # ── Active signals — always available ─────────────────────
             try:
                 act_res = (sb.table("signals")
-                           .select("sport,edge_pct,sharp_prob,kelly_pct,risk_flag,scanned_at,match,market,selection_name,xbet_odd,pinnacle_price")
+                           .select("sport,edge_pct,risk_flag,scanned_at,match,market,selection_name,xbet_odd")
                            .eq("status", "active")
                            .eq("is_shadow", False)
                            .order("scanned_at", desc=True)
@@ -693,19 +735,19 @@ def audit():
                 log.warning("Audit active query: %s", e)
                 active_rows = []
 
-            # ── CLV data — only available once settlement is implemented ──
+            # ── CLV des lignes réglées (sport et CLV seulement) ───────────
             clv_rows: list = []
             try:
                 clv_res = (sb.table("signals")
-                           .select("sport,clv_pct,edge_pct,scanned_at,match,market,status")
+                           .select("sport,clv_pct")
                            .in_("status", ["settled", "closed"])
                            .not_.is_("clv_pct", "null")
                            .order("scanned_at", desc=True)
                            .limit(200)
                            .execute())
                 clv_rows = clv_res.data or []
-            except Exception:
-                pass
+            except Exception as e:
+                log.warning("Audit CLV query: %s", e)
 
             # ── Per-sport stats from active signals ───────────────────
             for sport in sorted(set(r.get("sport", "") for r in active_rows) - {""}):
@@ -740,13 +782,7 @@ def audit():
                 entry["avg_clv"]   = round(sum(sv) / len(sv), 2)
 
             # ── Thresholds (learning layer) ───────────────────────────
-            try:
-                t_res = sb.table("meta").select("key,value").like("key", "threshold_%").execute()
-                for row in (t_res.data or []):
-                    sport_key = row["key"].replace("threshold_", "")
-                    thresholds[sport_key] = float(row["value"])
-            except Exception:
-                pass
+            thresholds = _seuils_poses(sb, "/audit")
 
             # ── Recent signals table ──────────────────────────────────
             recent_signals = active_rows[:20]
@@ -804,6 +840,14 @@ _LEDGER_PAGE = 1000
 # 2027 et le global aurait été tronqué sans le dire. Atteint → log ERROR.
 _LEDGER_PAGES_MAX = 20
 
+# Colonnes du ledger que /performance lit (core/perf_view et le gabarit) :
+# 15 sur 29. Le `select("*")` rapatriait aussi `sharp_sources` (jsonb), les
+# colonnes de clôture, d'ouverture et de mise — environ la moitié du poids
+# d'une lecture qui relit TOUT depuis août.
+_COLONNES_PERF = ("id,created_at,signal_id,sport,league,match,selection,market,"
+                  "market_type,outcome,odds,is_shadow,time_to_match_minutes,"
+                  "clv_pct_real,initial_edge")
+
 
 def _ledger_par_pages(sb, depuis: str | None) -> list:
     """Les lignes du ledger réglées depuis `depuis` ('YYYY-MM-DD', None = tout),
@@ -814,7 +858,7 @@ def _ledger_par_pages(sb, depuis: str | None) -> list:
     leur horodatage. Une panne remonte à l'appelant (état vide + log)."""
     lignes: list = []
     for page in range(_LEDGER_PAGES_MAX):
-        q = sb.table("ai_learning_ledger").select("*")
+        q = sb.table("ai_learning_ledger").select(_COLONNES_PERF)
         if depuis:
             q = q.gte("created_at", depuis)
         debut = page * _LEDGER_PAGE
@@ -959,7 +1003,7 @@ def performance():
                 wins    = sum(1 for r in settled if r.get("outcome") == "WIN")
                 losses  = sum(1 for r in settled if r.get("outcome") == "LOSS")
                 pushes  = sum(1 for r in settled if r.get("outcome") == "PUSH")
-                # CLV — real closing line first, entry edge only as a fallback.
+                # CLV — la clôture réelle seule (`clv_pct_real`).
                 # `clv_final` is NOT closing-line value: for most rows it is a
                 # re-derivation of the entry edge (see core/settlement.py), so
                 # a "CLV" built on it can only ever restate what we already
@@ -1058,9 +1102,10 @@ def performance():
                 # sous n ≥ 30 (le verdict est celui de l'intervalle de Wilson
                 # contre le point mort, jamais un taux nu). Les libellés de
                 # ligue sont ceux des sources, non normalisés — règle n°6.
-                leagues = _league_breakdown(scope, _TAX_RATE, min_n=_LEAGUE_MIN_N)
-                leagues_hidden = (len(_league_breakdown(scope, _TAX_RATE, min_n=1))
-                                  - len(leagues))
+                # Un seul calcul : les ligues sous _LEAGUE_MIN_N ne sont que comptées.
+                toutes = _league_breakdown(scope, _TAX_RATE, min_n=1)
+                leagues = [d for d in toutes if d["n"] >= _LEAGUE_MIN_N]
+                leagues_hidden = len(toutes) - len(leagues)
 
                 # PAR MARCHÉ — mesuré le 2026-09-03, les pertes se concentrent
                 # par marché (spreads extérieur, unders basket) plus que par
@@ -1076,8 +1121,8 @@ def performance():
         rows, history, monthly, leagues, markets = [], [], [], [], []
         leagues_hidden, global_s, une = 0, {}, {}
 
-    return render_template("performance.html", rows=rows, history=history,
-                           global_s=global_s, monthly=monthly,
+    return render_template("performance.html", history=history,
+                           global_s=global_s,
                            leagues=leagues, leagues_hidden=leagues_hidden,
                            markets=markets, une=une,
                            league_min_n=_LEAGUE_MIN_N,
@@ -1371,8 +1416,8 @@ def health():
 
 # scan.yml lit ce flag à CHAQUE tick (32/jour depuis le 2026-09-03 : 8
 # standard + 24 reprice) : la latence reste sous l'heure. Un tick `reprice`
-# est promu en scan `standard` complet ; un standard en est déjà un.
-_SCAN_REQUEST_COOLDOWN_S = 120
+# est promu en scan `standard` complet ; un standard en est déjà un. Le
+# cooldown de 120 s vit dans `demander_scan()` (sql/migrate_v10_9).
 
 # ── Limite de débit par IP sur /api/scan (C2, 2026-08-27) ────────────────
 # La route est appelée par un BOUTON PUBLIC du dashboard (templates/index.html,

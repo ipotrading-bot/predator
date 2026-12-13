@@ -7,7 +7,6 @@ scripts/ops.py — pilotage Supabase + Vercel depuis le terminal, sans CLI.
     python scripts/ops.py sources                     # sonde CHAQUE source de cotes : vivante ? quota ? joignable depuis cette IP ?
     python scripts/ops.py ligues [prefixe] [jours]     # catalogue d'un sport : matchs a venir, jouables, credits/semaine (0 credit)
     python scripts/ops.py books <cle> [slug-io]       # quels books cotent une ligue : 1 CREDIT OddsAPI (+2 req odds-api.io si slug)
-    python scripts/ops.py candidats [jours]           # books candidats : DNB foot qui passeraient la porte, par book (mesure seule, 0 crédit)
     python scripts/ops.py chaine <sport> [heures]     # chemin Tier 2 de bout en bout, sans écrire (~4 req odds-api.io)
     python scripts/ops.py noms                        # les signaux ACTIFS se régleront-ils par leur NOM ? (ESPN + LiveScore, hors budget, lecture seule)
     python scripts/ops.py justesse [jours]            # paris refusés JUSTE sous la barre (fantômes sous_seuil / pire_cas) : gagnent-ils ? lecture seule
@@ -18,9 +17,7 @@ scripts/ops.py — pilotage Supabase + Vercel depuis le terminal, sans CLI.
     python scripts/ops.py nba [jours]                 # NBA : points pris sur la ligne de CLÔTURE (ESPN/DraftKings, ~110 req pour 30 j, lecture seule) — le juge à lire à la place du gagné/perdu
     python scripts/ops.py wiz [jours]                 # Wiz : part des paris de football colorés, et par couleur gagné contre annoncé (Wilson, point mort, z) — lecture seule
     python scripts/ops.py wiz essai [matchs]          # Wiz À BLANC sur les paris envoyés du moment : faits lus, arguments, couleur — n'écrit rien (~3 listes + 2 req par match)
-    python scripts/ops.py ai                          # sonde CHAQUE fournisseur IA par une INFÉRENCE réelle (catalogue ≠ utilisable)
     python scripts/ops.py watchdog                    # le chien de garde Cloudflare fait-il son travail ? PAT, cron, invocations 24 h, incident Cloudflare, créneau dû
-    python scripts/ops.py secrets-push [--run]        # recopie les clés du .env vers les secrets Actions (403 depuis un Codespace)
     python scripts/ops.py secrets-prune [--run]       # secrets Actions qu'AUCUN workflow ne lit plus (dérivé de l'historique git) → gh secret delete
 
     python scripts/ops.py supabase secrets list       # app_secrets (noms + mis à jour, jamais les valeurs)
@@ -248,85 +245,8 @@ def vc_redeploy():
 
 # ── Vue d'ensemble ─────────────────────────────────────────────────────
 
-# Clés du routeur IA à recopier dans les secrets du dépôt. `.env` ne sert
-# qu'en local : les crons GitHub Actions ne lisent QUE les secrets du dépôt.
-# Clés d'IA que `secrets-push` recopie du .env vers les secrets Actions.
-#
-# DÉRIVÉE DU REGISTRE, PLUS ÉCRITE À LA MAIN (2026-08-22). La liste était un
-# tuple figé : il lui manquait OVH_AI_API_KEY — un fournisseur pourtant
-# PRODUCTION_SAFE. Conséquence, si l'opérateur obtenait une clé OVH et la
-# mettait dans son .env, `secrets-push` la SAUTAIT sans un mot, et le
-# fournisseur restait invisible en production. Exactement la même panne, au
-# même moment, que les deux workflows qui ne passaient pas ces clés.
-#
-# Toute liste de fournisseurs tenue à la main finit par diverger de
-# core/ai_router.py. Celle-ci se calcule ; tests/test_workflow_secrets.py
-# vérifie qu'elle reste complète.
-def _ai_secrets() -> tuple:
-    from core.ai_router import REGISTRY
-    noms = {p.env_key for p in REGISTRY}
-    # Compagnon légitimement HORS registre :
-    #  - CLOUDFLARE_ACCOUNT_ID : l'URL Workers AI contient l'id de compte.
-    # MISTRAL_API_KEY N'EST PLUS listée ici : depuis la suppression de Wiz
-    # (2026-08-26), Mistral est un fournisseur ORDINAIRE du registre, donc
-    # déjà couvert par `noms` ci-dessus. TAVILY_API_KEY et GROQ_API_KEY_2…5
-    # sont parties le 2026-09-02 avec la suppression de Groq/Tavily.
-    noms |= {"CLOUDFLARE_ACCOUNT_ID"}
-    return tuple(sorted(noms))
-
-
-_AI_SECRETS = _ai_secrets()
-
-
-def secrets_push(args):
-    """Recopie les clés du `.env` local vers les secrets Actions du dépôt.
-
-    POURQUOI CETTE COMMANDE — le token d'un Codespace est un token d'APP sans
-    permission `secrets` : il rend 403 sur
-    /repos/{owner}/{repo}/actions/secrets. Impossible de pousser les secrets
-    depuis ici, quelle que soit la bonne volonté. Cette commande fabrique donc
-    la ligne de commande exacte à exécuter depuis une machine où `gh` est
-    authentifié avec un compte personnel, sans avoir à recopier une seule clé
-    à la main — c'est là que les erreurs se glissent.
-
-    `--run` tente réellement l'envoi (utile hors Codespace) ; sans lui, la
-    commande se contente d'AFFICHER, ce qui est le comportement sûr.
-    """
-    import subprocess
-    repo = os.environ.get("GITHUB_REPOSITORY", "ipotrading-bot/predator")
-    run = "--run" in args
-
-    env_path = pathlib.Path(__file__).resolve().parent.parent / ".env"
-    if not env_path.exists():
-        print("Aucun .env — rien à pousser."); return
-    vals = {}
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        if k.strip() in _AI_SECRETS and v.strip():
-            vals[k.strip()] = v.strip()
-
-    if not vals:
-        print("Aucune clé IA renseignée dans .env."); return
-
-    print(f"Dépôt : {repo}\n{len(vals)} clé(s) trouvée(s) dans .env :\n")
-    for k, v in vals.items():
-        print(f"gh secret set {k} --repo {repo} --body '{v}'")
-    print()
-    if not run:
-        print("↑ Copie ces lignes sur une machine où `gh auth status` montre ton")
-        print("  compte personnel, puis exécute-les. Ou relance ici avec --run.")
-        print(f"\nVérification : gh secret list --repo {repo}")
-        return
-
-    for k, v in vals.items():
-        r = subprocess.run(["gh", "secret", "set", k, "--repo", repo, "--body", v],
-                           capture_output=True, text=True)
-        etat = "OK" if r.returncode == 0 else f"ÉCHEC — {(r.stderr or '').strip()[:90]}"
-        print(f"  {k:<24} {etat}")
-
+# `secrets-push` (recopie des clés IA vers les secrets Actions) est parti avec
+# la couche IA le 2026-12-13 : il ne poussait QUE les clés du registre IA.
 
 def _secrets_referenced(rev: str | None = None) -> set:
     """Noms `secrets.X` lus par les workflows — à HEAD (rev=None) ou dans une
@@ -372,8 +292,8 @@ def secrets_orphelins() -> list:
 def secrets_prune(args):
     """Supprime (ou AFFICHE, sans --run) les secrets Actions orphelins.
 
-    Même mur que `secrets-push` : le token d'un Codespace est un token d'APP
-    sans permission `secrets` — DELETE /repos/…/actions/secrets/X rend 403,
+    Le token d'un Codespace est un token d'APP sans permission `secrets` —
+    DELETE /repos/…/actions/secrets/X rend 403,
     et le GITHUB_TOKEN d'un workflow n'a pas ce droit non plus. La commande
     calcule donc la liste et fabrique les `gh secret delete` exacts ; `--run`
     les exécute là où `gh` est authentifié avec un compte personnel. Un
@@ -574,30 +494,6 @@ def _wiz_essai(args):
           f"{sorted(wiz_sources.coupees()) or 'aucune'}")
 
 
-def ai():
-    """Sonde CHAQUE fournisseur IA par une inférence réelle.
-
-    Un catalogue lisible ne prouve pas qu'un fournisseur est utilisable :
-    Cerebras et SambaNova rendent 200 sur /models et 402 sur la première
-    inférence. Cette commande fait donc le vrai appel.
-    """
-    from core.ai_router import REGISTRY, verify
-    icons = {"OK": "✅", "absent": "· ", "paiement-requis": "💳",
-             "cle-refusee": "🔑", "quota": "⏳", "reponse-vide": "⚠️ ",
-             "incomplet": "🧩", "sans-modele": "🚫"}
-    rows = verify()
-    for r in rows:
-        p = next((x for x in REGISTRY if x.name == r["provider"]), None)
-        flag = f" ⚖️{p.terms_flag}" if p and p.terms_flag else ""
-        bascule = " (bascule)" if r.get("switched") else ""
-        print(f"{icons.get(r['state'], '❓')} {r['provider']:<14}{flag:<18} "
-              f"{r.get('model') or '-':<34} {r['state']:<16} {r['detail'][:70]}{bascule}")
-    ok = [r for r in rows if r["state"] == "OK"]
-    print(f"\n{len(ok)}/{len([r for r in rows if r['state'] != 'absent'])} "
-          f"fournisseur(s) configuré(s) réellement utilisable(s) : "
-          f"{', '.join(r['provider'] for r in ok) or 'aucun'}")
-
-
 def sources():
     """Sonde toutes les sources de cotes et dit laquelle peut réellement
     servir. Écrit pour l'incident d'août 2026 : la panne a duré dix jours
@@ -608,7 +504,6 @@ def sources():
     parties avec leurs sources, retirées le 2026-09-03.)
     """
     from core.odds_api import candidate_keys, probe_key            # noqa: E402
-    from core.ai_search import ai_available                        # noqa: E402
 
     print("── Tier 1 · The Odds API (sharp Pinnacle + soft 1xbet) ──")
     keys = candidate_keys()
@@ -647,7 +542,7 @@ def sources():
     # prédiction, seule pièce restante de la « mission 3 », sont sondés ici
     # parce que ce sont eux qui meurent en silence.)
 
-    print("── Consensus · Kalshi & Polymarket (jamais sharp, arbitre) ──")
+    print("── Consensus · Kalshi (jamais sharp, arbitre) ──")
     from core.prediction_markets import probe as pm_probe             # noqa: E402
     from core.prediction_markets import fetch_consensus               # noqa: E402
     ok, detail = pm_probe()
@@ -658,10 +553,6 @@ def sources():
                 print(f"    {league:<4} {len(fetch_consensus(league)):>3} marché(s) coté(s)")
             except Exception as e:
                 print(f"    {league:<4} ERREUR {type(e).__name__}")
-
-    print("── IA (routeur — alias CJK, analyse) ──")
-    print(f"  Fournisseurs : {'au moins un configuré' if ai_available() else 'AUCUN configuré'}"
-          " — le settlement n'en dépend plus (scores structurés, 2026-09-02)")
 
 
 def watchdog():
@@ -1064,54 +955,6 @@ def books(args):
             marches = {b: sorted({str(m.get("name")) for m in (v or [])}) for b, v in bk.items()}
             print(f"  {e.get('home')} vs {e.get('away')} — {marches or 'aucun prix'}")
         print(f"  books demandés : {demandes or 'aucun'} — 2 requêtes dépensées")
-
-
-def candidats(args):
-    """Classement des books CANDIDATS (core/mesure_books) : combien de DNB de
-    football passeraient la porte d'émission chez chacun, sur les N derniers
-    jours de `meta.mesure_books_AAAAMMJJ`. Lecture seule, 0 crédit.
-
-        ops.py candidats [jours]      # défaut 7
-    """
-    from core import mesure_books as mb                                    # noqa: E402
-    from core.constants import (AH0_VALUE_THRESHOLD, EV_EDGE_FLOOR,          # noqa: E402
-                                SUSPECT_EDGE)
-    from core.paim_engine import SHARP_PROB_BY_MARKET                       # noqa: E402
-
-    jours = int(args[0]) if args else 7
-    rows = _rest("GET", "meta", params={"select": "key,value",
-                                        "key": f"like.{mb.META_PREFIX}%",
-                                        "order": "key.desc", "limit": str(jours)})
-    blobs, cles = [], []
-    for r in rows or []:
-        try:
-            blobs.append(json.loads(r.get("value") or "{}"))
-            cles.append(r["key"][len(mb.META_PREFIX):])
-        except ValueError:
-            continue
-    if not blobs:
-        die("aucune mesure en base (meta.mesure_books_*) — elle s'écrit aux scans standard")
-    seuil = _rest("GET", "meta", params={"select": "value", "key": "eq.threshold_soccer"})
-    seuil_foot = float((seuil or [{}])[0].get("value") or 4.0)
-    prob_min = SHARP_PROB_BY_MARKET["h2h_soccer"]
-
-    def porte(mesure):
-        return mb.passe(mesure, seuil_foot, EV_EDGE_FLOOR, AH0_VALUE_THRESHOLD,
-                        SUSPECT_EDGE, prob_min)
-
-    n_matchs = sum(len(b.get("matchs") or {}) for b in blobs)
-    print(f"── Books candidats — DNB foot, zone jouable, {len(blobs)} jour(s) "
-          f"({min(cles)} → {max(cles)}), {n_matchs} matchs mesurés ──")
-    print(f"   porte : EV ≥ {max(0.8, EV_EDGE_FLOOR)} % (cote > {AH0_VALUE_THRESHOLD}) "
-          f"ou ≥ {max(seuil_foot, EV_EDGE_FLOOR)} %, ≤ {SUSPECT_EDGE} %, "
-          f"prob ≥ {prob_min:.0%}, EV pire devig > 0 — plafonds appris non rejoués")
-    print(f"   {'book':14s} {'famille':12s} {'cotés':>6s} {'passent':>8s} {'/jour':>6s} "
-          f"{'majeures':>9s} {'apport':>7s} {'EV moy':>7s}")
-    for r in mb.classement(blobs, porte):
-        ev = f"{r['ev_moy']:+.2f}" if r["ev_moy"] is not None else "—"
-        print(f"   {r['book']:14s} {r['famille']:12s} {r['cotes']:6d} {r['passent']:8d} "
-              f"{r['passent'] / len(blobs):6.1f} {r['majeures']:9d} {r['apport']:7d} {ev:>7s}")
-    print("   apport = passe chez ce book et chez AUCUN book de la famille 1xbet")
 
 
 def chaine(args):
@@ -1593,8 +1436,6 @@ def main(argv):
         sources()
     elif cmd == "ligues":
         ligues(rest)
-    elif cmd == "candidats":
-        candidats(rest)
     elif cmd == "books":
         books(rest)
     elif cmd == "chaine":
@@ -1615,15 +1456,8 @@ def main(argv):
         nba(rest)
     elif cmd == "wiz":
         wiz(rest)
-    elif cmd == "ai":
-        ai()
     elif cmd == "watchdog":
         watchdog()
-    elif cmd == "secrets-push":
-        # `rest`, pas `argv[2:]` : `--run` est argv[1], et l'ancien découpage
-        # le perdait — la commande n'a jamais pu réellement envoyer (constaté
-        # le 2026-09-04 en ajoutant secrets-prune).
-        secrets_push(rest)
     elif cmd == "secrets-prune":
         secrets_prune(rest)
     elif cmd == "supabase":

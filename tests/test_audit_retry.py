@@ -181,7 +181,7 @@ class TestLeRepliTheSportsDBEstBorne:
         from core import score_sources as ss
         appels = []
         ss.fetch_score.__globals__["result_from_espn"] = (
-            lambda m, s, d: appels.append("espn") or None)
+            lambda m, s, d, t="": appels.append("espn") or None)
         ss.fetch_score.__globals__["result_from_thesportsdb"] = (
             lambda m, s, d: appels.append("tsdb") or None)
         try:

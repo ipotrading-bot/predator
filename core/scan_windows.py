@@ -16,12 +16,14 @@ TROIS RÈGLES, toutes loggées (aucun scan utile supprimé en silence) :
 1. pré-vol 0 crédit systématique avant tout appel payant (core/odds_api.py,
    existait déjà) ;
 2. hors fenêtre favorable, jamais deux scans payants de la MÊME ligue à
-   moins de BACKGROUND_MIN_INTERVAL_MIN (180 min) d'intervalle. Pourquoi
-   180 : c'est l'écart le plus long entre deux ticks du mode `standard`
-   de scan.yml (8 ticks par jour, espacés de 2 à 3 h) — le tick horaire
-   `reprice` ne paie rien, seul le standard atteint ce module ; dans une
-   fenêtre favorable une ligue est repayée, et c'est voulu (c'est là que
-   la ligne bouge) ;
+   moins de BACKGROUND_MIN_INTERVAL_MIN (180 min) d'intervalle. 180 n'est
+   PAS la cadence du mode `standard` : ses 8 créneaux sont espacés de 2 ou
+   3 h (7 h la nuit, scripts/ci_scan_mode.py). Effet réel : un fond payé à
+   un créneau est refusé au créneau suivant s'il tombe 2 h plus tard, et
+   aussi 3 h plus tard dès que le premier a tourné avec quelques minutes de
+   retard. Le tick horaire `reprice` ne paie rien, seul le standard atteint
+   ce module ; dans une fenêtre favorable une ligue est repayée, et c'est
+   voulu (c'est là que la ligne bouge) ;
 3. garde de réserve : si le pool descend sous RESERVE_CREDITS, seuls les
    scans en fenêtre favorable et ceux qui servent la capture de closing
    line (sports avec un signal actif à < CLOSING_LINE_WINDOW_MIN du coup
@@ -114,6 +116,10 @@ _WINDOWS: dict[str, list[tuple]] = {
     # REVUE le 2026-12-22 : si les jours achetés à 16:03 ne donnent pas plus
     # de paris vus à plus de 6 h par match que la quinzaine de référence
     # (0,42), retirer le créneau ; s'ils le font, chiffrer 13:03.
+    # ⚠️ ÉTAT AU 2026-12-13 : la NBA est SUSPENDUE depuis le 2026-12-04
+    # (core.odds_api.LIGUES_SUSPENDUES, décision opérateur) — zéro achat,
+    # donc aucun jour acheté à 16:03 depuis cette date : la revue du 12-22 ne
+    # pourra s'appuyer que sur les achats du 01 au 03/12, sauf réactivation.
     "basketball_nba":                    [(_ALL, 16, 17), (_ALL, 19, 24)],
     # WNBA retirée du scan payant le 2026-09-24 (LIGUES_RETIREES) : fenêtre
     # conservée pour une réouverture, plus consultée.
@@ -212,10 +218,6 @@ def is_favorable(sport_key: str, now: datetime | None = None) -> bool:
     return False
 
 
-def favorable_leagues(now: datetime | None = None) -> set[str]:
-    return {k for k in _WINDOWS if is_favorable(k, now)}
-
-
 # ── Rythme mensuel (2026-09-01) ───────────────────────────────────────
 # Décision opérateur : « 1 mois seulement, maximum d'utilisation, suffisant
 # pour tenir 30 jours ». Le pool (n comptes gratuits × 500 ; la taille se
@@ -306,9 +308,11 @@ def standard_slot_hours() -> list[int]:
 # Le poids d'un jour est le nombre de couples (ligue × créneau standard) en
 # fenêtre favorable ce jour-là : DÉRIVÉ de `_WINDOWS` et du cron (règle n°6),
 # jamais une table écrite à la main, et les ligues retirées ou suspendues
-# du scan payant (core.odds_api.ligues_hors_achat) n'y comptent pas. Il vaut aujourd'hui 60
-# le samedi et le dimanche, 44 le lundi, 42 le mardi et le mercredi — soit
-# ×1.21 contre ×0.85. C'est une pondération STRUCTURELLE (quelles ligues ont
+# du scan payant (core.odds_api.ligues_hors_achat) n'y comptent pas — il
+# bouge donc tout seul quand une ligue entre ou sort. Relevé le 2026-12-13 :
+# 88 le samedi, 90 le dimanche, 58 le vendredi, 55 le jeudi, 53 du lundi au
+# mercredi — soit ×1.37 le samedi contre ×0.82 le lundi (le facteur lu dans
+# le log RYTHME). C'est une pondération STRUCTURELLE (quelles ligues ont
 # une fenêtre ce jour-là), pas un comptage de matchs : elle ne rend qu'une
 # partie de l'écart mesuré (×3.9 entre samedi et lundi), et c'est pourquoi
 # `oddsapi_demande_<jour>` enregistre désormais la demande RÉELLE (engagée +
@@ -337,8 +341,8 @@ def weekday_weight(weekday: int) -> float:
 
 
 def weekday_relative(now: datetime | None = None) -> float:
-    """Poids du jour rapporté à la moyenne de la semaine — le « ×1.21 »
-    lisible dans le log RYTHME. 1.0 si les poids sont indisponibles."""
+    """Poids du jour rapporté à la moyenne de la semaine — le « ×1.37 »
+    du samedi lisible dans le log RYTHME. 1.0 si les poids sont indisponibles."""
     now = now or datetime.now(timezone.utc)
     semaine = [weekday_weight(d) for d in range(7)]
     moyenne = sum(semaine) / 7.0
@@ -484,9 +488,11 @@ class SpendPolicy:
         # Sports RÉGLABLES (core/score_sources.sports_reglables) : liste
         # d'autorisation, `None` = pas de contrôle. Un sport hors liste (la
         # boxe aujourd'hui — y compris les clés dynamiques que SPORT_KEYS ne
-        # connaît pas) n'est pas payé : le périmètre refuserait ses matchs à l'émission, et
-        # un crédit sur un pari qu'on ne saura jamais régler est perdu deux
-        # fois (2026-09-03 : tennis US Open payé à 16:01 pour rien).
+        # connaît pas) n'est pas payé : le périmètre refuserait ses matchs à
+        # l'émission, et un crédit sur un pari qu'on ne saura jamais régler
+        # est perdu deux fois (2026-09-03 : tennis US Open payé à 16:01 pour
+        # rien, quand le tennis n'était pas encore réglable — il l'est
+        # depuis, et passe donc ce contrôle).
         self.reglables = None if reglables is None else set(reglables)
         self.min_interval = min_interval_min
         self.reserve = reserve_credits

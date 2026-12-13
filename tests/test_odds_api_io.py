@@ -155,7 +155,7 @@ def test_markets_map_to_engine_shapes(monkeypatch):
     assert [r["point"] for r in m["spreads_1xbet"]["ladder"]] == [-1.25, -1.5, -1.0]
     assert [r["away_point"] for r in m["spreads_1xbet"]["ladder"]] == [1.25, 1.5, 1.0]
     assert [r["point"] for r in m["totals_1xbet"]["ladder"]] == [2.25, 5.5]
-    assert m["sport"] == "soccer" and m["sport_id"] == 1
+    assert m["sport"] == "soccer" and "sport_id" not in m
     assert m["commence_time"] == "2030-01-01T18:00:00Z"
 
 
@@ -170,11 +170,19 @@ def test_extreme_line_is_never_taken_as_the_main_one(monkeypatch):
     assert m["totals_1xbet"]["point"] == 2.5
 
 
-def test_no_draw_outside_soccer(monkeypatch):
+def test_le_nul_hors_football_reste_efface_en_observation(monkeypatch, caplog):
+    """Un 1X2 à trois issues hors football est un pari de temps
+    réglementaire (INCIDENTS.md « 1xbet cote le hockey en temps
+    réglementaire »). Le correctif qui garderait son nul — et le ferait
+    refuser — est EN OBSERVATION depuis le 2026-12-13 : le nul reste effacé,
+    et le cas est journalisé."""
+    import logging
     ev = _odds_event(1, "Fever", "Wings", {"1xbet": [_ml(2.6, 12.0, 1.55)]})
     _wire(monkeypatch, [_event(1, "Fever", "Wings")], [[ev]])
-    (m,) = oai.fetch_sport("basketball", api_key="k")
-    assert m["odds_1xbet"]["X"] == 0.0
+    with caplog.at_level(logging.INFO, logger="PREDATOR.odds_api_io"):
+        (m,) = oai.fetch_sport("basketball", api_key="k")
+    assert m["odds_1xbet"] == {"1": 2.6, "X": 0.0, "2": 1.55}
+    assert "OBSERVATION 1X2" in caplog.text and "nul 12.00" in caplog.text
 
 
 def test_sharp_book_becomes_odds_pinnacle(monkeypatch):

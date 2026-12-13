@@ -11,7 +11,10 @@ rapport, dashboard, and audit must import from here — never redefined inline.
 ELITE_EDGE             = 2.5    # % — VALUE / HIGH_VALUE boundary (défaut)
 SOCCER_ELITE_EDGE      = 1.5    # % — Soccer AH0 : marché serré, VALUE dès 1.5%
 BASKETBALL_ELITE_EDGE  = 2.0    # % — NBA Finales : VALUE dès 2.0% (edges typiques 1.5–2.5%)
-AH0_VALUE_THRESHOLD  = 1.5    # Soccer DNB : favori à 1.5+ = valeur intrinsèque
+# Soccer DNB : favori coté au-dessus = valeur intrinsèque. run_engine abaisse
+# alors le seuil h2h à 0,8 %, mais _emit borne tout seuil à EV_EDGE_FLOOR
+# (1,5 %) : c'est le plancher qui s'applique, la règle AH0 est sans effet.
+AH0_VALUE_THRESHOLD  = 1.5
 PURGE_EDGE_FLOOR     = 0.5    # % — floor purge : ne jamais supprimer au-dessus de ça
 # `MIN_STAKE`, `BANKROLL_REF` et `kelly_stake()` ont ete RETIRES le
 # 2026-09-09 (decision operateur : « ne plus proposer de mise »). Le
@@ -120,7 +123,8 @@ def net_b(odds: float, tax_rate: float = TAX_RATE) -> float:
         2026-08-27 ; la séparation, elle, reste bonne) ;
       · un modèle de taxe recopié à trois endroits finit par diverger — c'est
         exactement ce qui s'était produit (ROI brut dans `learning_layer` et
-        `calibration_report`, ROI net dans `weekly_report`).
+        `calibration_report` — retiré le 2026-12-13 —, ROI net dans
+        `weekly_report`).
     Si le bookmaker taxait le payout brut ou la mise à la pose, cette
     fonction est la SEULE à changer : tout le reste s'en compose.
     """
@@ -133,9 +137,9 @@ def roi_net_of_tax(rows: list[dict], tax_rate: float = TAX_RATE) -> float | None
 
         ROI = Σ mise·net_b(cote)  si WIN, −mise sinon   /   Σ mise
 
-    `kelly_pct` tient lieu de mise : c'est un pourcentage du MÊME bankroll de
+    `kelly_pct` tient lieu de mise : c'est un pourcentage de la MÊME
     référence pour toutes les lignes, donc il se simplifie correctement dans
-    le rapport sans qu'on ait besoin du montant en euros.
+    le rapport sans qu'aucun montant soit nécessaire.
 
     Seules les lignes DÉCISIVES (WIN/LOSS) portant une mise ET une cote
     comptent. PUSH/expired/closed ne portent aucun résultat ; une ligne sans
@@ -144,7 +148,7 @@ def roi_net_of_tax(rows: list[dict], tax_rate: float = TAX_RATE) -> float | None
     se lirait comme « à l'équilibre ».
 
     Formule unique du dépôt : `learning_layer`, `weekly_report` et
-    `calibration_report` en portaient chacun une copie, dont deux OUBLIAIENT
+    `calibration_report` (retiré le 2026-12-13) en portaient chacun une copie, dont deux OUBLIAIENT
     la taxe. Gardé par `tests/test_taxe_reelle.py`.
     """
     staked = [r for r in rows
@@ -164,11 +168,9 @@ def roi_net_of_tax(rows: list[dict], tax_rate: float = TAX_RATE) -> float | None
 # simple.
 
 # ── Retry & Rate Limiting (Centralized) ──────────────────────────────
-# (Supprimés le 2026-08-22, plus une seule référence dans le dépôt :
-#  DELAY_XBET_MIN/MAX — le LineFeed 1XBet est injoignable depuis les runners
-#  et core/harvester.py ne cadence plus rien ; DELAY_GEMINI_RATE — Gemini
-#  n'est plus appelé en direct, il passe par core/ai_router.py qui porte son
-#  propre rpm. Une constante morte se fait recopier de bonne foi.)
+# (DELAY_XBET_MIN/MAX et DELAY_GEMINI_RATE sont supprimés depuis le
+#  2026-08-22 ; la couche IA entière est retirée le 2026-12-13, décision
+#  opérateur. Une constante morte se fait recopier de bonne foi.)
 DELAY_DB_RETRY       = 1.0      # Seconds — Supabase transient error retry
 MAX_DB_RETRIES       = 3        # Attempts — max retries before giving up
 
@@ -216,7 +218,10 @@ GLOBAL_TIMEOUT = SCAN_TIMEOUTS["standard"]
 
 # ── Round-line push penalty (totals on integer lines e.g. 9.0, 8.0) ────
 # P(push) on MLB integer totals historically ~8–12% (score lands exactly on line).
-# Reduces effective sharp_prob: p_adj = p_win / (1 - p_push)
+# run_engine (_process_totals, baseball seul) MULTIPLIE sharp_prob par
+# (1 − PUSH_PROB_ROUND_LINE) ; ce n'est pas p / (1 − p_push). Formule contestée
+# par la relecture du 2026-12-12 (un push rembourse : l'EV vraie vaut
+# (1−π)(p·cote − 1)) — à trancher par l'opérateur, valeur et code inchangés.
 # Half-lines (.5) have P(push)=0 — no adjustment needed.
 PUSH_PROB_ROUND_LINE = 0.10    # 10% — conservative MLB/baseball estimate
 
@@ -364,7 +369,7 @@ KELLY_FRACTION = {
     "soccer":      0.24,   # FIFA WC + Copa Lib + MLS + Brasileirão — relevé légèrement
     "baseball":    0.24,   # MLB + KBO + NPB — volume élevé + lag timezone documenté
     "rugbyleague": 0.20,   # NRL — Pinnacle très sharp, marché australien fiable
-    "aussierules": 0.20,   # AFL — Pinnacle + Betfair très actifs
+    "aussierules": 0.20,   # AFL — marché Pinnacle très actif
     # ── Sports de combat — prix Pinnacle réel (OddsAPI) depuis le 2026-08-22 ;
     # fraction des sports non validés au ledger.
     "mma":         0.20,
@@ -388,8 +393,9 @@ KELLY_FRACTION = {
     "tennis":           0.20,   # Slams + Masters 1000 seulement (clés dynamiques)
 }
 
-# Sports RETIRÉS le 2026-08-22 (mission « recentrage sports ») : prix de
-# référence issu d'une recherche web IA, jamais d'un book sharp — du bruit.
+# Sports RETIRÉS le 2026-08-22 (mission « recentrage sports ») : leur prix de
+# référence venait alors d'une recherche web par IA (couche retirée depuis),
+# jamais d'un book sharp — du bruit.
 # run_engine._emit refuse tout signal pour ces sports ; les lignes
 # historiques de `signals`/`ai_learning_ledger` sont CONSERVÉES (zéro perte
 # de données) et leur settlement continue normalement.

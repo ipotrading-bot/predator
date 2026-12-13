@@ -1,6 +1,6 @@
 """
 tests/test_free_sources_wiring.py — la sortie réseau (core/net.py) et le
-consensus Kalshi/Polymarket, ce qui reste de la « mission 3 ».
+consensus Kalshi, ce qui reste de la « mission 3 ».
 
 1. `core/net.py` — porte de sortie proxy pour les sources filtrées par IP
    (le relais Cloudflare est RETIRÉ le 2026-09-10, voir TestRelaisRetire). Née pour odds.500.com (200 depuis un poste de dev, `Connection
@@ -10,7 +10,7 @@ consensus Kalshi/Polymarket, ce qui reste de la « mission 3 ».
    rester strictement inerte tant qu'aucun proxy n'est configuré — sinon
    on impose un proxy à des sources qui n'en ont pas besoin.
 
-2. Kalshi/Polymarket — branchés. Le module existait depuis le 2026-08-22 et
+2. Kalshi — branché (Polymarket retiré le 2026-12-13). Le module existait depuis le 2026-08-22 et
    n'était importé NULLE PART hors de ses tests : capacité morte en silence.
    Rôle `consensus` : il mesure, il n'émet jamais et ne modifie aucun prix.
 
@@ -228,7 +228,7 @@ class TestRelaisRetire:
             assert not (racine / f).exists(), f"{f} : script du relais revenu"
 
 
-# ── 2. Kalshi/Polymarket branchés ───────────────────────────────────────
+# ── 2. Kalshi branché ───────────────────────────────────────
 
 def _fx(gid, kickoff):
     return Fixture(source="consensus", match_id=str(gid), kickoff=kickoff,
@@ -253,7 +253,7 @@ class TestConsensusBranche:
         monkeypatch.setattr(free_sources, "save_scorecard", lambda _c: None)
         monkeypatch.setattr(free_sources, "consensus_fixtures",
                             lambda _sid: [_fx("k1", datetime.now(timezone.utc))])
-        monkeypatch.setattr(free_sources, "pair_fixtures", lambda _l, _r: [])
+        monkeypatch.setattr(free_sources, "pair_fixtures", lambda _l, _r, **_k: [])
         slate = [{"id": "a", "home": "H", "away": "A",
                   "odds_1xbet": {"1": 2.0, "X": 3.0, "2": 4.0}}]
         avant = [dict(m) for m in slate]
@@ -261,7 +261,7 @@ class TestConsensusBranche:
         assert slate == avant
 
     def test_un_sport_non_couvert_ne_coute_aucun_appel(self, monkeypatch):
-        """Kalshi/Polymarket ne cotent qu'EPL/UCL/NFL/NBA."""
+        """Kalshi ne cote qu'EPL/UCL/NFL/NBA."""
         def _boom(_sid):
             raise AssertionError("appel réseau pour un sport non couvert")
         monkeypatch.setattr(free_sources, "consensus_fixtures", _boom)

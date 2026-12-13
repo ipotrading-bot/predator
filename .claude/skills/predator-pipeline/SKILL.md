@@ -72,7 +72,6 @@ vérifier avant de dire « fait ». Détail : [invariants.md](invariants.md).
 ## L'ancien sous-système d'analyse IA par match
 
 Supprimé le 2026-08-26 sans archive (règle dure n°8 de `CLAUDE.md`, qui le
-nomme) : ne pas le rechercher, ne pas le recréer. Mistral est depuis un
-fournisseur ordinaire du registre (`core/ai_router.py`, lanes
-filter/analyze), jamais validé par une inférence réelle —
-`python scripts/ops.py ai` est le seul juge.
+nomme) : ne pas le rechercher, ne pas le recréer. La couche IA entière
+(routeur, registre, `ops.py ai`) est RETIRÉE le 2026-12-13 (règle dure n°3) :
+plus aucun appel de modèle dans le dépôt.

@@ -83,10 +83,8 @@ class TestPushMuet:
             return TestPushMuet._Q()
 
     def _sans_base(self, monkeypatch):
-        import core.ai_router
         from scripts import weekly_report as wr
         monkeypatch.setattr(wr, "get_db", lambda **k: self._SB())
-        monkeypatch.setattr(core.ai_router, "health_summary", lambda: [])
         envois = []
         monkeypatch.setattr(wr, "_send", lambda text: envois.append(text) or True)
         return wr, envois
@@ -109,9 +107,9 @@ class TestPushMuet:
                      if "run: python scripts/weekly_report.py" in l)
         assert "github.event_name == 'push'" in ligne and "--no-telegram" in ligne, ligne
 
-    def test_les_deux_autres_rapports_n_envoient_rien(self):
-        """Ils n'ont pas besoin du drapeau : ils impriment, ils ne postent pas.
-        Si l'un se met à parler un jour, ce test le dit avant l'opérateur."""
+    def test_le_rapport_hebdo_est_le_seul_script_du_job(self):
+        """rank_sports et calibration_report sont retirés le 2026-12-13 : le
+        job hebdo ne lance plus qu'un script, celui qui porte le drapeau."""
+        import os
         for script in ("scripts/rank_sports.py", "scripts/calibration_report.py"):
-            src = open(script, encoding="utf-8").read()
-            assert "api.telegram.org" not in src, f"{script} envoie sur Telegram"
+            assert not os.path.exists(script), script

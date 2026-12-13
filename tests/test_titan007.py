@@ -195,7 +195,7 @@ def test_upcoming_match_carries_both_sides(monkeypatch):
     _wire(monkeypatch, [_row(date=f"{site.month}-{site.day}",
                              hhmm=site.strftime("%H:%M"), year=str(site.year))], _BOOKS)
     (m,) = t7.fetch_matches(hours_ahead=24)
-    assert m["sport"] == "soccer" and m["sport_id"] == 1
+    assert m["sport"] == "soccer" and "sport_id" not in m
     assert m["odds_pinnacle"]["1"] == 2.40
     assert m["odds_1xbet"]["1"] == 2.50      # 1xBet, pas le 2.52 de Bwin (2026-09-07)
     assert m["commence_time"].endswith("Z")

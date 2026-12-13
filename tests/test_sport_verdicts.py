@@ -103,4 +103,7 @@ def test_weekly_workflow_is_scheduled_and_runs_the_report():
     assert any("cron" in s for s in on["schedule"])
     steps = wf["jobs"]["hebdo"]["steps"]
     assert any("weekly_report.py" in (s.get("run") or "") for s in steps)
-    assert any("calibration_report.py" in (s.get("run") or "") for s in steps)
+    # rank_sports et calibration_report retirés le 2026-12-13 : ils
+    # n'imprimaient que dans le log Actions, que personne ne lisait.
+    assert not any(n in (s.get("run") or "") for s in steps
+                   for n in ("rank_sports.py", "calibration_report.py"))

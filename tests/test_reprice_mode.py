@@ -308,16 +308,13 @@ class TestTrimSoftSlate:
         del m["odds_1xbet"]
         assert eng._trim_soft_slate([m]) == []
 
-    def test_real_pinnacle_is_kept_but_exchange_and_estimated_are_not(self):
+    def test_real_pinnacle_is_kept_but_exchange_is_not(self):
         real = dict(_slate_match(), odds_pinnacle={"1": 2.0, "X": 3.6, "2": 4.2})
         exch = dict(_slate_match(), id="e1",
                     odds_pinnacle={"1": 2.0, "X": 3.6, "2": 4.2}, _exchange="matchbook")
-        esti = dict(_slate_match(), id="e2",
-                    odds_pinnacle={"1": 2.0, "X": 3.6, "2": 4.2}, _estimated=True)
-        rows = eng._trim_soft_slate([real, exch, esti])
-        assert "odds_pinnacle" in rows[0]      # Pinnacle réel (api-sports/Titan)
+        rows = eng._trim_soft_slate([real, exch])
+        assert "odds_pinnacle" in rows[0]      # Pinnacle réel (OddsAPI/Titan)
         assert "odds_pinnacle" not in rows[1]  # l'exchange doit repricer frais
-        assert "odds_pinnacle" not in rows[2]  # un prix estimé ne se fige pas
 
 
 

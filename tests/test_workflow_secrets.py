@@ -1,6 +1,7 @@
 """
 tests/test_workflow_secrets.py — hygiène des workflows (bornes de durée, version
-de Python unique, ops.py et .env.example alignés sur le registre IA).
+de Python unique, credentials d'outillage documentés). Couche IA retirée le
+2026-12-13 : ses gardiens vivent dans tests/test_ia_retiree.py.
 
 Le câblage des secrets par workflow (fournisseurs IA ↔ jobs, cloisonnement
 Groq, REPRICE sans clé payante) n'est PLUS vérifié ici par regex sur le YAML :
@@ -14,13 +15,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from core.ai_router import REGISTRY
-
 WF_DIR = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 WORKFLOWS = sorted(WF_DIR.glob("*.yml"))
 # L'action composite porte le setup-python commun : même version que les workflows.
 ACTIONS = sorted((WF_DIR.parent / "actions").glob("*/action.yml"))
-TOUTES_CLES_IA = {p.env_key for p in REGISTRY}
 
 # ── Hygiène des workflows (hors IA) ──────────────────────────────────
 
@@ -173,46 +171,7 @@ def test_le_deploiement_est_le_seul_job_a_porter_un_environnement():
     assert porteurs == ["ci.yml:deploy"], (
         f"jobs portant un `environment:` : {porteurs} — attendu ci.yml:deploy seul")
 
-# ── La TROISIÈME liste : scripts/ops.py ──────────────────────────────
-
-def _ops_module():
-    """Charge scripts/ops.py — ce n'est pas un paquet importable."""
-    import importlib.util
-    chemin = Path(__file__).resolve().parent.parent / "scripts" / "ops.py"
-    spec = importlib.util.spec_from_file_location("_ops_sous_test", chemin)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def test_secrets_push_couvre_tout_le_registre():
-    """`ops.py secrets-push` est le chemin RECOMMANDÉ par .env.example pour
-    installer les clés. Une clé absente de sa liste blanche est sautée sans
-    un mot : l'opérateur croit avoir tout poussé, et le fournisseur reste
-    invisible en production.
-
-    C'était le cas d'OVH_AI_API_KEY — PRODUCTION_SAFE, et absent du tuple
-    écrit à la main. Troisième liste de fournisseurs du dépôt, troisième
-    divergence le même jour. Elle est désormais dérivée du registre ; ce
-    test interdit le retour à une liste figée.
-    """
-    manquants = sorted(TOUTES_CLES_IA - set(_ops_module()._AI_SECRETS))
-    assert not manquants, (
-        f"scripts/ops.py::_AI_SECRETS ne couvre pas {manquants} — "
-        "`secrets-push` sauterait ces clés en silence.")
-
-
-def test_secrets_push_nemporte_pas_les_cles_operateur():
-    """L'inverse compte aussi : SUPABASE_ACCESS_TOKEN et VERCEL_* ne servent
-    qu'aux gestes manuels depuis un poste de dev. Les pousser aux runners
-    élargirait la surface d'exposition sans aucun bénéfice — aucun workflow
-    ne les lit."""
-    interdits = {"SUPABASE_ACCESS_TOKEN", "SUPABASE_SERVICE_KEY",
-                 "VERCEL_TOKEN", "VERCEL_PROJECT", "VERCEL_TEAM_ID",
-                 "GITHUB_PAT"}
-    fuites = sorted(interdits & set(_ops_module()._AI_SECRETS))
-    assert not fuites, f"secrets-push pousserait des clés non-IA : {fuites}"
-
+# ── Credentials d'outillage ──────────────────────────────────────────
 
 def test_env_example_documente_les_credentials_reellement_lus():
     """`.env.example` dit « copiez ce fichier en .env ». S'il omet un
@@ -231,14 +190,3 @@ def test_env_example_documente_les_credentials_reellement_lus():
     manquants = [v for v in attendus
                  if not re.search(rf"^{v}=", exemple, re.M)]
     assert not manquants, f".env.example ne documente pas : {manquants}"
-
-
-def test_tout_fournisseur_du_registre_est_documente_dans_env_example():
-    """Un fournisseur qu'on ne sait pas configurer n'existe pas."""
-    exemple = (Path(__file__).resolve().parent.parent
-               / ".env.example").read_text(encoding="utf-8")
-    manquants = sorted(c for c in TOUTES_CLES_IA
-                       if not re.search(rf"^{c}=", exemple, re.M))
-    assert not manquants, (
-        f".env.example ne liste pas {manquants} — l'opérateur n'a aucun "
-        "moyen d'apprendre que ces fournisseurs sont supportés.")

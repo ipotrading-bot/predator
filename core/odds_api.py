@@ -174,7 +174,7 @@ SPORT_KEYS = {
 
 # Frontières de FAMILLE : la première clé de chaque bloc « PRIORITÉ n »
 # ci-dessus. Le rang d'une ligue est l'indice de sa famille, et le volume de
-# matchs départage DANS la famille — la logique d'origine (un 422 coupe sur la
+# matchs départage DANS la famille — la logique d'origine (un pool épuisé coupe sur la
 # ligue la moins fournie) survit là où elle a du sens, sans laisser un sport à
 # 9 matchs préempter le budget d'une famille mieux mesurée. Huit noms, pas une
 # seconde liste de ligues : chacun doit exister dans SPORT_KEYS (gardien
@@ -496,7 +496,10 @@ def _season_open(sport_key: str, now: datetime) -> bool:
 # gazon ») était saisonnière, pas structurelle.
 #
 # Coupe-circuit : TENNIS_DYNAMIC=0 dans l'environnement rend {} sans appel.
-TENNIS_TOURNAMENTS: tuple = (
+# Trois blocs nommés, pour que la liste blanche se lise PAR CIRCUIT
+# (`TENNIS_PAR_CIRCUIT`, plus bas) : Chelems, 1000 et Masters de fin de saison
+# valent pour les deux circuits ; les 500 ont chacun leur bloc.
+_TENNIS_GRANDS: tuple = (
     # Grands Chelems (slugs OddsAPI : aus_open_singles, french_open, wimbledon, us_open)
     "aus_open", "french_open", "wimbledon", "us_open",
     # Masters 1000 / WTA 1000
@@ -505,6 +508,21 @@ TENNIS_TOURNAMENTS: tuple = (
     "china_open", "wuhan", "dubai", "qatar", "doha",
     # Masters de fin de saison
     "finals",
+)
+_TENNIS_500_ATP: tuple = (
+    "rotterdam", "abn_amro", "dallas", "rio", "rio_open", "acapulco",
+    "mexican", "mexican_open", "barcelona", "munich", "halle", "queens",
+    "queen_s", "hamburg", "washington", "citi_open", "japan_open", "tokyo",
+    "basel", "swiss_indoors", "vienna", "erste_bank",
+)
+_TENNIS_500_WTA: tuple = (
+    "brisbane", "adelaide", "abu_dhabi", "linz", "charleston", "stuttgart",
+    "berlin", "eastbourne", "bad_homburg", "monterrey", "seoul", "korea",
+    "pan_pacific", "ningbo", "merida", "san_diego",
+)
+TENNIS_TOURNAMENTS: tuple = (
+    # Union des deux circuits — lue par l'affichage (`tournoi_tennis_affichage`).
+    *_TENNIS_GRANDS,
     # ── ATP 500 / WTA 500 — ÉLARGISSEMENT, décision opérateur du 2026-09-30 ──
     # (« tennis élargir ») : du 11 au 28/09, AUCUN signal tennis, faute de
     # tournoi 1000 entre l'US Open et Pékin ; OddsAPI servait pourtant l'ATP
@@ -521,27 +539,38 @@ TENNIS_TOURNAMENTS: tuple = (
     # la tournée de février : si les recommandés réglés de ces tournois sont
     # alors sous le point mort sur 30 réglés, les retirer d'ici — décision
     # opérateur.
-    # Noms ATP 500
-    "rotterdam", "abn_amro", "dallas", "rio", "rio_open", "acapulco",
-    "mexican", "mexican_open", "barcelona", "munich", "halle", "queens",
-    "queen_s", "hamburg", "washington", "citi_open", "japan_open", "tokyo",
-    "basel", "swiss_indoors", "vienna", "erste_bank",
-    # Noms WTA 500
-    "brisbane", "adelaide", "abu_dhabi", "linz", "charleston", "stuttgart",
-    "berlin", "eastbourne", "bad_homburg", "monterrey", "seoul", "korea",
-    "pan_pacific", "ningbo", "merida", "san_diego",
+    *_TENNIS_500_ATP,
+    *_TENNIS_500_WTA,
 )
 _TENNIS_PREFIXES = ("tennis_atp_", "tennis_wta_")
+# Liste blanche PAR CIRCUIT (audit du 2026-12-12, constat 14). Jusqu'ici un
+# seul sac de noms servait aux deux préfixes : un nom de WTA 500 retenait
+# aussi la clé ATP du même nom — `adelaide_international`,
+# `brisbane_international`, `stuttgart_open`, `eastbourne_international` sont
+# des ATP 250 — et « finals » retient `next_gen_finals`. Ces achats restent
+# EXACTEMENT ceux d'avant : chaque circuit porte encore les 500 de l'autre
+# (en dernier bloc), et la liste effective de chacun est inchangée (gardien
+# tests/test_vague2_sources.py). Retirer `_TENNIS_500_WTA` de la liste ATP,
+# ou `_TENNIS_500_ATP` de la liste WTA, est une DÉCISION OPÉRATEUR
+# (périmètre, règle 11) : elle tient alors en un mot.
+TENNIS_PAR_CIRCUIT: dict[str, tuple] = {
+    "tennis_atp_": (*_TENNIS_GRANDS, *_TENNIS_500_ATP, *_TENNIS_500_WTA),
+    "tennis_wta_": (*_TENNIS_GRANDS, *_TENNIS_500_WTA, *_TENNIS_500_ATP),
+}
 TENNIS_SPORT = "tennis"       # sport-type des clés dynamiques, nommé une fois
 
 
-def _tournoi_retenu(slug: str) -> bool:
-    """Le slug désigne-t-il un tournoi de TENNIS_TOURNAMENTS ? Par MOTS
-    entiers (séparés par « _ ») et non par sous-chaîne : depuis
-    l'élargissement du 2026-09-30, des noms courts comme « rio » ou « linz »
-    capteraient n'importe quel slug qui les contient."""
-    bornes = f"_{slug}_"
-    return any(f"_{t}_" in bornes for t in TENNIS_TOURNAMENTS)
+def _tournoi_retenu(cle: str) -> bool:
+    """La clé OddsAPI (`tennis_atp_us_open`) désigne-t-elle un tournoi de la
+    liste de SON circuit (`TENNIS_PAR_CIRCUIT`) ? Par MOTS entiers (séparés
+    par « _ ») et non par sous-chaîne : depuis l'élargissement du
+    2026-09-30, des noms courts comme « rio » ou « linz » capteraient
+    n'importe quel slug qui les contient. Préfixe inconnu : False."""
+    for prefixe, noms in TENNIS_PAR_CIRCUIT.items():
+        if cle.startswith(prefixe):
+            bornes = f"_{cle[len(prefixe):]}_"
+            return any(f"_{t}_" in bornes for t in noms)
+    return False
 
 
 # Noms d'un MÊME tournoi (alias → nom de référence de TENNIS_TOURNAMENTS),
@@ -619,8 +648,7 @@ def discover_tennis_keys(api_key: str, catalogue: list | None = None) -> dict[st
             continue
         if not s.get("active") or s.get("has_outrights"):
             continue
-        slug = key.split("_", 2)[-1]          # "tennis_atp_us_open" → "us_open"
-        if _tournoi_retenu(slug):
+        if _tournoi_retenu(key):
             found[key] = "tennis"
     if found:
         log.info("Tennis : %d tournoi(s) retenu(s) au catalogue — %s",
@@ -988,7 +1016,8 @@ def _events_in_window(api_key: str, sport_key: str, time_from: str, time_to: str
 #   3. `ODDS_API_KEY` — la clé « historique », toujours honorée
 #   4. `ODDS_API_KEY_2` … `ODDS_API_KEY_9` dans l'environnement
 # Chaque clé est sondée via GET /v4/sports (0 crédit) avant d'être utilisée ;
-# un 401/403/422 en cours de scan marque la clé morte et le scan REPREND sur
+# un 401/403 (ou un 422 dont `error_code` parle de quota, `refus_de_cle`)
+# en cours de scan marque la clé morte et le scan REPREND sur
 # la suivante, même ligue, sans rien perdre. Le marquage est process-local :
 # chaque run re-sonde (gratuit), donc une clé rechargée le 1er du mois
 # revient d'elle-même dans la rotation.
@@ -1063,13 +1092,6 @@ def pool_status(explicit: str | None = None) -> dict:
             "reason": _last_failure}
 
 
-def pool_exhausted() -> bool:
-    """True quand il EXISTE des clés et qu'elles sont TOUTES mortes —
-    le cas qui réclame une rotation humaine, et seulement celui-là."""
-    st = pool_status()
-    return st["total"] > 0 and st["live"] == 0
-
-
 # Dernier `x-requests-remaining` vu (sonde gratuite ou réponse payante) —
 # c'est ce que la politique de dépense (core/scan_windows.SpendPolicy) lit
 # pour sa garde de réserve. None = jamais observé.
@@ -1097,10 +1119,6 @@ def _note_key(key: str, remaining, used=None) -> None:
 def league_cost(sport_type: str) -> int:
     """Crédits d'un appel /odds pour ce sport : 1 par marché × 1 région (eu)."""
     return len(_MARKETS_BY_SPORT.get(sport_type, "h2h").split(","))
-
-
-def pool_remaining() -> int | None:
-    return _last_remaining
 
 
 def pool_known_remaining() -> int | None:
@@ -1172,8 +1190,6 @@ def probe_key(key: str) -> tuple[bool, str]:
         return False, f"appel impossible : {e}"
     if r.status_code in (401, 403):
         return False, f"HTTP {r.status_code} — clé invalide, révoquée ou quota épuisé"
-    if r.status_code == 422:
-        return False, "HTTP 422 — quota épuisé"
     if r.status_code != 200:
         return False, f"HTTP {r.status_code}"
     # Le catalogue est dans la réponse : on le garde pour la découverte des
@@ -1232,6 +1248,37 @@ def _next_live_key(keys: list[str], start: int) -> tuple[str | None, int]:
 _RETRY_PAUSE_S = 2.0
 
 
+def _code_erreur(r) -> str:
+    """Le champ `error_code` du corps JSON d'une réponse en erreur, "" s'il
+    manque ou si le corps n'est pas lisible."""
+    try:
+        corps = r.json()
+    except Exception:                                            # noqa: BLE001
+        return ""
+    return str(corps.get("error_code") or "") if isinstance(corps, dict) else ""
+
+
+# Mots d'un `error_code` qui disent « compte à sec », pas « requête refusée ».
+_CODES_QUOTA = ("CREDIT", "QUOTA", "USAGE")
+
+
+def refus_de_cle(r) -> bool:
+    """La réponse condamne-t-elle la CLÉ (bascule sur la suivante) ?
+
+    401/403 : oui. 422 : seulement si `error_code` parle de crédits ou de
+    quota. Dans l'API v4, 422 désigne un paramètre refusé (un `eventIds`
+    périmé à l'achat différé, un marché refusé sur une clé tennis) : il
+    tombe pareil sur chaque clé, et le traiter en « clé à sec » écartait
+    tout le pool en cascade — « pool épuisé » en CRITICAL et la fin du scan
+    perdue (audit du 2026-12-12, constat 5)."""
+    if r.status_code in (401, 403):
+        return True
+    if r.status_code != 422:
+        return False
+    code = _code_erreur(r).upper()
+    return any(mot in code for mot in _CODES_QUOTA)
+
+
 def _get_retried(url: str, params: dict, sport_key: str):
     """GET OddsAPI, rejoué une fois sur erreur de connexion."""
     import time
@@ -1258,7 +1305,7 @@ def fetch_odds(api_key: str | None = None, hours_ahead: int = 24,
 
     Pas de gouverneur MENSUEL, décision opérateur du 2026-08-01 : « laisse
     OddsAPI couler, si c'est fini on aura d'autres [clés] ». Une clé refusée
-    (401/403/422) passe la main à la suivante du pool ; le rythme de la
+    (`refus_de_cle`) passe la main à la suivante du pool ; le rythme de la
     journée est l'affaire de `spend_policy`.
     """
     # Pool de clés : app_secrets (Supabase) d'abord, os.environ en filet —
@@ -1298,7 +1345,7 @@ def fetch_odds(api_key: str | None = None, hours_ahead: int = 24,
     # Pré-vol gratuit : on ne garde que les ligues qui ont réellement des
     # matchs dans la fenêtre, triées par PRIORITÉ DÉCLARÉE (l'ordre de
     # SPORT_KEYS), le volume ne départageant qu'à rang égal. Deux effets, le
-    # second est le vrai : un 422 interrompt le scan sur les ligues les moins
+    # second est le vrai : un pool épuisé interrompt le scan sur les ligues les moins
     # importantes, et le plafond de dépense d'un scan de fond — qui refuse
     # tous les jours des ligues peuplées — est consommé par les ligues qui
     # valent le plus, plus par celles qui jouent le plus souvent (2026-09-17,
@@ -1338,7 +1385,7 @@ def fetch_odds(api_key: str | None = None, hours_ahead: int = 24,
     # Les plus peuplées d'abord — AVANT la politique de dépense : quand le
     # rythme du jour n'autorise que quelques ligues, ce sont celles qui
     # rapportent le plus de matchs par crédit qui passent, pas les premières
-    # du dictionnaire. Même ordre pour l'achat : un 422 interrompt sur les
+    # du dictionnaire. Même ordre pour l'achat : un pool épuisé interrompt sur les
     # ligues les moins fournies.
     rangs = rangs_par_famille()
     dernier = len(DEBUTS_DE_FAMILLE)      # clés dynamiques (tennis) : en dernier
@@ -1392,15 +1439,17 @@ def fetch_odds(api_key: str | None = None, hours_ahead: int = 24,
                  planned, len(scan_plan), left if left is not None else -1)
 
     all_events = []
-    for sport_key, sport_type, _n in scan_plan:
+    for rang, (sport_key, sport_type, _n) in enumerate(scan_plan):
         events, api_key, key_idx, pool_mort = _acheter_ligue(
             keys, key_idx, api_key, sport_key, sport_type, time_from, time_to, spend_policy)
         all_events.extend(events)
         if pool_mort:
-            log.critical("OddsAPI : pool épuisé (%d clés) après %d ligues — "
+            # `rang` = ligues du PLAN D'ACHAT déjà payées (pas l'indice dans
+            # le dictionnaire des clés, qui n'a pas le même ordre).
+            log.critical("OddsAPI : pool épuisé (%d clés) après %d ligue(s) payée(s) sur %d — "
                          "%d events conservés. Rotation requise : "
                          "python scripts/rotate_odds_key.py --add <clé>",
-                         len(keys), list(keys_to_scan).index(sport_key), len(all_events))
+                         len(keys), rang, len(scan_plan), len(all_events))
             return all_events
     return all_events
 
@@ -1434,12 +1483,14 @@ def _acheter_ligue(keys: list, key_idx: int, api_key: str, sport_key: str, sport
         while True:
             params["apiKey"] = api_key
             r = _get_retried(url, params, sport_key)
-            if r.status_code not in (401, 403, 422):
+            if not refus_de_cle(r):
                 break
-            # Clé à sec (422) ou refusée (401/403 — OddsAPI renvoie aussi
-            # un 401 OUT_OF_USAGE_CREDITS à 0 crédit) : on la marque
-            # morte et on REPREND LA MÊME LIGUE sur la clé suivante du
-            # pool. Le scan ne s'arrête que si le pool entier est mort.
+            # Clé refusée (401/403 — OddsAPI renvoie aussi un 401
+            # OUT_OF_USAGE_CREDITS à 0 crédit) ou 422 qui parle de quota :
+            # on la marque morte et on REPREND LA MÊME LIGUE sur la clé
+            # suivante du pool. Le scan ne s'arrête que si le pool entier
+            # est mort. Un 422 sans code de quota tombe plus bas : ligue
+            # sautée, clé gardée (`refus_de_cle`).
             mark_dead(api_key, f"HTTP {r.status_code} sur {sport_key}")
             log.warning("OddsAPI clé #%d (…%s) morte (HTTP %d) — bascule",
                         key_idx + 1, api_key[-4:], r.status_code)
@@ -1455,6 +1506,10 @@ def _acheter_ligue(keys: list, key_idx: int, api_key: str, sport_key: str, sport
 
         if r.status_code == 404:
             return events, api_key, key_idx, False    # Not in season
+        if r.status_code == 422:
+            log.warning("%s: HTTP 422 sans code de quota (%s) — paramètre refusé, "
+                        "ligue sautée, clé gardée", sport_key, _code_erreur(r) or "code absent")
+            return events, api_key, key_idx, False
         if r.status_code != 200:
             log.warning("%s: HTTP %d", sport_key, r.status_code)
             return events, api_key, key_idx, False

@@ -448,6 +448,7 @@ def fetch_matchbook_prices(sports: list | None = None, hours_ahead: int = 24) ->
     out: dict = {}
     skipped_live = skipped_thin = 0
     n_totals = n_spreads = 0
+    n_illisibles = 0
     for ev in events:
         try:
             if ev.get("in-running-flag"):
@@ -488,12 +489,19 @@ def fetch_matchbook_prices(sports: list | None = None, hours_ahead: int = 24) ->
                 row["spreads"] = hcp
                 n_spreads += 1
             out[norm_key(home, away)] = row
-        except Exception as e:
+        except Exception as e:                                   # noqa: BLE001
+            # Un événement de forme inattendue est sauté SEUL ; compté et dit
+            # en WARNING plus bas — en DEBUG, un changement de forme de l'API
+            # privait le scan de Matchbook sans une ligne au niveau INFO.
+            n_illisibles += 1
             log.debug("Matchbook parse: %s", e)
 
     log.info("Matchbook: %d marchés sharp — dont %d totals, %d handicaps "
              "(%d bruts | %d en direct | %d trop peu liquides)",
              len(out), n_totals, n_spreads, len(events), skipped_live, skipped_thin)
+    if n_illisibles:
+        log.warning("Matchbook: %d événement(s) illisible(s) sautés sur %d — forme de "
+                    "l'API à vérifier", n_illisibles, len(events))
     return out
 
 

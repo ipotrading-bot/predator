@@ -3,8 +3,8 @@ tests/test_odds_api_keypool.py — core/odds_api.py : pool de clés + bascule.
 
 Incident du 2026-08-10 : clé unique à 0 crédit, jamais tournée, dix jours de
 « 0 matchs, 0 signaux ». Ces tests verrouillent le contrat qui empêche la
-récidive : une clé morte est écartée (sonde gratuite ou 401/403/422 en cours
-de scan) et le scan CONTINUE sur la suivante, même ligue, sans rien perdre ;
+récidive : une clé morte est écartée (sonde gratuite, 401/403 ou 422 de quota
+en cours de scan) et le scan CONTINUE sur la suivante, même ligue, sans rien perdre ;
 seul un pool entièrement mort rend [] — et se signale comme tel.
 """
 import pytest
@@ -105,7 +105,10 @@ def test_key_dying_mid_scan_rotates_and_replays_the_same_league(monkeypatch):
         if key == "k1":
             state["k1_paid"] += 1
             if state["k1_paid"] >= 2:
-                return _Resp(None, status=422)
+                # Forme réelle d'une clé à sec (log du 2026-12-12) : 401
+                # OUT_OF_USAGE_CREDITS. Un 422 sans code de quota ne tue
+                # plus la clé (tests/test_vague2_sources.py).
+                return _Resp({"error_code": "OUT_OF_USAGE_CREDITS"}, status=401)
         return _Resp([_event(f"{key}-{league}")])
 
     monkeypatch.setattr(odds_api.requests, "get", fake_get)
@@ -115,7 +118,7 @@ def test_key_dying_mid_scan_rotates_and_replays_the_same_league(monkeypatch):
                                              "icehockey_nhl": "hockey"})
     leagues = [e["id"].split("-", 1)[1] for e in events]
     assert sorted(leagues) == ["basketball_nba", "icehockey_nhl"]
-    # la ligue qui a vu le 422 a été rejouée sur k2
+    # la ligue qui a vu le refus a été rejouée sur k2
     assert ("k2", calls["odds"][-1][1]) == calls["odds"][-1]
     assert odds_api.pool_status("k1,k2")["dead"] == 1
 
@@ -127,7 +130,8 @@ def test_fully_dead_pool_returns_empty_and_reports_exhaustion(monkeypatch):
     assert calls["odds"] == []                  # rien facturé sur des clés mortes
     monkeypatch.setattr(odds_api, "get_secret",
                         lambda name, **kw: "a,b" if name == odds_api.POOL_SECRET else None)
-    assert odds_api.pool_exhausted() is True
+    st = odds_api.pool_status()
+    assert st["total"] == 2 and st["live"] == 0
 
 
 def test_no_key_at_all_is_not_exhaustion(monkeypatch):
@@ -135,7 +139,8 @@ def test_no_key_at_all_is_not_exhaustion(monkeypatch):
     for i in range(2, 10):
         monkeypatch.delenv(f"ODDS_API_KEY_{i}", raising=False)
     assert odds_api.candidate_keys() == []
-    assert odds_api.pool_exhausted() is False   # pas de clé ≠ clés mortes
+    st = odds_api.pool_status()
+    assert st["total"] == 0 and st["dead"] == 0   # pas de clé ≠ clés mortes
 
 
 def test_key_with_no_credits_left_is_treated_as_dead(monkeypatch):

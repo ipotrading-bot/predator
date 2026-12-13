@@ -1,25 +1,27 @@
 """
-core/risk_manager.py — disjoncteurs de l'annonce Telegram, et une mesure
-d'exposition.
+core/risk_manager.py — disjoncteurs de l'annonce Telegram.
 
-  1. Disjoncteurs — un drawdown roulant au-delà de DRAWDOWN_LIMIT_PCT sur
-     les DRAWDOWN_WINDOW_N derniers paris RECOMMANDÉS réglés (WIN/LOSS,
-     fantômes exclus) coupe l'annonce Telegram jusqu'à ce qu'un humain
-     appelle resume_emission() — jamais automatiquement. Le scan, la
-     persistance, le règlement et l'apprentissage continuent
-     (run_engine.py, section C). check_circuit_breaker_by_sport() applique
-     le même mécanisme à un seul sport : le global peut diluer un sport en
-     mauvaise série, et un sport en panne ne doit pas couper les autres.
+Un drawdown roulant au-delà de DRAWDOWN_LIMIT_PCT sur les DRAWDOWN_WINDOW_N
+derniers paris RECOMMANDÉS réglés (WIN/LOSS, fantômes exclus) coupe l'annonce
+Telegram jusqu'à ce qu'un humain appelle resume_emission() — jamais
+automatiquement. Le scan, la persistance, le règlement et l'apprentissage
+continuent (run_engine.py, section C). check_circuit_breaker_by_sport()
+applique le même mécanisme à un seul sport : le global peut diluer un sport
+en mauvaise série, et un sport en panne ne doit pas couper les autres.
 
-     Un FANTÔME (`ai_learning_ledger.is_shadow`) n'a jamais été annoncé ni
-     joué : il n'entre pas dans la fenêtre. Sinon des paris que personne n'a
-     posés ouvriraient — ou masqueraient — un disjoncteur censé mesurer la
-     perte réelle.
+⚠️ Aux mises actuelles (`kelly_pct` médian 0,8 sur une base 100), 25 % sur
+20 paris exigent 20 pertes d'affilée à plus de 1,25 de mise chacune : le
+disjoncteur ne s'est jamais déclenché et ne coupe pas une série perdante
+ordinaire (17,8 points perdus au pire sur 2 099 fenêtres mesurées le
+2026-12-12) ; son seuil est une décision opérateur (règle 10).
 
-  2. get_current_exposure() — somme des `kelly_pct` des signaux actifs
-     recommandés. MESURE seulement : aucun code de production ne l'appelle
-     et aucun plafond d'exposition n'est appliqué (plus aucune mise n'est
-     proposée depuis le 2026-09-09).
+Un FANTÔME (`ai_learning_ledger.is_shadow`) n'a jamais été annoncé ni joué :
+il n'entre pas dans la fenêtre. Sinon des paris que personne n'a posés
+ouvriraient — ou masqueraient — un disjoncteur censé mesurer la perte réelle.
+
+`get_current_exposure` (somme des mises actives, sans aucun appelant de
+production) est retirée le 2026-12-13 : plus aucune mise n'est proposée
+depuis le 2026-09-09.
 """
 import logging
 from datetime import datetime, timezone
@@ -29,38 +31,10 @@ from core.constants import net_b
 log = logging.getLogger("PREDATOR.risk_manager")
 
 DRAWDOWN_WINDOW_N    = 20    # N dernières lignes décisives (WIN/LOSS) RECOMMANDÉES du ledger
-DRAWDOWN_LIMIT_PCT   = 0.25  # 25% rolling drawdown over that window trips the breaker
+DRAWDOWN_LIMIT_PCT   = 0.25  # 25% rolling drawdown over that window trips the breaker (hors d'atteinte aux mises actuelles, voir l'en-tête)
 
 _PAUSE_KEY = "risk_circuit_breaker_paused"
 _SPORT_PAUSE_KEY_PREFIX = "risk_circuit_breaker_paused_"
-
-
-def get_current_exposure(sb, bankroll: float) -> float:
-    """
-    Sum of active stakes (currency units) across every signal currently
-    status='active' — capital already committed to bets not yet settled.
-    Uses kelly_pct (% of bankroll, already recorded on each signal at scan
-    time — see run_engine.py's _emit()); a row missing kelly_pct
-    contributes 0. Fails to 0.0 (not "unknown"/exception) on a read error
-    — une mesure, jamais une consigne : aucun appelant de production, aucun
-    plafond appliqué (voir l'en-tête du module).
-    """
-    try:
-        # Un fantôme (is_shadow, jamais recommandé) n'est pas une exposition :
-        # le compter réduisait la marge des paris réellement conseillés.
-        res = (sb.table("signals").select("kelly_pct").eq("status", "active")
-               .eq("is_shadow", False).execute())
-        rows = res.data or []
-    except Exception as e:
-        log.error("get_current_exposure: %s — assuming 0 exposure", e)
-        return 0.0
-    total_pct = sum((r.get("kelly_pct") or 0.0) for r in rows)
-    return total_pct / 100 * bankroll
-
-
-# `get_exposure_headroom` a ete retire le 2026-09-09 avec `kelly_stake` :
-# il ne servait qu'a reduire une mise proposee, et plus aucune mise n'est
-# proposee. `get_current_exposure` reste — c'est la mesure, pas la consigne.
 
 
 def is_emission_paused(sb) -> bool:
@@ -79,8 +53,8 @@ def rolling_drawdown(ledger_rows: list[dict]) -> float:
     Rolling drawdown (fraction, e.g. 0.25 = 25%) over `ledger_rows` (any
     order — sorted oldest-first internally), using kelly_pct as the stake
     weight (same convention as core/learning_layer.py's ROI calc — a %
-    of the same fixed reference bankroll, so it cancels correctly without
-    needing the absolute € amount). Only WIN/LOSS rows with a kelly_pct
+    of the same fixed reference, so it cancels correctly without needing
+    an absolute amount). Only WIN/LOSS rows with a kelly_pct
     count; PUSH/UNKNOWN/closed/expired carry no real result and are
     dropped, same as core/learning_layer.py. Returns 0.0 with fewer than
     2 decisive rows (nothing to draw down from).

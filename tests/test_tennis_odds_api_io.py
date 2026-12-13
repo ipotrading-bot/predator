@@ -118,7 +118,7 @@ class TestLePrenomDAbord:
     def test_le_match_rendu_au_moteur_porte_les_noms_retournes(self):
         m = oai._to_match(dict(_event(1, "Vacherot, Valentin", "Tsitsipas, Stefanos",
                                       "ATP - Tokyo, Japan"), bookmakers=_books()),
-                          "tennis", 3, False)
+                          "tennis")
         assert m["match"] == "Valentin Vacherot vs Stefanos Tsitsipas"
         assert (m["home"], m["away"]) == ("Valentin Vacherot", "Stefanos Tsitsipas")
 
@@ -126,13 +126,13 @@ class TestLePrenomDAbord:
         """Carte UFC du 2026-10-10 : 33 combats à prix 1xbet, 12 cotés par
         Matchbook, 0 apparié tant que le MMA gardait « Nom, Prénom »."""
         m = oai._to_match(dict(_event(1, "Kareckaite, Ernesta", "Gatto, Melissa", "UFC"),
-                               bookmakers=_books()), "mma", 5, False)
+                               bookmakers=_books()), "mma")
         assert m["match"] == "Ernesta Kareckaite vs Melissa Gatto"
 
     def test_les_autres_sports_gardent_leurs_noms(self):
         """Une virgule dans un nom d'équipe n'est pas un prénom."""
         m = oai._to_match(dict(_event(1, "Juventud, Las Piedras", "Racing", "L"),
-                               bookmakers=_books()), "soccer", 1, True)
+                               bookmakers=_books()), "soccer")
         assert m["home"] == "Juventud, Las Piedras"
 
 
@@ -141,7 +141,7 @@ class TestLePrenomDAbord:
 class TestLeTotalDeJeux:
     def test_totals_games_entre_comme_un_total(self):
         m = oai._to_match(dict(_event(1, "A, B", "C, D", "ATP - Tokyo, Japan"),
-                               bookmakers=_books()), "tennis", 3, False)
+                               bookmakers=_books()), "tennis")
         tot = m["totals_1xbet"]
         assert tot["point"] == 22.5 and (tot["over"], tot["under"]) == (1.90, 1.86)
         assert sorted(r["point"] for r in tot["ladder"]) == [20.0, 22.5, 24.0]
@@ -152,7 +152,7 @@ class TestLeTotalDeJeux:
         deux paris différents ; le handicap de jeux n'est pas un marché que le
         Tier 1 sert au tennis (`_MARKETS_BY_SPORT` : h2h,totals)."""
         m = oai._to_match(dict(_event(1, "A, B", "C, D", "ATP - Tokyo, Japan"),
-                               bookmakers=_books()), "tennis", 3, False)
+                               bookmakers=_books()), "tennis")
         assert 9.5 not in [r["point"] for r in m["totals_1xbet"]["ladder"]]
         assert "spreads_1xbet" not in m
         assert oa._MARKETS_BY_SPORT["tennis"] == "h2h,totals"

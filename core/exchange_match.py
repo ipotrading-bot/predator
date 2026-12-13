@@ -10,8 +10,9 @@ et `core` ne doit pas importer la racine. Elles sont donc ici, sans réseau ni
 POURQUOI PAS DANS core/source_adapter.py. Ce module-là pose une doctrine
 explicite — apparier par temps + ligue + STRUCTURE de cotes, JAMAIS par nom.
 `_lookup_exchange` fait exactement l'inverse : c'est l'appariement historique
-par nom du chemin Betfair/Matchbook, qui n'a ni le coup d'envoi ni la ligue
-côté exchange. Les mélanger rendrait la doctrine de source_adapter illisible.
+par nom du chemin des exchanges (Matchbook, Smarkets ; Betfair retiré le
+2026-09-09), qui n'a ni le coup d'envoi ni la ligue côté exchange. Les
+mélanger rendrait la doctrine de source_adapter illisible.
 
 Mesuré le 2026-08-20 sur 13 matchs odds-api.io contre 53 marchés Matchbook :
 la clé exacte en appariait 0, le rapprochement flou 8.

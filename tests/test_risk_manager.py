@@ -1,6 +1,7 @@
 """
-tests/test_risk_manager.py — core/risk_manager.py (Task 7): exposure cap
-and rolling-drawdown circuit breaker.
+tests/test_risk_manager.py — core/risk_manager.py (Task 7): rolling-drawdown
+circuit breaker. (`get_current_exposure`, sans appelant de production, est
+retirée le 2026-12-13 avec ses tests.)
 """
 import pytest
 
@@ -105,12 +106,6 @@ class _FakeSB:
         return list(self._meta_by_key.values())
 
 
-def _active_signal(kelly_pct, is_shadow=False):
-    # `is_shadow` est NOT NULL DEFAULT false en base (sql/migrate_v10_12) :
-    # la fixture porte la même valeur par défaut que la ligne réelle.
-    return {"kelly_pct": kelly_pct, "status": "active", "is_shadow": is_shadow}
-
-
 def _ledger_row(outcome, kelly_pct=10.0, odds=2.0, created_at="2026-07-01T00:00:00",
                 sport="soccer", is_shadow=False):
     """`sport` est désormais RENSEIGNÉ. Il ne l'était pas, et le stub ignorant
@@ -122,32 +117,9 @@ def _ledger_row(outcome, kelly_pct=10.0, odds=2.0, created_at="2026-07-01T00:00:
             "created_at": created_at, "sport": sport, "is_shadow": is_shadow}
 
 
-class TestGetCurrentExposure:
-    def test_sums_kelly_pct_of_active_signals(self):
-        sb = _FakeSB(signals=[_active_signal(5.0), _active_signal(3.0)])
-        exposure = risk_manager.get_current_exposure(sb, bankroll=150)
-        assert exposure == (5.0 + 3.0) / 100 * 150
-
-    def test_missing_kelly_pct_contributes_zero(self):
-        sb = _FakeSB(signals=[{"status": "active"}, _active_signal(5.0)])
-        exposure = risk_manager.get_current_exposure(sb, bankroll=150)
-        assert exposure == 5.0 / 100 * 150
-
-    def test_read_failure_returns_zero(self):
-        class _Boom:
-            def table(self, _n):
-                raise RuntimeError("down")
-        assert risk_manager.get_current_exposure(_Boom(), bankroll=150) == 0.0
-
-    def test_no_active_signals_is_zero_exposure(self):
-        sb = _FakeSB(signals=[])
-        assert risk_manager.get_current_exposure(sb, bankroll=150) == 0.0
-
-
 # `TestExposureHeadroom` et `TestKellyStakeExposureAware` sont partis le
 # 2026-09-09 avec les fonctions qu'ils testaient (dimensionnement de mise) :
 # plus aucune mise n'est proposée, donc plus rien à dimensionner.
-# `get_current_exposure` reste testé plus haut — c'est la mesure
 # d'exposition, pas une consigne de mise.
 
 
@@ -348,11 +320,3 @@ class TestB4UneCoteManquanteNestPasInventee:
                 _ledger_row("LOSS", kelly_pct=10,
                             created_at="2026-07-01T00:02:00")]
         assert risk_manager.rolling_drawdown(rows) > 0.0
-
-
-class TestFantomesHorsExposition:
-    def test_un_fantome_ne_compte_pas_dans_lexposition(self):
-        """Un signal jamais recommandé n'engage aucun capital : le compter
-        réduisait la marge (headroom) des paris réellement conseillés."""
-        sb = _FakeSB(signals=[_active_signal(5.0), _active_signal(40.0, is_shadow=True)])
-        assert risk_manager.get_current_exposure(sb, bankroll=100) == 5.0

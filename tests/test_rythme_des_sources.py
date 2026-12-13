@@ -35,9 +35,9 @@ from core import (daily_quota, odds_api_io, prediction_markets, score_sources,
                   titan007)
 
 # Sources qui dépensent un budget journalier ET qui alimentent un scan.
-# core/ai_search.py en est SORTI le 2026-09-02 : ses budgets Tavily et
-# compound-mini ont été supprimés avec la recherche web — il ne dépense plus
-# aucun budget de source, le routeur IA porte les siens.
+# core/ai_search.py en est SORTI le 2026-09-02 (budgets Tavily et
+# compound-mini supprimés avec la recherche web) ; la couche IA entière est
+# retirée le 2026-12-13.
 SOURCES_BUDGETEES = {
     "core/odds_api_io.py":  odds_api_io,
     "core/titan007.py":     titan007,

@@ -336,17 +336,16 @@ class TestESPN:
         assert ss.result_from_espn("Van Gerwen vs Price", "darts", "2026-08-30") is None
         assert not appels
 
-    def test_sans_date_fenetre_recente_et_paire_unique(self, monkeypatch):
+    def test_sans_date_rien_nest_cherche(self, monkeypatch):
+        """Sans date, une revanche récente des deux mêmes équipes réglait le
+        vieux pari (2026-12-13) : ni ESPN ni la chaîne ne cherchent."""
         appels = []
         def fake(url, bucket, budget, source=None):
             appels.append(url); return {"events": [_espn_ev("A FC", "B FC", 1, 1)]}
         monkeypatch.setattr(ss, "_get_json", fake)
-        r = ss.result_from_espn("A FC vs B FC", "soccer", "")
-        assert r and r["home_score"] == 1
-        # Fenêtre des _ESPN_JOURS_SANS_DATE derniers jours, lue jour par jour.
-        jours = [u.split("dates=")[1].split("&")[0] for u in appels]
-        assert len(jours) == ss._ESPN_JOURS_SANS_DATE + 1
-        assert all(j.isdigit() and len(j) == 8 for j in jours)
+        assert ss.result_from_espn("A FC vs B FC", "soccer", "") is None
+        assert ss.fetch_score("A FC vs B FC", "soccer", "") is None
+        assert appels == []
 
     def test_panne_reseau_rend_none(self, monkeypatch):
         monkeypatch.setattr(ss, "_get_json", lambda *a, **k: None)

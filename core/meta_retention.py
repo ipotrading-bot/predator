@@ -8,8 +8,10 @@ clôture (`closing_causes_*`) et mesure des books candidats (`mesure_books_*`,
 20 à 80 Ko PAR JOUR). La table est lue à chaque scan et chaque audit.
 
 Ce qui relit ces historiques, et jusqu'où (vérifié dans le code ce jour-là) :
-le rapport hebdo lit 7 jours de `closing_causes_*`, `ops.py candidats N` lit
-N jours de `mesure_books_*`, `quota_*` ne sert que le jour même. Garder
+le rapport hebdo lit 7 jours de `closing_causes_*`, `quota_*` ne sert que le
+jour même. `mesure_books_*` n'est plus écrite depuis le 2026-12-13 (mesure
+close, `core/mesure_books.py` et `ops.py candidats` retirés) : son préfixe
+reste ici le temps que les dernières clés passent les 60 jours. Garder
 RETENTION_JOURS = 60 laisse un large historique d'analyse manuelle.
 
 Ce ne sont PAS des lignes de résultats (règle 9) : le ledger et les signaux ne

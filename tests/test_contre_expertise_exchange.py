@@ -132,16 +132,6 @@ class TestLeBoucheTrouFonctionneToujours:
         assert m["_exchange"] == "matchbook"
         assert "_sharp_conflict" not in m
 
-    def test_un_prix_estime_par_lia_est_remplace_pas_contre_expertise(self):
-        """Un prix `_estimated` n'est pas un avis sharp indépendant : le
-        confronter reviendrait à demander à l'exchange s'il est d'accord avec
-        une supposition. Il est REMPLACÉ."""
-        m = _match(pin={"1": 2.00, "X": 3.30, "2": 3.80}, _estimated=True)
-        assert eng._enrich_from_exchange([m], _mb(2.60, 3.60, 2.90), log) == 1
-        assert m["odds_pinnacle"]["1"] == 2.60
-        assert "_sharp_conflict" not in m
-        assert "_estimated" not in m
-
     def test_un_match_inconnu_de_lexchange_est_laisse_intact(self):
         m = {"match": "Lorient vs Brest", "home": "Lorient", "away": "Brest"}
         assert eng._enrich_from_exchange([m], _mb(2.10, 3.60, 3.40), log) == 0

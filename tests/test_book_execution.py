@@ -16,7 +16,7 @@ import pathlib
 from core.constants import EXECUTION_BOOK, EXECUTION_BOOKS
 from core.execution_books import book_canonique
 from core.odds_api import ODDS_API_BOOK_KEYS, XBET_KEY
-from core.source_adapter import est_book_execution
+from core.execution_books import est_book_execution
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 

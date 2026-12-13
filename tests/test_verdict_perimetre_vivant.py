@@ -115,12 +115,13 @@ class TestCeQuiEstAppliqueNeBougePas:
         assert "_save_sport_verdicts(sb, verdict_stats, clv_by_sport" in self.SRC
         assert "calibration_par_tranche(dits)" in self.SRC
 
-    def test_plafonds_seuils_et_classement_gardent_toutes_les_lignes(self):
+    def test_plafonds_et_seuils_gardent_toutes_les_lignes(self):
+        # Le classement (meta.sport_ranking, sans lecteur) est retiré le
+        # 2026-12-13.
         assert "_top_band_verdict(appliquables)" in self.SRC
         assert "_odds_band_verdict(appliquables)" in self.SRC
         assert "_verdict_seuil(appliquables, fantomes, derive_ref)" in self.SRC
-        assert "ranking_stats[sport] = stats" in self.SRC
-        assert "_save_sport_ranking(sb, ranking_stats, now)" in self.SRC
+        assert "stats = _sport_stats(appliquables)" in self.SRC
 
     def test_le_rapport_hebdo_coupe_au_meme_endroit(self):
         src = inspect.getsource(wr.main)

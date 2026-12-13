@@ -58,7 +58,7 @@ _ENV_GLOBAL = "FREE_SOURCES_PROXY"
 # POURQUOI il ne suffit pas de s'appuyer sur le cache de `secret_store` : ce
 # dernier ne met en cache que les valeurs TROUVÉES (mémoriser un None ferait
 # traîner 5 min un état de panne). Or ici, l'absence de proxy est le cas
-# NOMINAL — sans ce mémo, chaque requête HTTP d'odds500 déclencherait une
+# NOMINAL — sans ce mémo, chaque requête HTTP de score déclencherait une
 # lecture Supabase pour se voir répondre « toujours rien ».
 #
 # Un run dure quelques minutes et personne ne fait tourner un proxy en cours
@@ -169,19 +169,23 @@ _TENTATIVES = int(os.environ.get("FREE_SOURCES_TENTATIVES", "3"))
 
 
 def open_with_retry(source: str, req, timeout: int, tentatives: int | None = None):
-    """Ouvre `req` en reprenant UNE fois sur un échec de transport.
+    """Ouvre `req` en reprenant sur un échec de transport : `tentatives`
+    essais au plus (`FREE_SOURCES_TENTATIVES`, 3 par défaut).
 
     Rend l'objet réponse ouvert (à utiliser dans un `with`). Lève la dernière
     exception si toutes les tentatives échouent — l'appelant garde son
     `except` et son message, on ne change que le nombre d'essais.
 
     La reprise ne s'applique QU'aux échecs de transport : un `HTTPError`
-    (403, 404, 429…) est une réponse et remonte immédiatement.
+    (403, 404, 429…) est une réponse et remonte immédiatement. Un échec du
+    PROXY (`_proxy_mort`) ne consomme aucune tentative : l'essai est rejoué
+    en direct, même au dernier essai.
     """
-    tentatives = _TENTATIVES if tentatives is None else tentatives
+    tentatives = max(1, _TENTATIVES if tentatives is None else tentatives)
     opener = opener_for(source)
     derniere = None
-    for essai in range(1, max(1, tentatives) + 1):
+    essai = 1
+    while essai <= tentatives:
         try:
             if opener is not None:
                 return opener.open(req, timeout=timeout)
@@ -199,6 +203,7 @@ def open_with_retry(source: str, req, timeout: int, tentatives: int | None = Non
             if essai < tentatives:
                 log.info("net[%s]: échec de transport (%s) — nouvelle tentative "
                          "%d/%d", source, e, essai + 1, tentatives)
+            essai += 1
     raise derniere
 
 

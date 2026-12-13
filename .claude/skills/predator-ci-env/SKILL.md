@@ -14,10 +14,9 @@ YAML, que le step REPRICE ne reçoit aucune clé payante. La SOURCE est la
 table `POOLS` de `scripts/ci_env.py` (un pool = ce que voit un step). Le hook
 `guard_workflows.sh` rappelle cette règle à tout Edit d'un bloc `env:`.
 
-Aucun pool ne porte de clé IA (depuis le 2026-09-10 : plus aucun job ne
-consomme de modèle). `AI_KEYS`, dérivé de `core.ai_router.REGISTRY`, ne sert
-qu'au gardien `test_aucun_pool_ne_transmet_de_cle_ia` ; le registre reste
-pour `ops.py ai`. Ajouter un fournisseur IA ne câble donc RIEN en CI.
+Aucun pool ne porte de clé IA : la couche IA est RETIRÉE du dépôt le
+2026-12-13 (décision opérateur). Gardien `tests/test_ia_retiree.py` : aucun
+pool ni workflow ne nomme une clé de fournisseur IA.
 
 OddsAPI est rallumé depuis le 2026-09-01 : ses clés se lisent en base
 (`app_secrets.ODDS_API_KEYS`, `scripts/rotate_odds_key.py --add`) ; les

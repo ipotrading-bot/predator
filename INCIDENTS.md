@@ -28,6 +28,70 @@ La carte des invariants et de leurs tests gardiens vit dans `AUDIT.md`.
 
 ## Le moteur : prix, edge, seuils
 
+### Seconde vague de l'audit : deux correctifs d'envoi repassés en observation par la relecture (2026-12-13)
+
+Contexte : l'opérateur demande d'« optimiser predator au maximum » et de
+nettoyer « tout ce qui ne travaille pas réellement ». Cinq zones ont été
+reprises : moteur, sources, règlement, apprentissage et dashboard. Un
+relecteur indépendant a lu ensuite le diff de ce qui touche l'envoi.
+
+Deux défauts réels ont été trouvés et corrigés, puis repassés en
+OBSERVATION. La relecture a montré que chacun retirait des paris qui
+partaient jusque-là, et l'un d'eux contredisait une décision de l'opérateur.
+
+- **Un fantôme figé en base partait sur Telegram.** Le drapeau fantôme est
+  figé à la première insertion. Une ligne `t_minus_2h`, revue dans la bande
+  1,50-1,75, n'a plus de raison d'être fantôme au scan : elle part comme un
+  pari, alors que la base la garde fantôme.
+  - Correctif (`run_engine._fantomes_figes_en_base`) : suivre la base.
+  - Mais un pari vu d'abord HORS de la bande puis revu DANS la bande ne
+    serait alors plus jamais proposé, ce qui contredit BANDE_COTE_PROPOSEE.
+  - `FANTOMES_FIGES_APPLIQUES = False` : seule une ligne de log « FIGÉ |
+    OBSERVATION » est écrite.
+  - L'autre voie : rendre `t_minus_2h` promouvable quand la cote entre dans
+    la bande. Le choix revient à l'opérateur.
+- **odds-api.io effaçait le nul hors football.** Un 1X2 de temps
+  réglementaire passait donc pour une moneyline : c'est l'incident hockey du
+  2026-10-01, corrigé à l'époque sur OddsAPI seulement.
+  - Garder le nul ferait refuser ce bloc par `nul_cote`.
+  - Mais une « ML » à trois issues de 1xbet en NFL ou en MMA (nul à ~21 ou
+    ~51) ferait alors perdre tout le h2h de ces sports. Or la NFL passe
+    précisément par odds-api.io.
+  - Aucune donnée réelle dans le dépôt pour trancher : le nul reste effacé,
+    et chaque cas sort en « OBSERVATION 1X2 » dans le log du scan.
+
+Livré sans observation, parce que ces changements ne retirent aucun pari :
+
+- une alerte de disjoncteur par sport ;
+- un match sans identifiant refusé, ce qui n'en concerne aucun aujourd'hui ;
+- un 422 d'OddsAPI sans code de quota n'écarte plus la clé, seulement la
+  ligue. Effet : plus de crédits achetés après un 422 de paramètre, toujours
+  sous le plafond par créneau ;
+- `daily_quota.add` ne redescend plus sous sa propre écriture. Les budgets
+  se ferment au plus tôt aussi tôt qu'avant, jamais plus tard ;
+- la garde de date ±12 h au coup d'envoi sur ESPN et LiveScore : un match
+  reporté ne se règle plus sur le match terminé de la veille entre les
+  mêmes équipes.
+
+Retirés, sans lecteur ou sans effet :
+
+- `rank_sports.py` et `calibration_report.py`, qui n'imprimaient que dans
+  le log Actions ;
+- `core/mesure_books.py`, ainsi que les mesures SANS SHARP et OUTSIDER ;
+- Polymarket (406 sur les runners) ;
+- les écritures `meta.learning_summary` et `meta.sport_ranking` ;
+- une vingtaine de fonctions qu'aucun code de production ne lit.
+
+Règle : **un diff qui touche l'envoi passe par une relecture indépendante
+AVANT le commit, et tout ce qui retire un pari parti jusque-là naît en
+observation.** Cela vaut même pour un « bug » : un pari envoyé à tort reste
+un pari que l'opérateur a peut-être pris l'habitude de recevoir, et la
+décision de le couper lui appartient.
+
+Gardiens : `tests/test_vague2_moteur.py::TestFantomeFigeEnObservation`,
+`tests/test_vague2_sources.py::test_le_nul_hors_football_est_observe_sans_effet`,
+`tests/test_odds_api_io.py::test_le_nul_hors_football_reste_efface_en_observation`.
+
 ### Le tampon Telegram était posé avant l'envoi : un pari ou une alerte refusés ne repartaient jamais (2026-12-13)
 
 Symptôme : aucun que l'opérateur puisse voir, et c'est le défaut. Un pari
@@ -5655,6 +5719,34 @@ Gardien : `tests/test_scores365.py`.
 Le paysage des paliers gratuits change tous les mois. Rien de ce qui suit
 n'est stable, et c'est le fait le plus important de cette section.
 
+### La couche IA retirée : plus aucun consommateur depuis septembre (2026-12-13)
+
+Ce qu'elle était : `core/ai_router.py` (registre de 9 fournisseurs gratuits,
+lanes, disjoncteur, budgets) et sa façade `core/ai_search.py`.
+
+Pourquoi elle n'avait plus de consommateur : le règlement est déterministe
+depuis le 2026-09-02 (Groq/Tavily supprimés), aucun pool de CI ne transmet
+de clé IA depuis le 2026-09-10, Wiz est refait sans IA le 2026-12-04. Il ne
+restait que `ops.py ai`, une section « santé IA » du rapport hebdo (vide :
+aucun fournisseur configuré dans le job) et la liste `AI_KEYS` de
+`scripts/ci_env.py`, qui ne servait qu'à son propre gardien.
+
+Retiré sur ordre de l'opérateur (« retire l'IA ») : les deux modules et leurs
+tests, `ops.py ai`, `ops.py secrets-push` (il ne poussait que les clés IA),
+la section santé IA de l'hebdo, `AI_KEYS`/`COMPANIONS` de `ci_env.py`, la
+section 4 de `.env.example`, `.claude/rules/ai_router.md`, l'exemption du
+hook `guard_ai_models.sh` (qui refuse toujours les noms de modèles).
+
+Reste à faire PAR L'OPÉRATEUR : supprimer les secrets IA devenus inertes
+(GitHub, Vercel, `app_secrets`) — `GEMINI_API_KEY`, `NEBIUS_API_KEY`,
+`OPENROUTER_API_KEY`, `NVIDIA_NIM_API_KEY`, `OVH_AI_API_KEY`,
+`OLLAMA_API_KEY`, `COHERE_API_KEY`, `MODELSCOPE_API_KEY`, `MISTRAL_API_KEY`,
+`OLLAMA_SEARCH_KEY` ; et, en base, les lignes `meta` `ai_health_*`,
+`ai_cache_*`, `quota_ai_*` que plus rien ne lit. Aucun secret n'a été supprimé ici.
+
+⛔ Ne pas la réintroduire sans instruction NOMMÉE de l'opérateur. Gardien :
+`tests/test_ia_retiree.py`.
+
 ### Couche IA : registre, lanes, disjoncteur (mission 4, 2026-08-22)
 
 (mission 4, 2026-08-22) : `core/ai_router.py` = registre +
@@ -7042,6 +7134,56 @@ une valeur périmée dans la table gagne quand même.
 
 
 ## Dashboard et base
+
+### Quatre tables, trois vues, deux fonctions et 25 clés meta que plus aucun code ne lisait (2026-12-13)
+
+Symptôme : aucun. C'est justement le problème. L'opérateur demande « corrige
+les tables sans lecteur de code et vérifie supabase », puis « fais aussi le
+nettoyage de tout ce qui ne travaille pas réellement ».
+
+L'inventaire a été fait en lecture seule (pg_class, pg_proc, pg_index,
+pg_policies, pg_depend). Chaque nom a ensuite été cherché dans tous les
+`.py`, `.html` et `.js` du dépôt, tests exclus. Il trouve :
+
+- des vues que `migrate_v10_24` décrivait déjà comme « lues par AUCUN code » ;
+- `refresh_dashboard_stats()`, qui rafraîchissait une vue matérialisée
+  disparue : appelée, elle aurait levé une erreur ;
+- un index unique sur le ledger, en double et créé hors du dépôt ;
+- les 170 alias `team_aliases` d'odds500, une source retirée le 2026-09-03 ;
+- 12 clés meta de l'IA, d'api-sports, de 7M et du digest ;
+- 13 clés `scan_paid_*` et `oddsapi_exec_*` des neuf ligues de
+  `LIGUES_RETIREES`.
+
+Cause : chaque retrait (bankroll, odds500, 7M, api-sports, IA, ligues)
+emportait son code mais pas ses objets en base. Rien ne relit la base contre
+le code. Un objet orphelin ne casse rien, donc il ne se voit jamais.
+
+Correctif :
+
+- `sql/migrate_v10_28_menage_orphelins.sql` : une transaction, aucun
+  CASCADE, un SELECT témoin et un bloc RESTAURATION ;
+- `sql/migrate_v10_29_meta_ligues_retirees.sql` : la NBA, SUSPENDUE et non
+  retirée, garde ses deux clés.
+
+Les deux migrations ont été appliquées le 2026-12-13 puis vérifiées en base :
+0 objet restant, meta passe de 1 069 à 1 044, les conseillers Supabase sont
+sans alerte nouvelle. Avant l'application, tout ce qui partait a été copié
+hors du dépôt dans `~/predator_sauvegardes/2026-12-13_menage_orphelins/` :
+lignes, définitions des vues, fonctions, index et politiques.
+
+Ce qui reste, et pourquoi :
+
+- aucune ligne de RÉSULTAT n'a été touchée (règle dure 9). `signals`, le
+  ledger et leurs archives, `brier_scores` et `wiz_avis` sont intacts ;
+- les deux index jamais lus de `ai_learning_ledger_archive` sont gardés : ils
+  servent la RESTAURATION ;
+- les clés datées (`quota_*`, `closing_causes_*`…) ne sont pas listées ici :
+  `core/meta_retention.py` les purge déjà à 60 jours.
+
+Règle : **un retrait de source, de page ou de ligue emporte ses objets en
+base dans le même lot**. Il faut une migration qui les nomme, ou une ligne
+dans `core/meta_retention.py` pour une clé datée. Sinon la base garde la
+mémoire d'un code qui n'existe plus.
 
 ### Le navigateur réécrivait les couleurs : l'opérateur ne voyait pas ce qui était codé (2026-12-12)
 

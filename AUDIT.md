@@ -32,15 +32,15 @@ ne soit levée.
 | Tables sport→emoji dans `index.html` | `api/index.py` | 3 sports actifs affichés « 🎯 rugbyleague » |
 | 6 pieds de page + `/api/health` | (aucune source) | 6 numéros de version différents sur 6 onglets |
 
-**Pourquoi c'est coûteux ici en particulier.** `core/ai_router.py` ignore
-silencieusement un fournisseur sans clé — et c'est sa propriété *désirable* :
+**Pourquoi c'est coûteux ici en particulier.** `core/ai_router.py` (retiré
+le 2026-12-13) ignorait silencieusement un fournisseur sans clé — et c'est sa propriété *désirable* :
 un palier gratuit qui ferme ne doit pas casser un run. La contrepartie, c'est
 qu'une capacité peut rester morte des mois sans un log, sans un test rouge.
 La suite de tests ne pouvait rien voir : **le code était correct**, c'est le
 câblage qui manquait.
 
 **La parade retenue** — ne plus jamais tenir ces listes à la main. Soit elles
-sont dérivées de leur source (`_AI_SECRETS`, tables sport injectées dans les
+sont dérivées de leur source (pools de `scripts/ci_env.py`, tables sport injectées dans les
 templates), soit un test compare la copie à la source à chaque exécution.
 
 ---
@@ -55,7 +55,6 @@ C'est le tableau à consulter avant de toucher à quoi que ce soit.
 | Aucun secret nommé hors d'un bloc généré | `tests/test_ci_env.py::test_aucun_secret_nommé_hors_dun_bloc_genere` |
 | Aucun workflow ne fabrique un dump de secrets (GitHub le refuserait) | `tests/test_ci_env.py::test_aucun_workflow_ne_fabrique_un_dump_de_secrets` |
 | Aucun `if:` de job n'utilise le contexte `inputs` nu | `tests/test_ci_env.py::test_aucun_workflow_nutilise_le_contexte_inputs_nu` |
-| La liste des clés IA de `ci_env` est DÉRIVÉE du registre, comme celle d'`ops.py` (elle ne sert plus qu'à vérifier qu'aucun pool ne la transmet, voir plus bas) | `tests/test_ci_env.py::test_liste_ia_derivee_du_registre_comme_ops_py` |
 | Aucun pool ne transmet une clé Groq ou Tavily (supprimées le 2026-09-02) | `tests/test_ci_env.py::test_aucun_pool_ne_transmet_groq_ou_tavily` |
 | Le step REPRICE ne reçoit aucune clé payante (lisible dans le YAML) | `tests/test_ci_env.py::test_le_step_reprice_ne_peut_mecaniquement_rien_depenser` |
 | Un créneau `standard` ne vaut qu'UN scan payant : le second run du même créneau (cron GitHub en retard derrière le rattrapage du chien de garde) se dégrade en `reprice` ; le bouton « Scanner » et l'input `force` en sont exemptés, le chien de garde ne pose jamais `force` ; les heures de créneau sont DÉRIVÉES de `CRON_MODES` ; le créneau n'est marqué servi qu'APRÈS un scan réussi | `tests/test_ci_env.py::TestDegradationDuDoublon`, `tests/test_ci_env.py::TestLeMarquageDuCreneau`, `tests/test_ci_env.py::test_un_run_en_retard_sert_le_creneau_du_pas_son_heure` |
@@ -124,7 +123,8 @@ C'est le tableau à consulter avant de toucher à quoi que ce soit.
 | Le pliage des noms (`score_sources._fold`) ramène à sa lettre latine toute lettre SANS décomposition Unicode vue sur une affiche réelle (« ı » turc, table fixe `_LETTRES_SANS_DECOMPOSITION`) ; le contrat (deux camps, candidat unique, terminé) ne bouge pas | `tests/test_pliage_lettres.py` |
 | Un pays écrit autrement par la source de scores ou en français (« Czech Republic » / « Czechia » / « République tchèque ») se règle par une table FIXE de groupes (`_ALIAS_PAYS`) : nom ENTIER, étage reporté ; `ops.py noms` vérifie les signaux actifs | `tests/test_alias_pays.py` |
 | Verdicts et classement par sport : mise plate À CÔTÉ du ROI Kelly, et lignes postérieures à `CALIBRATION_EPOCH` seulement | `tests/test_learning_layer.py::TestMisePlateEtEpoque` |
-| Aucun pool ne transmet de clé IA (plus rien n'en consomme) | `tests/test_ci_env.py::test_aucun_pool_ne_transmet_de_cle_ia` |
+| Couche IA RETIRÉE (2026-12-13) : `core/ai_router.py` et `core/ai_search.py` absents, aucun import, aucun nom de modèle dans le code, aucune commande `ops.py ai` | `tests/test_ia_retiree.py::test_les_deux_modules_n_existent_plus`, `tests/test_ia_retiree.py::test_aucun_fichier_n_importe_la_couche_ia`, `tests/test_ia_retiree.py::test_aucun_nom_de_modele_dans_le_code`, `tests/test_ia_retiree.py::test_ops_py_n_a_plus_de_commande_ia` |
+| Aucun pool, aucun workflow, aucune ligne active de `.env.example` ne nomme une clé de fournisseur IA | `tests/test_ia_retiree.py::test_aucun_pool_ne_transmet_de_cle_ia`, `tests/test_ia_retiree.py::test_aucun_workflow_ne_nomme_de_cle_ia`, `tests/test_ia_retiree.py::test_l_exemple_d_environnement_ne_propose_aucune_cle_ia` |
 | Un scan standard RÉCLAME son créneau avant de payer ; une réclamation fraîche dégrade le second run du même créneau | `tests/test_ci_env.py::TestDegradationDuDoublon` |
 | Titan007 ne redemande pas un fichier de cotes connu absent depuis < `SANS_COTES_TTL_H` | `tests/test_titan007.py::test_un_sid_sans_cotes_recemment_nest_pas_redemande` |
 | Aucun pool ne transmet un secret de relais Cloudflare, et `core/net.py` n'en connaît plus (retiré le 2026-09-10 : un secret oublié a détourné ESPN vers un Worker qui répondait 403) | `tests/test_ci_env.py::test_aucun_pool_ne_transmet_un_secret_de_relais`, `tests/test_free_sources_wiring.py::TestRelaisRetire` |
@@ -140,10 +140,7 @@ C'est le tableau à consulter avant de toucher à quoi que ce soit.
 | Il n'y a que DEUX modes de scan (`standard`, `reprice`), exactement les crons de `scan.yml`, les options du dispatch et les budgets `SCAN_TIMEOUTS` ; `REPRICE=1` vient de `MODE_ENV`, jamais du YAML ; le chien de garde rattrape `scan.yml` en `reprice` ; la règle fantôme T-2h vaut par SIGNAL, aucune par mode | `tests/test_ci_env.py::test_il_ny_a_que_deux_modes`, `tests/test_ci_env.py::test_le_dispatch_de_scan_yml_noffre_que_les_modes_connus`, `tests/test_ci_env.py::test_reprice_vient_de_mode_env_pas_du_yaml`, `tests/test_timeout_par_mode.py`, `tests/test_watchdog_worker.py`, `tests/test_signaux_fantomes.py::TestRaisonDuFantome::test_aucune_raison_par_mode` |
 | Chaque cron de `scan.yml` a sa ligne dans `CRON_MODES` | `tests/test_ci_env.py::test_la_table_cron_mode_est_exactement_les_crons_de_scan_yml` |
 | `closing_line.yml` ne tire jamais plus vite que `CLOSING_LINE_REFRESH_MIN` | `tests/test_ci_env.py::test_closing_line_cadence_alignee_sur_refresh_min` |
-| `ops.py::_AI_SECRETS` couvre tout le registre | `tests/test_workflow_secrets.py::test_secrets_push_couvre_tout_le_registre` |
-| `secrets-push` n'emporte **pas** les clés d'opérateur vers les runners | `tests/test_workflow_secrets.py::test_secrets_push_nemporte_pas_les_cles_operateur` |
 | `.env.example` documente tout credential réellement lu | `tests/test_workflow_secrets.py::test_env_example_documente_les_credentials_reellement_lus` |
-| Tout fournisseur du registre est documenté dans `.env.example` | `tests/test_workflow_secrets.py::test_tout_fournisseur_du_registre_est_documente…` |
 | Chaque job GitHub a une borne de durée | `tests/test_workflow_secrets.py::test_chaque_job_a_une_borne_de_duree` |
 | Les runners déclarent Python une seule fois, dans l'action composite | `tests/test_workflow_secrets.py::test_la_version_de_python_des_runners_est_declaree_une_seule_fois` |
 | Tout sport actif a emoji + libellé + libellé court + ordre | `tests/test_dashboard_sports.py::test_tout_sport_actif_est_couvert` |
@@ -214,7 +211,7 @@ C'est le tableau à consulter avant de toucher à quoi que ce soit.
 | Un seul signal ACTIF par (match_id, market_key) — garanti par la base | `sql/migrate_v10_7_signals_unique_active.sql` + `tests/test_save_preserving.py::TestB2LaBaseArbitre` |
 | `_save` ne LIT plus avant d'écrire quand la clé est connue | `tests/test_save_preserving.py::test_aucun_select_prealable_quand_la_cle_est_connue` |
 | Une ligne réglée entre-temps ne fait pas perdre le signal | `tests/test_save_preserving.py::test_une_ligne_reglee_entre_temps_libere_la_place` |
-| Deux matchs sans identifiant ne s'écrasent pas | `tests/test_save_preserving.py::test_deux_matchs_sans_identifiant_ne_secrasent_pas` |
+| Un match sans identifiant n'est pas écrit | `tests/test_save_preserving.py::TestB2LaBaseArbitre::test_deux_matchs_sans_identifiant_ne_s_ecrasent_pas` |
 | Une violation d'unicité n'est pas prise pour une panne d'écriture | `tests/test_save_preserving.py::TestB2ReconnaissanceDeLaViolation` |
 | Une seule ligne de ledger par signal | `sql/migrate_v10_8_ledger_unique_signal.sql` + `tests/test_db.py::TestLedgerIdempotent` |
 | Un rejeu de règlement n'alerte pas et ne duplique pas | `tests/test_db.py::test_un_second_enregistrement_ne_duplique_pas_ni_nalerte` |
@@ -273,7 +270,7 @@ C'est le tableau à consulter avant de toucher à quoi que ce soit.
 | Menus haut et bas : quatre entrées, même ordre, sur les six gabarits | `tests/test_wiz_dashboard.py::TestLaPage::test_les_deux_menus_portent_les_quatre_entrees_dans_lordre` |
 | Le serveur MCP Supabase est épinglé (pas de `@latest`) et `--read-only` | `tests/test_claude_config.py::TestLeServeurMcpEstEpingle` |
 | Règle n°1 mécanique : `toJSON(secrets)` refusé à l'écriture d'un workflow | `tests/test_claude_config.py::TestGuardWorkflows` + `.claude/hooks/guard_workflows.sh` |
-| Règle n°3 mécanique : nom de modèle IA refusé hors `ai_router.py`/tests | `tests/test_claude_config.py::TestGuardAiModels` + `.claude/hooks/guard_ai_models.sh` |
+| Règle n°3 mécanique : nom de modèle IA refusé hors `tests/`, sans exemption | `tests/test_claude_config.py::TestGuardAiModels` + `.claude/hooks/guard_ai_models.sh` |
 | Règle n°11 mécanique : `TAX_RATE`/`SHADOW_SPORTS` exigent une confirmation | `tests/test_claude_config.py::TestGuardOperatorDecisions` + `.claude/hooks/guard_operator_decisions.sh` |
 | Règle n°9 mécanique : suppressions Supabase refusées via MCP, écritures confirmées | `tests/test_claude_config.py::TestGuardSupabaseWrites` + `.claude/hooks/guard_supabase_writes.sh` |
 | Commandes destructrices refusées même enfouies dans une commande composée | `tests/test_claude_config.py::TestGuardBash` + `.claude/hooks/guard_bash.sh` |
@@ -795,7 +792,7 @@ pas la cause, mais Wiz est privé de ses deux replis.
 Constat du 2026-08-22 : `OVH_AI_API_KEY` et `SILICONFLOW_API_KEY` étaient
 câblées dans les workflows d'alors sans secret posé. Sans objet aujourd'hui :
 aucune clé IA n'est plus transmise à un workflow (`scripts/ci_env.py`,
-gardien `tests/test_ci_env.py::test_aucun_pool_ne_transmet_de_cle_ia`), et
+gardien `tests/test_ia_retiree.py::test_aucun_pool_ne_transmet_de_cle_ia`), et
 SiliconFlow est hors du registre depuis le 2026-09-03.
 
 ### 5.3 ✅ `DASHBOARD_ADMIN_TOKEN` — posé sur Vercel le 2026-08-22 (19:15 UTC)
@@ -812,7 +809,7 @@ Usage : `curl -X POST https://predator-two.vercel.app/api/audit/run -H "X-Predat
 ### 5.4 Non traité délibérément
 
 - **Découpage des gros fichiers** (`run_engine.py`, `core/learning_layer.py`,
-  `api/index.py`, `core/ai_router.py`) — couverts par les tests et stables. Découper un moteur qui gagne de l'argent pour un
+  `api/index.py`) — couverts par les tests et stables. Découper un moteur qui gagne de l'argent pour un
   critère de taille : risque > gain.
 - **`base.html` Jinja** pour les 6 templates — la duplication du `<head>` et
   de la nav est réelle, mais chaque page a des variations de style voulues.
@@ -840,7 +837,6 @@ python -m pytest tests/ -q                      # doit rester à 0 échec
 python -m pyflakes $(git ls-files '*.py')       # doit rester vide
 python scripts/ops.py doctor                    # credentials
 python scripts/ops.py status                    # santé pipeline en un écran
-python scripts/ops.py ai                        # INFÉRENCE réelle par fournisseur
 python scripts/ops.py sources                   # chaque source de cotes
 python scripts/ops.py revues                    # dates de contrôle écrites dans le code
 python scripts/ops.py watchdog                  # le chien de garde Cloudflare tient-il l'horloge ?
@@ -850,7 +846,3 @@ python scripts/ops.py marche                    # lecture du marché par ligue (
 Le dashboard ne se vérifie **que** par rendu réel — la suite de tests ne rend
 aucun template et n'appelle aucune route Flask. Utiliser la skill
 `predator-dashboard-check`.
-
-> `python scripts/ops.py ai` est le seul diagnostic qui tranche pour l'IA :
-> un catalogue lisible ne prouve rien (Cerebras/SambaNova/Chutes rendent 200
-> sur `/models` et 402 à l'inférence ; Scaleway rend 429 quota-zéro).

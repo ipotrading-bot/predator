@@ -436,7 +436,7 @@ def count_missed_closing_lines(sb) -> int:
                .execute())
         return len(res.data or [])
     except Exception as e:
-        log.debug("count_missed_closing_lines: %s", e)
+        log.warning("count_missed_closing_lines: %s — stock non compté", e)
         return 0
 
 
@@ -559,7 +559,8 @@ def _effacer_marqueur_sterile(sb) -> None:
     try:
         sb.table("meta").delete().eq("key", SETTLEMENT_STARVED_KEY).execute()
     except Exception as e:                                       # noqa: BLE001
-        log.debug("effacement %s: %s", SETTLEMENT_STARVED_KEY, e)
+        # Resté posé, le marqueur repousserait la purge à tort : à voir.
+        log.warning("effacement %s: %s", SETTLEMENT_STARVED_KEY, e)
 
 def _relancer_expires(sb) -> dict:
     """Reprend un lot de lignes expirées (core/relance_expires.py). Rend son
@@ -670,9 +671,15 @@ def run():
     now = datetime.now(timezone.utc)
     settle_budget = [SETTLE_BUDGET]
     counts = {"settled": 0, "closed": 0, "expired": 0, "skipped": 0}
-    lignes_en_erreur = 0
+    # Requêtes de score et lignes en exception de la phase des RECOMMANDÉS
+    # (servis d'abord, `prioriser`) : seules elles jugent le verdict de
+    # stérilité, voir plus bas.
+    requetes_recommandes = None
+    erreurs_recommandes = 0
 
     for sig in pending:
+        if requetes_recommandes is None and sig.get("is_shadow"):
+            requetes_recommandes = requetes_du_run()
         # Une ligne malade (xbet_odd NULL, réponse de source mal formée) ne
         # tue plus l'audit : sans ce garde, l'exception sautait la relance,
         # l'apprentissage, Telegram et le contrat de fin, et la ligne restée
@@ -683,8 +690,11 @@ def run():
             log.warning("AUDIT — signal %s (%s) sauté : %s: %s", sig.get("id"),
                         sig.get("match"), type(e).__name__, e)
             status = "skipped"
-            lignes_en_erreur += 1
+            if not sig.get("is_shadow"):
+                erreurs_recommandes += 1
         counts[status] = counts.get(status, 0) + 1
+    if requetes_recommandes is None:
+        requetes_recommandes = requetes_du_run()
 
     log.info("Audit done: %d settled | %d closed | %d expired | %d skipped",
              counts["settled"], counts["closed"], counts["expired"], counts["skipped"])
@@ -721,15 +731,27 @@ def run():
     # 2026-12-03, six audits de suite sont sortis rouges, alerte Telegram
     # comprise, sur deux recommandés que LiveScore et 365scores rendaient
     # bien — mais en double ou sous un alias ambigu. Dans le doute, stérile.
-    requetes = requetes_du_run()
+    #
+    # Comptés sur la phase des RECOMMANDÉS seulement (2026-12-13). Un échec
+    # pendant un fantôme ou pendant la relance survient APRÈS les recherches
+    # des recommandés : il ne peut ni les avoir privées d'une source, ni
+    # avoir laissé un cache vide sous leurs pieds. Le compter peignait en
+    # rouge un audit dont les recommandés avaient bien été servis (365scores
+    # dépasse son délai sur 16 % des audits, mesuré du 13/11 au 13/12). Un
+    # échec PENDANT un recommandé reste rouge : la source en panne était
+    # peut-être celle qui l'aurait réglé.
+    requetes = requetes_recommandes
     sources_ont_repondu = (requetes["reponses"] >= 1 and requetes["echecs"] == 0
-                           and lignes_en_erreur == 0)
+                           and erreurs_recommandes == 0)
+    hors_recommandes = requetes_du_run()["echecs"] - requetes["echecs"]
     if regles_du_run:
         _effacer_marqueur_sterile(sb)
     elif recommandes and sources_ont_repondu:
         log.warning("0 réglé sur %d éligible(s) — les sources ont répondu (%d réponses, "
-                    "0 échec) : lignes non réglables par nom, pas une panne",
-                    recommandes, requetes["reponses"])
+                    "0 échec) : lignes non réglables par nom, pas une panne%s",
+                    recommandes, requetes["reponses"],
+                    f" ({hors_recommandes} échec(s) après eux, fantômes ou relance, "
+                    f"sans effet sur ce verdict)" if hors_recommandes else "")
     elif recommandes:
         _signaler_audit_sterile(sb, counts, recommandes)
     else:

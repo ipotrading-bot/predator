@@ -5,7 +5,8 @@ Remplace la vérification par regex des blocs `${{ secrets.X }}` des workflows
 (tests/test_workflow_secrets.py, refonte 2026-08-26) : il n'y a plus de bloc à
 comparer, il y a scripts/ci_env.py et ses pools. Ces tests encodent les
 invariants que les workflows portaient en commentaires :
-  - AUCUN pool ne transmet de clé IA (plus rien n'en consomme, 2026-09-10) ;
+  - AUCUN pool ne transmet de clé IA : gardé par tests/test_ia_retiree.py
+    (couche IA retirée le 2026-12-13) ;
   - AUCUN pool ne transmet une clé Groq ou Tavily (supprimées le 2026-09-02,
     settlement déterministe) ;
   - REPRICE ne voit aucune clé payante ; readonly ne voit aucune clé d'écriture ;
@@ -24,8 +25,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from core.ai_router import PRODUCTION_SAFE, REGISTRY
-
 RACINE = Path(__file__).resolve().parent.parent
 
 
@@ -40,10 +39,7 @@ def _module(nom):
 ci_env = _module("ci_env")
 ci_mode = _module("ci_scan_mode")
 
-CLES_PRODUCTION = {p.env_key for p in PRODUCTION_SAFE}
-TOUTES_CLES_IA = {p.env_key for p in REGISTRY}
-CLES_PAYANTES = TOUTES_CLES_IA \
-    | set(ci_env.ODDS_SOURCES) | set(ci_env.RELAYS)
+CLES_PAYANTES = set(ci_env.ODDS_SOURCES) | set(ci_env.RELAYS)
 
 # Clés SUPPRIMÉES du pipeline le 2026-09-02 (Groq/Tavily) : aucun pool ne
 # doit plus jamais les transmettre — les réintroduire serait rebrancher une
@@ -68,27 +64,7 @@ def _secrets(**extra):
     return base
 
 
-# ── Couverture des fournisseurs ───────────────────────────────────────
-
-@pytest.mark.parametrize("pool", sorted(ci_env.POOLS))
-def test_aucun_pool_ne_transmet_de_cle_ia(pool):
-    """Plus aucun job ne consomme un modèle (lane CJK retirée le 09-03,
-    settlement déterministe depuis le 09-02) : le scan recevait encore six
-    clés pour une découverte de catalogues que rien n'utilisait, et loggait
-    « IA : aucun fournisseur configuré » à chaque run (audit du 2026-09-10).
-    Une clé transmise pour rien est une capacité qu'on croit avoir."""
-    assert not (set(ci_env.env_for(pool, {})) & TOUTES_CLES_IA), pool
-
-
-def test_chaque_jeton_a_compagnon_voyage_avec_lui():
-    """(Cloudflare, seul cas connu, a été retiré le 2026-09-03 ; la garde
-    reste pour le prochain fournisseur à identifiant de compte.)"""
-    env = ci_env.env_for("scan", {})
-    for jeton, compagnons in ci_env.COMPANIONS.items():
-        if jeton in env:
-            for c in compagnons:
-                assert c in env, f"pool scan passe {jeton} sans {c}"
-
+# ── Clés retirées ─────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("pool", sorted(ci_env.POOLS))
 def test_aucun_pool_ne_transmet_groq_ou_tavily(pool):
@@ -97,13 +73,6 @@ def test_aucun_pool_ne_transmet_groq_ou_tavily(pool):
     réapparaît ici est une capacité rebranchée en douce."""
     assert not (set(ci_env.env_for(pool, {})) & CLES_SUPPRIMEES), pool
     assert not (ci_env.secret_names_for(pool) & CLES_SUPPRIMEES), pool
-
-
-def test_liste_ia_derivee_du_registre_comme_ops_py():
-    assert set(ci_env.AI_KEYS) == TOUTES_CLES_IA
-    ops = _module("ops")
-    assert TOUTES_CLES_IA <= set(ops._AI_SECRETS)
-
 
 
 def test_le_settlement_porte_les_cles_de_resultats():

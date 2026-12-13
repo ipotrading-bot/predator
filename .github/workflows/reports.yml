@@ -8,7 +8,7 @@ name: Predator Reports
 #             (décision opérateur du 2026-10-29).
 #   hebdo   → cron du lundi 07:00 UTC (livré par GitHub avec des heures de
 #             retard ; ni run-name ni créneau du chien de garde : sans filet) :
-#             classement des sports, calibration par bande, rapport de vérité
+#             rapport de vérité
 #             (CLV, Brier, ROI, verdicts).
 
 # ⚠️ LES CONDITIONS DE JOB N'UTILISENT PAS LE CONTEXTE `inputs` (2026-08-26).
@@ -32,15 +32,14 @@ on:
         default: rapport
         options: [rapport, hebdo]
   push:
-    # Toucher un script hebdo le rejoue (boucle courte pour l'ajuster) —
+    # Toucher le script hebdo le rejoue (boucle courte pour l'ajuster) —
     # en MUET : le rapport est calculé et imprimé, jamais envoyé (voir la
-    # ligne `run:` du job hebdo). rank_sports et calibration n'envoient
-    # rien par construction : ils impriment.
+    # ligne `run:` du job hebdo). rank_sports et calibration_report sont
+    # retirés le 2026-12-13 : ils n'imprimaient que dans ce log, que
+    # personne ne lisait.
     # weekly_report.py était absent de cette liste dans rank_sports.yml : le
     # modifier ne rejouait rien, alors que c'est le rapport qu'on ajuste le plus.
     paths:
-      - 'scripts/rank_sports.py'
-      - 'scripts/calibration_report.py'
       - 'scripts/weekly_report.py'
       # Ce workflow se surveille lui-même, comme le faisait rank_sports.yml :
       # sans cette ligne, une retouche de ses conditions ne pouvait être
@@ -96,24 +95,6 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           # ▲ fin du bloc généré (pool `readonly`, amorçage (Supabase seul))
-      - name: Classement des sports par réussite
-        env:
-          # ▼ GÉNÉRÉ par `python scripts/ci_env.py --write` — pool `readonly`. NE PAS ÉDITER.
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          # ▲ fin du bloc généré (pool `readonly`)
-        run: python scripts/rank_sports.py
-      - name: Rapport de calibration par bande
-        env:
-          # ▼ GÉNÉRÉ par `python scripts/ci_env.py --write` — pool `readonly`. NE PAS ÉDITER.
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          # ▲ fin du bloc généré (pool `readonly`)
-        run: python scripts/calibration_report.py
       - name: Rapport hebdo de vérité (lecture seule + Telegram)
         env:
           # ▼ GÉNÉRÉ par `python scripts/ci_env.py --write` — pool `readonly`. NE PAS ÉDITER.

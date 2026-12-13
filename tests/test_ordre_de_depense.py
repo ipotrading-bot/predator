@@ -61,7 +61,7 @@ class TestLordreDePaiement:
         assert payes == ["soccer_spain_la_liga", "soccer_mexico_ligamx"]
 
     def test_le_volume_departage_dans_la_famille(self, monkeypatch):
-        """Dans une famille, la logique d'avant reste : si un 422 coupe le
+        """Dans une famille, la logique d'avant reste : si un pool épuisé coupe le
         scan, il coupe sur la ligue la moins fournie."""
         payes = _wire(monkeypatch, {"soccer_epl": 1, "soccer_italy_serie_a": 3})
         odds_api.fetch_odds(api_key="k", hours_ahead=24, sport_keys={

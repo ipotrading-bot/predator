@@ -74,7 +74,7 @@ def test_les_familles_dabord_le_volume_ensuite(monkeypatch):
     # Depuis le 2026-09-17 : la FAMILLE décide (ordre de SPORT_KEYS), le
     # volume départage dans la famille. Un sport à 3 matchs ne préempte plus
     # le budget d'une famille mieux mesurée — voir
-    # tests/test_ordre_de_depense.py. (Si un 422 coupe le scan, il coupe donc
+    # tests/test_ordre_de_depense.py. (Si un pool épuisé coupe le scan, il coupe donc
     # sur la famille la moins prioritaire, puis sur la ligue la moins
     # fournie.)
     calls = _wire(monkeypatch, {
@@ -96,7 +96,7 @@ def test_missing_key_returns_empty(monkeypatch):
 def test_no_local_guard_ever_stops_a_useful_scan(monkeypatch):
     """Décision opérateur du 2026-08-01 : « laisse OddsAPI couler ». Aucun
     garde local (ni l'ancien `remaining < 50`, ni un rationnement mensuel) ne
-    doit interrompre un scan — seul un vrai 422 de l'API le peut."""
+    doit interrompre un scan — seul un pool de clés épuisé le peut."""
     calls = _wire(monkeypatch, {"a": [{"id": "1"}], "b": [{"id": "2"}]})
 
     def fake_get(url, params=None, timeout=None):

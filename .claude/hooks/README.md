@@ -21,7 +21,7 @@ cas neutre, via subprocess.
 | Script | Événement / filtre | Règle dure | Comportement |
 |---|---|---|---|
 | `guard_workflows.sh` | PreToolUse `Edit\|Write`, `if: Edit/Write(.github/**)` | n°1, n°2 | `toJSON(secrets)` → **deny** ; bloc `env:` touché → rappel `ci_env.py --write` (additionalContext, pas de refus) |
-| `guard_ai_models.sh` | PreToolUse `Edit\|Write`, `if: Edit/Write(**/*.py)` | n°3 | nom de modèle IA hors `core/ai_router.py` et hors `tests/` → **deny** |
+| `guard_ai_models.sh` | PreToolUse `Edit\|Write`, `if: Edit/Write(**/*.py)` | n°3 | nom de modèle IA hors `tests/` → **deny** (couche IA retirée le 2026-12-13, plus aucune exemption) |
 | `guard_operator_decisions.sh` | PreToolUse `Edit\|Write`, `if: Edit/Write(core/constants.py)` | n°11 | diff touchant `TAX_RATE`/`SHADOW_SPORTS` → **ask** (confirmer l'instruction opérateur) |
 | `guard_supabase_writes.sh` | PreToolUse `mcp__supabase__.*` | n°9 | DELETE/DROP/TRUNCATE/ALTER…DROP (hors commentaires SQL) → **deny** ; INSERT/UPDATE → **ask**. Ceinture — `.mcp.json --read-only` est les bretelles |
 | `guard_bash.sh` | PreToolUse `Bash` | n°9, n°5 + hygiène | deny : `rm -rf` hors /tmp, `git push --force/-f`, `git reset --hard`, `curl \| sh`, `.env` en token, `supabase db reset`, `vercel --prod` hors CI. Complète `permissions.deny` (préfixes) en attrapant les formes ENFOUIES |
@@ -55,7 +55,7 @@ echo '{"tool_input":{"file_path":".github/workflows/scan.yml","new_string":"time
 # guard_ai_models
 echo '{"tool_input":{"file_path":"core/settlement.py","new_string":"m = \"llama-3.3\""}}' \
   | bash .claude/hooks/guard_ai_models.sh           # → deny
-echo '{"tool_input":{"file_path":"core/ai_router.py","new_string":"m = \"gemini-2.0\""}}' \
+echo '{"tool_input":{"file_path":"tests/test_ia_retiree.py","new_string":"m = \"gemini-2.0\""}}' \
   | bash .claude/hooks/guard_ai_models.sh; echo $?  # → rien, 0
 
 # guard_operator_decisions

@@ -83,7 +83,6 @@ from datetime import datetime, timedelta, timezone
 
 from core import daily_quota
 from core.execution_books import book_canonique, ordre
-from core.mesure_books import blocs_candidats
 from core.source_adapter import league_rank
 
 log = logging.getLogger("PREDATOR.titan007")
@@ -316,8 +315,7 @@ def _soft_price(books: dict) -> dict | None:
 def _medianes_soft(books: dict) -> dict:
     """{"1","X","2": médiane des books soft (None si aucune cote)} — ou {}
     si moins de trois books soft cotent : sans médiane fiable, aucun prix
-    soft n'est crédible. Une seule médiane pour le prix d'exécution
-    (`_soft_prices`) et pour la mesure des books candidats."""
+    soft n'est crédible. Sert au plafond anti-book-figé de `_soft_prices`."""
     quotes = [odds for book, odds in books.items()
               if any(n in book.lower() for n in SOFT_BOOKS)]
     if len(quotes) < 3:
@@ -432,7 +430,6 @@ def fetch_matches(hours_ahead: int = 24, max_matches: int | None = None) -> list
             "away":          fx["away"],
             "league":        fx["league"],
             "sport":         SPORT,
-            "sport_id":      SPORT_ID,
             "commence_time": fx["kickoff"].strftime("%Y-%m-%dT%H:%M:%SZ"),
             # Sans book d'exécution, le sharp sert de soft : edge nul par
             # construction tant que le match reste seul. Sans `h2h_par_book`,
@@ -446,13 +443,6 @@ def fetch_matches(hours_ahead: int = 24, max_matches: int | None = None) -> list
         if sharp:
             m["odds_pinnacle"] = sharp
             n_sharp += 1
-            # MESURE SEULE (core/mesure_books) : le 1X2 de chaque book
-            # candidat, sous le même plafond anti-book-figé. Jamais lu par
-            # l'émission ; sa propre référence sharp voyage avec lui, la
-            # fusion de sources pouvant remplacer `odds_pinnacle`.
-            candidats = blocs_candidats(books, _medianes_soft(books), MAX_SOFT_OUTLIER)
-            if candidats:
-                m["_mesure_books"] = {"blocs": candidats, "sharp": sharp}
         matches.append(m)
 
     # Les deux compteurs du critère de retrait sont sur CETTE ligne, pour que

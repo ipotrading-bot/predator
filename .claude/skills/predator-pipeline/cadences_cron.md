@@ -28,8 +28,7 @@ de bug que a0767c8 : source saine court-circuitée par ricochet).
 | `audit.yml` | toutes les 3 h — cron:`45 */3 * * *` (00:45 03:45 … 21:45 UTC) | settlement + CLV + couche d'apprentissage. **Ne pas renommer ce fichier** : `api/index.py` le déclenche par son nom. |
 | `closing_line.yml` | **3 ticks/h** — cron:`14,34,54 * * * *` (H+14/34/54), depuis le 2026-08-26 (était 4-59/10, 144/j) | capture de la ligne de clôture, cadence alignée sur `CLOSING_LINE_REFRESH_MIN`. **Hors du verrou d'écriture** — voir CLAUDE.md pour la justification exacte, la version courte (« aucune ligne en commun ») étant fausse. |
 | `reports.yml` — `rapport` | **toutes les 2 h** — cron:`35 */2 * * *` (H+35) | ALERTES TECHNIQUES seulement (`run_rapport.py` : Supabase injoignable, moteur muet, créneau `standard` dû non servi) — silence sinon (décision opérateur du 2026-10-29). |
-| `reports.yml` — `hebdo` | **lundi 07:00 UTC** — cron:`0 7 * * 1` | classement des sports + `calibration_report.py` + **rapport hebdo de vérité** (`scripts/weekly_report.py` : CLV réel, Brier, ROI net taxe, SUSPECT, verdicts promotion/retrait) |
-| `tools.yml` | manuel uniquement | `monte_carlo` (`backfill_ledger.py` RETIRÉ le 2026-12-13 : il contournait `is_shadow` et créait des jumeaux dans le ledger) |
+| `reports.yml` — `hebdo` | **lundi 07:00 UTC** — cron:`0 7 * * 1` | **rapport hebdo de vérité** (`scripts/weekly_report.py` : CLV réel, Brier, ROI net taxe, SUSPECT, verdicts promotion/retrait) |
 | `ci.yml` | sur push/PR | tests + lint, **puis** déploiement Vercel — le gate n'est réel que parce que `vercel.json` désactive le déploiement Git |
 
 Total : **124 déclenchements planifiés/jour** (32 scan + 72 closing + 8 audit + 12 rapport ; 120 du 2026-09-03 au 2026-09-05, 196 avant le 2026-08-26).

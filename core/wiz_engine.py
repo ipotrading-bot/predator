@@ -44,10 +44,9 @@ from core.wiz_view import JAUNE, ROUGE, VERT   # UNE définition, côté afficha
 
 POUR, CONTRE, NEUTRE = "pour", "contre", "neutre"
 
-# Les familles qui PEUVENT peser. Une couleur exige qu'au moins l'une d'elles
-# ait été LUE en entier (`lu`) — pas qu'elle ait pesé : « rien de décisif »
-# est un avis (jaune).
-FAMILLES_DECISIVES = ("modele", "absents")
+# Les familles qui PEUVENT peser sont `modele` et `absents`. Une couleur exige
+# qu'au moins l'une d'elles ait été LUE en entier (`lu`, voir `avis`) — pas
+# qu'elle ait pesé : « rien de décisif » est un avis (jaune).
 FAMILLES_NEUTRES = ("forme", "bilan", "votes")
 MARCHES = ("h2h", "spreads_home", "spreads_away", "totals_over", "totals_under")
 BUTS_MAX = 10                        # grille de scores 0..10

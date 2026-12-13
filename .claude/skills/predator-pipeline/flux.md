@@ -16,7 +16,7 @@
    périmée, pas le code.
 2. **Signal generation** — `run_engine.py` `run()` calls `_process_h2h` /
    `_process_totals` / `_process_spreads`, which call into `core/math_engine.py`
-   (devigging: `calc_dnb`, `devig_prob`, `to_binary`) and `core/paim_engine.py`
+   (devigging: `calc_dnb`, `devig_bounds`, `to_binary`) and `core/paim_engine.py`
    (`compute_alpha`, `calculate_consensus_price`, `strict_team_match`). Output rows
    are quota-balanced by `_portfolio_balance` and written to Supabase `signals`
    (`status='active'`).
@@ -50,10 +50,9 @@ workflow, ses tests et sa lane du routeur n'existent plus (décision
 opérateur : « cette page ne me sert pas »). Ne pas les rechercher, ne pas les
 recréer. Sa table d'analyses a été SUPPRIMÉE de la base le 2026-08-26 (DROP
 définitif, migration `v10_6` appliquée — aucune archive n'existe).
-Conséquence à connaître pour tout diagnostic IA : **Mistral n'est plus hors
-registre**, c'est un fournisseur ordinaire de `core/ai_router.py` sur les
-lanes `filter`/`analyze` (recherche de signaux). Il n'a jamais été validé par
-une inférence réelle — `python scripts/ops.py ai` est le seul juge.
+La couche IA entière (routeur, registre, `ops.py ai`) est RETIRÉE le
+2026-12-13 (décision opérateur, règle dure n°3) : aucun appel de modèle ne
+subsiste dans le dépôt.
 
 
 ## Les sources de cotes et la règle qui les départage (2026-08-20)
@@ -211,7 +210,7 @@ verrouillés par `tests/test_reprice_mode.py` :
 ## La refonte mathématique du 2026-08-22 — edge = EV vraie
 
 Jusqu'au 2026-08-22, `compute_alpha` rendait un RATIO DE PRIX
-(xbet/pinnacle − 1) contre une cote sharp encore VIGORISÉE, et `devig_prob`
+(xbet/pinnacle − 1) contre une cote sharp encore VIGORISÉE, et `devig_prob` (retirée le 2026-12-13)
 appliquait une formule qui n'était ni la méthode puissance (que sa docstring
 annonçait) ni la proportionnelle — favori sous-estimé de 2,6-3,1 points sous
 1,10. Audit du ledger réglé : Brier de sharp_prob PIRE que la proba implicite

@@ -228,7 +228,3 @@ class TestAutresLecteurs:
         from core import telegram_bilan as tb
         assert '.eq("is_shadow", False)' in inspect.getsource(tb.annoncer_resultats)
         assert '.eq("is_shadow", False)' in inspect.getsource(tb._bilan_du_jour)
-
-    def test_lexposition_ignore_les_fantomes(self):
-        from core import risk_manager
-        assert '.eq("is_shadow", False)' in inspect.getsource(risk_manager.get_current_exposure)

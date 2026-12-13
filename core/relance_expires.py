@@ -128,7 +128,8 @@ def _curseur_lire(sb, cle: str = CURSEUR_KEY) -> int:
     try:
         r = sb.table("meta").select("value").eq("key", cle).execute()
         return int((r.data or [{}])[0].get("value", 0))
-    except Exception:                                            # noqa: BLE001
+    except Exception as e:                                       # noqa: BLE001
+        log.warning("curseur %s illisible (%s) — reprise au début", cle, e)
         return 0
 
 
@@ -139,7 +140,8 @@ def _curseur_ecrire(sb, valeur: int, cle: str = CURSEUR_KEY) -> None:
              "updated_at": datetime.now(timezone.utc).isoformat()},
             on_conflict="key").execute()
     except Exception as e:                                       # noqa: BLE001
-        log.debug("curseur %s: %s", cle, e)
+        # Un curseur qui n'avance plus repasse sur le même lot à chaque audit.
+        log.warning("curseur %s non écrit : %s", cle, e)
 
 
 def coups_d_envoi(sb, ids: list) -> dict:

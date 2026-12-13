@@ -64,8 +64,9 @@ def verdict_de_fin(*,
     De même « 0 signal » est normal, « 0 PERSISTÉ sur N émis » ne l'est pas.
 
     `settlement_sources_ont_repondu` : PREUVE, posée par l'audit, que les
-    sources de scores ont toutes répondu pendant le run (au moins une
-    réponse, zéro échec). « 0 réglé » n'est alors pas une panne mais des
+    sources de scores ont toutes répondu pendant le règlement des
+    recommandés (au moins une réponse, zéro échec, aucune ligne en
+    exception). « 0 réglé » n'est alors pas une panne mais des
     lignes non réglables (nom ambigu, match pas terminé) : pas d'échec. Par
     défaut False — dans le doute, la troisième condition s'applique.
     """

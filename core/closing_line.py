@@ -1,33 +1,23 @@
 """
 core/closing_line.py — closing-line capture off the scan feed itself.
 
-WHY THIS EXISTS
----------------
-core/audit_engine.py's capture_closing_lines() prices signals with the
-web-search oracle (core/oracle.py), which only ever returns ONE number: the
-ML/DNB favourite's price. So totals_over/totals_under/spreads_home/
-spreads_away were skipped before spending any budget — they could never get
-a `clv_pct_real`, on any schedule. That is exactly backwards from where the
-money goes: measured 2026-08-01, totals+spreads win 38.9% (n=95) against
-58.1% for h2h (n=74), z=2.48. The markets that most need the closing line to
-confirm or kill them were the only ones we could not measure.
-
-The fix is not a second data source. Every scan (golden_hour/engine/
-deep_scan) ALREADY downloads Pinnacle+Circa+CRIS h2h, totals AND spreads for
-every event it looks at — core/odds_api.py parses all three and run_engine.py
-throws away everything it doesn't emit a signal on. Golden Hour's window is
-T-120min, i.e. squarely inside the closing-line neighbourhood. So capture is
-a free rider on data already paid for: no extra OddsAPI request, no extra
-quota, no extra scheduler to be unreliable. Whichever scan happens to be the
-last one before kickoff leaves behind the closing price, per market, on the
-exact line we bet.
+POURQUOI CE MODULE
+-----------------
+Le prix de clôture se lit sur des prix DÉJÀ téléchargés, jamais par une
+requête de plus : le payload OddsAPI du scan standard (`capture_from_scan`,
+Pinnacle/Circa/CRIS en h2h, totaux et handicaps) et les prix d'exchange
+Matchbook/Smarkets de chaque scan, reprice compris (`capture_from_exchange`,
+rejoué hors scan par run_closing_line.py). Le dernier passage avant le coup
+d'envoi laisse le prix de clôture, par marché, sur la ligne exacte du pari.
+(L'ancien oracle par recherche web, qui ne rendait que le prix du favori h2h,
+est retiré depuis le 2026-09-02.)
 
 CONTRACT
 --------
   - clv_pct_real = (xbet_odd / closing_price_of_the_SAME_side_and_line − 1)
-    × 100. Positive = the price we got beat the close. Same formula and sign
-    convention as the oracle path, so core/learning_layer.py's _clv_stats()
-    consumes both without knowing which produced a row.
+    × 100. Positive = the price we got beat the close. Même formule et même
+    signe pour les deux voies : core/learning_layer.py lit la colonne sans
+    savoir laquelle l'a produite (`closing_source` le dit).
   - The closing price is built with the SAME maths as the entry price in
     run_engine.py's _process_* (consensus over pinnacle/circa/cris; Power-
     devigged DNB for soccer h2h). A closing price computed differently from
@@ -37,10 +27,10 @@ CONTRACT
     bet we made. We refuse to grade it rather than compare two different
     bets: nothing is written, and a LINEMOVE line is logged. Quantifying a
     line move as a price delta needs a model this repo doesn't have.
-  - Writes go through update_signal_fields() (plain UPDATE). Never
-    update_signal_fields() — this runs repeatedly on a still-live signal and
-    delete-then-insert would expose the row to loss, and hand it a new id,
-    on every single refresh.
+  - Écriture par update_signal_fields() (UPDATE en place), jamais par
+    suppression puis réinsertion : ce module repasse sur un signal encore
+    vivant, et ce détour exposerait la ligne à une perte et lui donnerait un
+    id neuf à chaque passage.
 """
 import json
 import logging
@@ -157,7 +147,8 @@ def persister_causes(sb, now: datetime | None = None) -> dict:
             total = {c: int(deja.get(c, 0)) + cc.get(c, 0)
                      for c in set(deja) | set(cc)}
     except Exception as e:
-        log.debug("closing causes: lecture impossible (%s)", e)
+        log.warning("closing causes: lecture impossible (%s) — le total du jour "
+                    "ne reprend que ce run", e)
     try:
         sb.table("meta").upsert(
             {"key": cle, "value": json.dumps(total, ensure_ascii=False),
@@ -268,26 +259,21 @@ def capture_from_exchange(sb, matches: list[dict], exchange_prices: dict,
     """Price active h2h signals off the exchange prices this scan already
     downloaded. Returns the number of signals updated.
 
-    WHY. capture_from_scan() above rides the OddsAPI payload — dead since
-    2026-08-26 (ODDS_API_ENABLED defaults to 0), so the only remaining path
-    was audit_engine's web-search oracle: h2h favourite only, on the scans'
-    own Groq budget. Meanwhile every scan, REPRICE included, already fetches
-    sharp Matchbook prices for the edge computation and throws them away for
-    closing purposes. This is a free, exact, hourly closing price.
+    POURQUOI. capture_from_scan() ne lit que le payload OddsAPI, donc les
+    seuls scans standard ; chaque scan, REPRICE compris, télécharge déjà les
+    prix d'exchange pour le calcul de l'edge. C'est un prix de clôture
+    gratuit, exact et horaire.
 
     ⚠️ IT TAKES THE RAW PRICE DICT, NOT THE ENRICHED MATCHES, AND THAT IS THE
     WHOLE POINT. run_engine._enrich_from_exchange only overwrites
-    `odds_pinnacle` on matches that have NO sharp price:
+    `odds_pinnacle` on matches that have NO sharp price (son « rôle 2,
+    bouche-trou ») ; un match qui en a un ne reçoit que `odds_exchange`.
 
-        if pin["1"] > 1.01 and pin["2"] > 1.01 and not m["_estimated"]: continue
-
-    When this was written (August 2026) api-sports served Pinnacle on every
-    football fixture (source removed on 2026-09-03) — so on precisely the
-    matches that carried signals, `odds_pinnacle` was still the entry
-    Pinnacle price and `_exchange` was never set. The same holds today for
-    any match whose sharp price came with the harvest. Reading the enriched match would therefore store the ENTRY
-    price as the closing price: clv_pct_real ≈ 0 on every row, a green run,
-    and a silent lie. We look the market up ourselves instead.
+    Sur un match dont le prix sharp est venu avec la collecte, `odds_pinnacle`
+    reste donc le prix d'ENTRÉE et `_exchange` n'est jamais posé. Lire le
+    match enrichi stockerait le prix d'entrée comme prix de clôture :
+    clv_pct_real ≈ 0 sur chaque ligne, un run vert, et un mensonge muet. On
+    cherche donc le marché nous-mêmes.
 
     h2h, TOTALS AND SPREADS. Until 2026-09-08 this path was h2h only, on the
     grounds that the exchange payload did not carry the LINE we bet. It does
@@ -479,10 +465,9 @@ def _h2h_close(sig: dict, event: dict, sport: str) -> float | None:
 
     Resolves our selection against the event's own two team names rather
     than trusting position, and re-derives the price the same way
-    _process_h2h did at entry (DNB for soccer, raw ML otherwise). Unlike the
-    oracle path this does NOT care whether our side is still the favourite —
-    both sides are in the payload, so a flipped favourite is priced normally
-    instead of yielding clv_pct_real=None.
+    _process_h2h did at entry (DNB for soccer, raw ML otherwise). Peu importe
+    que notre camp soit encore le favori : les deux camps sont dans le
+    payload, un favori inversé est donc pricé normalement.
     """
     side = resolve_selection_side(sig.get("selection_name") or "",
                                   event.get("home", ""), event.get("away", ""))

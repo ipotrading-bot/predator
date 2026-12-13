@@ -36,6 +36,10 @@ const C = {
 
 const SANS = "var(--font)";
 const MONO = "var(--font-data)";
+// Tailles de texte : les rôles --fs-* de predator.css, en classes de taille
+// arbitraire, avec l'interligne que posait la classe Tailwind remplacée
+// (leading 4, 5 ou 6). Seule la taille 18 px (chiffre d'affichage) reste
+// littérale : aucun rôle ne la porte.
 
 const FOLD_NAMES = { 1: "Simple", 2: "Double", 3: "Trio", 4: "Quadruple", 5: "Quintuple", 6: "Sextuple", 7: "Septuple", 8: "Octuple", 9: "Nonuple", 10: "Décuple" };
 const foldName = (k) => FOLD_NAMES[k] || `${k}-fold`;
@@ -252,7 +256,7 @@ function Panel({ title, children, right, sub }) {
   return (
     <div style={{ background: C.panel, border: `1px solid ${C.borderSoft}`, borderRadius: "var(--r)" }} className="p-3 md:p-4">
       <div className="flex items-center justify-between gap-x-3 gap-y-1 mb-2.5">
-        <h2 style={{ color: C.muted, fontFamily: SANS, letterSpacing: "1.5px" }} className="text-[11px] font-semibold uppercase whitespace-nowrap">
+        <h2 style={{ color: C.muted, fontFamily: SANS, letterSpacing: "1.5px" }} className="text-[length:var(--fs-cap)] font-semibold uppercase whitespace-nowrap">
           ■ {title}{sub && <span style={{ color: C.gold, fontFamily: MONO, letterSpacing: 0 }} className="ml-2 normal-case">{sub}</span>}
         </h2>
         {right}
@@ -264,20 +268,20 @@ function Panel({ title, children, right, sub }) {
 function Field({ label, children, title }) {
   return (
     <label className="flex flex-col gap-1 min-w-0" title={title}>
-      <span style={{ color: C.muted, fontFamily: SANS }} className="text-[11px] uppercase tracking-wider">{label}</span>
+      <span style={{ color: C.muted, fontFamily: SANS }} className="text-[length:var(--fs-cap)] uppercase tracking-wider">{label}</span>
       {children}
     </label>
   );
 }
 const inputStyle = { background: C.panel2, border: `1px solid ${C.border}`, color: C.text, fontFamily: MONO, borderRadius: 6 };
-const inputCls = "text-sm px-2 py-1.5 w-full min-w-0";
+const inputCls = "text-[length:var(--fs-tit)] leading-5 px-2 py-1.5 w-full min-w-0";
 // Chiffre mis en avant (scénarios).
 function Big({ label, value, sub, color, title }) {
   return (
     <div style={{ background: C.panel2, border: `1px solid ${C.borderSoft}`, borderRadius: 8 }} className="px-3 py-2 min-w-0" title={title}>
-      <div style={{ color: C.muted, fontFamily: SANS }} className="text-[11px] uppercase tracking-wider">{label}</div>
+      <div style={{ color: C.muted, fontFamily: SANS }} className="text-[length:var(--fs-cap)] uppercase tracking-wider">{label}</div>
       <div style={{ color: color || C.text, fontFamily: MONO }} className="text-lg font-bold leading-tight truncate">{value}</div>
-      {sub && <div style={{ color: C.muted, fontFamily: MONO }} className="text-[11px] mt-0.5 truncate">{sub}</div>}
+      {sub && <div style={{ color: C.muted, fontFamily: MONO }} className="text-[length:var(--fs-cap)] mt-0.5 truncate">{sub}</div>}
     </div>
   );
 }
@@ -290,7 +294,7 @@ function Segmented({ value, options, onChange }) {
         return (
           <button key={o.v} type="button" onClick={() => onChange(o.v)}
             style={{ background: active ? "rgba(0,232,127,.07)" : "transparent", color: active ? C.win : C.muted, fontFamily: SANS, border: 0, cursor: "pointer" }}
-            className="flex-1 text-xs font-medium px-2 py-1.5 transition whitespace-nowrap">
+            className="flex-1 text-[length:var(--fs-sub)] leading-4 font-medium px-2 py-1.5 transition whitespace-nowrap">
             {o.label}
           </button>
         );
@@ -302,8 +306,8 @@ function Segmented({ value, options, onChange }) {
 function StatRow({ label, value, color, strong }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span style={{ color: C.muted, fontFamily: SANS }} className="text-xs">{label}</span>
-      <span style={{ color: color || C.text, fontFamily: MONO }} className={strong ? "text-base font-bold" : "text-sm"}>{value}</span>
+      <span style={{ color: C.muted, fontFamily: SANS }} className="text-[length:var(--fs-sub)] leading-4">{label}</span>
+      <span style={{ color: color || C.text, fontFamily: MONO }} className={strong ? "text-[length:var(--fs-cle)] leading-6 font-bold" : "text-[length:var(--fs-tit)] leading-5"}>{value}</span>
     </div>
   );
 }
@@ -327,7 +331,7 @@ function ScenarioDetail({ titre, r, selections, flags, fmtN }) {
   if (flags.sys) parts.push(`Système ${fmtN(r.sys)}`);
   const impot = r.impot > 0 ? ` − ${fmtN(r.impot)} impôt` : "";
   return (
-    <div className="text-xs">
+    <div className="text-[length:var(--fs-sub)] leading-4">
       <span style={{ color: C.muted, fontFamily: SANS }}>{titre} · bonnes : </span>
       <span style={{ color: C.text, fontFamily: MONO }}>
         {r.indices.length === 0 ? "aucune" : r.indices.map((i) => `${i + 1} @${selections[i].odds.toFixed(2)}`).join(" · ")}
@@ -336,7 +340,7 @@ function ScenarioDetail({ titre, r, selections, flags, fmtN }) {
     </div>
   );
 }
-const Empty = ({ children }) => <p style={{ color: C.muted }} className="text-xs">{children}</p>;
+const Empty = ({ children }) => <p style={{ color: C.muted }} className="text-[length:var(--fs-sub)] leading-4">{children}</p>;
 
 /* ---------------------------------------------------------------
    AUTO-FILL — signaux PAIM actifs -> ticket système
@@ -659,13 +663,13 @@ function SystemBetCalculator() {
                   {n > 0 && (
                     <button onClick={clearAll} aria-label="Tout effacer" title="Tout effacer"
                       style={{ color: C.loss, border: `1px solid ${C.border}`, borderRadius: 100 }}
-                      className="flex items-center gap-1 text-xs px-2 py-0.5 transition">
+                      className="flex items-center gap-1 text-[length:var(--fs-sub)] leading-4 px-2 py-0.5 transition">
                       <Trash2 size={12} /> Vider
                     </button>
                   )}
                   <button onClick={() => setPickerOpen((v) => !v)} disabled={n >= 10} title={n >= 10 ? "10 sélections au plus" : "Ajouter un signal actif ou une ligne vide"}
                     style={{ color: n >= 10 ? C.muted : C.gold, border: `1px solid ${n >= 10 ? C.border : C.goldSoft}`, borderRadius: 100 }}
-                    className="flex items-center gap-1 text-xs px-2 py-0.5 transition">
+                    className="flex items-center gap-1 text-[length:var(--fs-sub)] leading-4 px-2 py-0.5 transition">
                     <Plus size={12} /> Ajouter
                   </button>
                 </div>
@@ -679,7 +683,7 @@ function SystemBetCalculator() {
                     pickableSignals.map((s, i) => (
                       <button key={i} onClick={() => { addFromSignal(s); setPickerOpen(false); }}
                         style={{ color: C.text }}
-                        className="w-full flex items-center justify-between gap-2 text-left text-xs px-1.5 py-1.5 rounded-md hover:bg-white/5">
+                        className="w-full flex items-center justify-between gap-2 text-left text-[length:var(--fs-sub)] leading-4 px-1.5 py-1.5 rounded-md hover:bg-white/5">
                         <span className="truncate">{s.match || "?"} — {s.selection_name || "?"}</span>
                         <span style={{ color: C.gold, fontFamily: MONO }} className="shrink-0">@{Number(s.xbet_odd || 0).toFixed(2)}</span>
                       </button>
@@ -687,7 +691,7 @@ function SystemBetCalculator() {
                   )}
                   <div style={{ borderTop: `1px solid ${C.border}` }} className="mt-1 pt-1">
                     <button onClick={() => { addSelection(); setPickerOpen(false); }}
-                      style={{ color: C.muted }} className="w-full text-left text-xs px-1.5 py-1.5 rounded-md hover:bg-white/5">
+                      style={{ color: C.muted }} className="w-full text-left text-[length:var(--fs-sub)] leading-4 px-1.5 py-1.5 rounded-md hover:bg-white/5">
                       + Ligne vide
                     </button>
                   </div>
@@ -700,13 +704,13 @@ function SystemBetCalculator() {
                   {selections.map((sel, i) => (
                     <div key={sel.id} style={{ background: C.panel2, border: `1px solid ${C.borderSoft}`, borderRadius: 8 }} className="p-2">
                       <div className="flex items-center gap-1.5 mb-1.5">
-                        <span style={numBadge} className="text-xs w-6 h-6 flex items-center justify-center rounded-md shrink-0">{i + 1}</span>
+                        <span style={numBadge} className="text-[length:var(--fs-sub)] leading-4 w-6 h-6 flex items-center justify-center rounded-md shrink-0">{i + 1}</span>
                         <input
                           value={sel.label}
                           onChange={(e) => updateSelection(sel.id, { label: e.target.value })}
                           placeholder={`Sélection ${i + 1}`}
                           style={{ ...inputStyle, fontFamily: SANS }}
-                          className="flex-1 min-w-0 text-sm px-2 py-1"
+                          className="flex-1 min-w-0 text-[length:var(--fs-tit)] leading-5 px-2 py-1"
                         />
                         <button onClick={() => removeSelection(sel.id)} aria-label="Supprimer la sélection" title="Supprimer"
                           style={{ color: C.loss }} className="shrink-0 p-1">
@@ -718,14 +722,14 @@ function SystemBetCalculator() {
                           <input
                             type="number" step="0.01" min="1.01" value={sel.odds} aria-label="Cote" title="Cote"
                             onChange={(e) => updateSelection(sel.id, { odds: Math.max(1.01, parseFloat(e.target.value) || 1.01) })}
-                            style={inputStyle} className="w-full text-sm px-2 py-1"
+                            style={inputStyle} className="w-full text-[length:var(--fs-tit)] leading-5 px-2 py-1"
                           />
                         </div>
                         <select
                           value={sel.status} title={STATUS_TITLE} aria-label="Statut"
                           onChange={(e) => updateSelection(sel.id, { status: e.target.value })}
                           style={{ ...inputStyle, fontFamily: SANS }}
-                          className="flex-1 min-w-0 text-sm px-2 py-1"
+                          className="flex-1 min-w-0 text-[length:var(--fs-tit)] leading-5 px-2 py-1"
                         >
                           {STATUS_OPTS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                         </select>
@@ -779,7 +783,7 @@ function SystemBetCalculator() {
                 )}
               </div>
               {stakeMode === "total" && (
-                <div style={{ color: C.muted, fontFamily: MONO }} className="text-xs mt-1.5 text-right">÷ {totalLignes} = {fmt(stake)} par ligne</div>
+                <div style={{ color: C.muted, fontFamily: MONO }} className="text-[length:var(--fs-sub)] leading-4 mt-1.5 text-right">÷ {totalLignes} = {fmt(stake)} par ligne</div>
               )}
               <Bilan mise={computed.totalMise} brut={computed.totalRetour} impot={computed.taxAmount} net={computed.totalNet}
                 taxRate={taxRate} fmt={fmt} signed={signed} miseLabel={`Mise · ${totalLignes} × ${fmtN(stake)}`} />
@@ -801,7 +805,7 @@ function SystemBetCalculator() {
                     jamais des probabilités (règle 7). */}
                 <Panel
                   title="Scénarios complets"
-                  right={<span style={{ color: C.muted, fontFamily: SANS }} className="text-[11px] whitespace-nowrap"
+                  right={<span style={{ color: C.muted, fontFamily: SANS }} className="text-[length:var(--fs-cap)] whitespace-nowrap"
                     title="Retours conditionnels : « si k sélections sont bonnes, le ticket rend… ». Aucune probabilité n'est calculée ni affichée.">pas des probabilités</span>}
                 >
                   {grand.mise <= 0 ? (
@@ -818,12 +822,12 @@ function SystemBetCalculator() {
                   </div>
                   <div
                     title="Si k sélections sont bonnes : pire cas = les k qui rapportent le moins, net d'impôt ; meilleur cas = celles qui rapportent le plus. Gagnant = couvert même au pire · Selon lesquelles = dépend des bonnes · Perdant = jamais couvert. L'impôt frappe chaque pari gagnant même si le ticket perd. Touche une ligne pour le détail.">
-                    <table className="w-full text-xs" style={{ fontFamily: MONO, borderCollapse: "collapse" }}>
+                    <table className="w-full text-[length:var(--fs-sub)] leading-4" style={{ fontFamily: MONO, borderCollapse: "collapse" }}>
                       <thead>
                         <tr style={{ color: C.muted, fontFamily: SANS }}>
                           <th className="text-left py-1 pr-2">Bons</th>
-                          <th className="text-right py-1 px-1">Pire<div style={{ color: C.muted }} className="font-normal text-[11px]">brut / net</div></th>
-                          <th className="text-right py-1 px-1">Meilleur<div style={{ color: C.muted }} className="font-normal text-[11px]">brut / net</div></th>
+                          <th className="text-right py-1 px-1">Pire<div style={{ color: C.muted }} className="font-normal text-[length:var(--fs-cap)]">brut / net</div></th>
+                          <th className="text-right py-1 px-1">Meilleur<div style={{ color: C.muted }} className="font-normal text-[length:var(--fs-cap)]">brut / net</div></th>
                           <th className="text-right py-1 pl-1">Verdict</th>
                         </tr>
                       </thead>
@@ -851,7 +855,7 @@ function SystemBetCalculator() {
                                 </td>
                                 <td className="text-right py-1 pl-1 align-top">
                                   <span style={{ color: v.c, border: `1px solid ${v.c}`, fontFamily: SANS, borderRadius: 100 }}
-                                    className="inline-block px-1.5 py-0.5 text-[11px] whitespace-nowrap">{v.t}</span>
+                                    className="inline-block px-1.5 py-0.5 text-[length:var(--fs-cap)] whitespace-nowrap">{v.t}</span>
                                 </td>
                               </tr>
                               {open && (
@@ -881,7 +885,7 @@ function SystemBetCalculator() {
                   right={
                     <button type="button" onClick={() => setDetailOpen((v) => !v)}
                       style={{ color: C.muted, border: `1px solid ${C.border}`, borderRadius: 100 }}
-                      className="text-xs px-2 py-0.5" title="Paliers et combinaisons, avant impôt">
+                      className="text-[length:var(--fs-sub)] leading-4 px-2 py-0.5" title="Paliers et combinaisons, avant impôt">
                       {detailOpen ? "▾ masquer" : "▸ afficher"}
                     </button>
                   }
@@ -891,12 +895,12 @@ function SystemBetCalculator() {
                     {computed.byFold.map((f) => (
                       <div key={f.k} style={{ background: C.panel2, border: `1px solid ${C.borderSoft}`, borderRadius: 8 }} className="p-2.5">
                         <div className="flex items-center justify-between mb-1.5">
-                          <span style={{ color: C.text, fontFamily: SANS }} className="text-sm font-medium">
-                            {foldName(f.k)} <span style={{ color: C.muted }} className="font-normal text-xs">· {f.count} ligne{f.count > 1 ? "s" : ""}</span>
+                          <span style={{ color: C.text, fontFamily: SANS }} className="text-[length:var(--fs-tit)] leading-5 font-medium">
+                            {foldName(f.k)} <span style={{ color: C.muted }} className="font-normal text-[length:var(--fs-sub)] leading-4">· {f.count} ligne{f.count > 1 ? "s" : ""}</span>
                           </span>
                           <span style={{ fontFamily: MONO }} className="text-right">
-                            <span style={{ color: f.profit >= 0 ? C.win : C.loss }} className="text-sm font-semibold">{signed(f.profit)}</span>
-                            <span style={{ color: C.muted }} className="block text-[11px]">{fmtN(f.retour)} brut</span>
+                            <span style={{ color: f.profit >= 0 ? C.win : C.loss }} className="text-[length:var(--fs-tit)] leading-5 font-semibold">{signed(f.profit)}</span>
+                            <span style={{ color: C.muted }} className="block text-[length:var(--fs-cap)]">{fmtN(f.retour)} brut</span>
                           </span>
                         </div>
                         <div className="flex flex-wrap gap-1">
@@ -910,7 +914,7 @@ function SystemBetCalculator() {
                                   color: isActive ? C.bg : bucketColor[c.bucket],
                                   fontFamily: MONO, borderRadius: 6,
                                 }}
-                                className="text-xs px-1.5 py-0.5 transition">
+                                className="text-[length:var(--fs-sub)] leading-4 px-1.5 py-0.5 transition">
                                 {c.indices.map((idx) => idx + 1).join("·")}
                               </button>
                             );
@@ -920,7 +924,7 @@ function SystemBetCalculator() {
                     ))}
                     {activeCombo && (
                       <div style={{ background: C.panel2, border: `1px solid ${C.goldSoft}`, borderRadius: 8 }} className="p-2.5">
-                        <div style={{ color: C.gold, fontFamily: MONO }} className="text-xs font-semibold mb-1.5">
+                        <div style={{ color: C.gold, fontFamily: MONO }} className="text-[length:var(--fs-sub)] leading-4 font-semibold mb-1.5">
                           {foldName(activeCell.k)} {activeCombo.indices.map((i) => i + 1).join("·")}
                           <span style={{ color: bucketColor[activeCombo.bucket] }} className="float-right" title="Facteur de retour : 0 = perdue, 1 = remboursée, > 1 = gagnante">R {activeCombo.R.toFixed(3)}×</span>
                         </div>
@@ -928,7 +932,7 @@ function SystemBetCalculator() {
                           {activeCombo.indices.map((idx) => {
                             const sel = selections[idx];
                             return (
-                              <div key={idx} className="flex items-center justify-between gap-2 text-xs">
+                              <div key={idx} className="flex items-center justify-between gap-2 text-[length:var(--fs-sub)] leading-4">
                                 <span style={{ color: C.muted }} className="truncate">{idx + 1} · {sel.label || `Sélection ${idx + 1}`}</span>
                                 <span style={{ color: C.gold, fontFamily: MONO }} className="shrink-0">
                                   @{sel.odds.toFixed(2)}{sel.status !== "won" ? ` · ${STATUS_OPTS.find((o) => o.v === sel.status)?.label}` : ""}

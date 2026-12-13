@@ -145,7 +145,7 @@ class TestContrat:
         from datetime import datetime, timezone
         etat = wr.frontiere_jouable(_jeu(49, 46, 85, 45))
         texte = wr.format_report({}, {}, (0, 0), datetime(2026, 9, 21, tzinfo=timezone.utc),
-                                 None, None, None, wr.format_frontiere(etat))
+                                 None, None, wr.format_frontiere(etat))
         assert "Frontière jouable" in texte
 
     def test_vide_reste_vide(self):

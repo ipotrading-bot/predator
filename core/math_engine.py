@@ -136,7 +136,7 @@ def devig_bounds(own_odd: float, other_odd: float) -> tuple[float, float]:
                       plus défavorable). Sur un carnet déjà sans marge, les
                       trois méthodes coïncident et la borne égale la médiane.
 
-    Rend (0.0, 0.0) sur entrée invalide — même contrat que devig_prob().
+    Rend (0.0, 0.0) sur entrée invalide — même contrat que devig().
     """
     if own_odd is None or other_odd is None or own_odd <= 1.01 or other_odd <= 1.01:
         return 0.0, 0.0
@@ -247,17 +247,6 @@ def calc_dnb(odd_team: float, odd_other: float, odd_draw: float) -> float:
     return round(denom / pt, 4)
 
 
-def devig_prob(own_odd: float, other_odd: float) -> float:
-    """
-    Probabilité vraie du côté `own_odd` dans un marché BINAIRE (spreads,
-    totals, ML tennis/NBA, DNB contre DNB), dévigorisée par l'ensemble des
-    trois méthodes — voir la docstring du module.
-
-    Rend 0.0 si l'une des deux cotes est invalide.
-    """
-    return devig_bounds(own_odd, other_odd)[0]
-
-
 def is_round_number_line(point: float) -> bool:
     """True if a totals line is a whole number (e.g. 8.0, 9.0) — these can
     push. Half-lines (.5) never push — P(push)=0, no adjustment needed."""
@@ -284,7 +273,7 @@ def synthetic_dnb(team_odd: float, draw_odd: float) -> float:
     une opinion et à appeler « edge » l'écart : le coût de transaction n'est
     jamais soustrait. Mesuré le 2026-08-27 sur les 1X2 bruts du jour, le prix
     exécutable vaut 0,87 à 0,98 fois le prix dévigorisé (médiane 0,89 chez
-    1xbet, 0,92 sur le panel api-sports) — de 2 à 13 points d'EV, quand le
+    1xbet, 0,92 sur le panel api-sports d'alors) — de 2 à 13 points d'EV, quand le
     moteur émettait à partir de 1,2 %.
 
     Rend 0.0 sur entrée invalide — même contrat de dégradation que le reste
@@ -398,8 +387,8 @@ def to_binary(odds: dict, sport: str, home: str = "", away: str = "") -> tuple[f
       · `advice` doit énoncer la répartition, sinon l'opérateur mise tout sur
         l'équipe et détient une exposition au nul que l'EV n'a pas modélisée ;
       · les deux jambes doivent partir chez LE MÊME book, sinon la cote n'est
-        pas celle qui a été calculée (voir `core.api_sports.extract_prices` :
-        le line shopping se fait sur le prix final, jamais par issue).
+        pas celle qui a été calculée (le line shopping se fait sur le prix
+        final, jamais par issue : `core/execution_books.py`).
     Dans le cas 1 (AH 0.0 réel) il n'y a qu'une jambe et `dnb_leg_split` n'a
     pas lieu d'être — le libellé rendu distingue les deux situations.
     """

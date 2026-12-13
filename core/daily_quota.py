@@ -64,18 +64,41 @@ def spent(bucket: str) -> int:
         return 0
 
 
+# Dernière valeur écrite PAR CE PROCESSUS, par clé du jour (voir `add`).
+_ECRIT: dict[str, int] = {}
+
+
 def add(bucket: str, n: int) -> None:
-    """Ajoute n requêtes au compteur du jour. Silencieux en cas de panne."""
+    """Ajoute n requêtes au compteur du jour. Une panne se dit en WARNING et
+    ne lève jamais.
+
+    NON ATOMIQUE : c'est une lecture puis une écriture (UPSERT de la valeur
+    lue + n), sans incrément côté SQL. Deux processus qui comptent le même
+    compartiment au même moment (scan standard et reprice, audit et scan
+    sur ESPN…) lisent la même valeur et l'un des deux incréments se perd :
+    le compteur peut SOUS-COMPTER, donc un budget s'ouvrir un peu plus que
+    prévu ; il ne sur-compte jamais. Chevauchement réel non mesuré.
+
+    Atténuation sans changer le schéma : un processus n'écrit jamais moins
+    que ce qu'il a lui-même écrit plus tôt dans la journée (`_ECRIT`). Un
+    autre processus qui écrase le compteur avec une valeur plus basse,
+    calculée sur une lecture périmée, ne fait donc pas disparaître nos
+    propres incréments au prochain `add`. Ce qui reste perdu : les
+    incréments simultanés d'une même seconde. La vraie correction serait
+    un incrément SQL (fonction RPC + migration) — hors de ce module."""
     if n <= 0:
         return
     sb = _db()
     if sb is None:
         return
+    cle = _key(bucket)
     try:
+        valeur = max(spent(bucket), _ECRIT.get(cle, 0)) + n
         sb.table("meta").upsert(
-            {"key": _key(bucket), "value": str(spent(bucket) + n),
+            {"key": cle, "value": str(valeur),
              "updated_at": datetime.now(timezone.utc).isoformat()},
             on_conflict="key").execute()
+        _ECRIT[cle] = valeur
     except Exception as e:
         log.warning("quota[%s]: écriture impossible (%s) — requête non comptée", bucket, e)
 

@@ -319,7 +319,7 @@ class TestCouvertureAuRapportHebdo:
         from datetime import datetime, timezone
         w = self._mod()
         texte = w.format_report({}, {}, (0, 0), datetime(2026, 8, 26, tzinfo=timezone.utc),
-                                [], w.closing_coverage([], 99))
+                                w.closing_coverage([], 99))
         assert "Couverture closing line" in texte and "99" in texte
 
 

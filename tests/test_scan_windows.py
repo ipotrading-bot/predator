@@ -12,7 +12,7 @@ from pathlib import Path
 
 from core import odds_api
 from core.scan_windows import (BACKGROUND_MIN_INTERVAL_MIN, RESERVE_CREDITS,
-                               SpendPolicy, favorable_leagues, is_favorable)
+                               SpendPolicy, is_favorable)
 
 
 def _utc(y, mo, d, h, mi=0):
@@ -95,9 +95,6 @@ class TestWindowsMap:
         from core.odds_api import SPORT_KEYS
         from core.scan_windows import _WINDOWS
         assert set(SPORT_KEYS) <= set(_WINDOWS), set(SPORT_KEYS) - set(_WINDOWS)
-
-    def test_favorable_leagues_returns_a_set(self):
-        assert isinstance(favorable_leagues(_utc(2026, 8, 25, 19)), set)
 
 
 class _Policy:
@@ -210,7 +207,7 @@ def test_pool_remaining_is_tracked_from_paid_responses(monkeypatch):
 
     monkeypatch.setattr(odds_api.requests, "get", fake_get)
     odds_api.fetch_odds(api_key="k", hours_ahead=24, sport_keys={"soccer_epl": "soccer"})
-    assert odds_api.pool_remaining() == 318
+    assert odds_api._last_remaining == 318      # repli de la réserve (fetch_odds)
 
 
 def test_sports_with_imminent_signals(monkeypatch):

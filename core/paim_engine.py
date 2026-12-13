@@ -83,8 +83,9 @@ def correlation_group(sport: str, league: str, match_time: str) -> str:
     the same match always share this tag (trivially correlated); two
     different matches in the same league on the same day are a coarser
     but still real correlation (shared referee pool, weather, schedule
-    congestion, etc). core/tax_engine.py's suggest_system() refuses by
-    default to combine two legs sharing this tag into one accumulator.
+    congestion, etc). core/tax_engine.py's suggest_system() — branchée
+    nulle part, chaque pari part en simple — refuserait de combiner deux
+    jambes portant ce tag.
 
     La ligue passe par `source_adapter.league_key_correlation` : le libellé
     BRUT dépend de la source qui a rendu le match, donc deux matchs du même
@@ -312,7 +313,10 @@ def ligne_en_quart(point: float) -> bool:
     return round(abs(float(point)) * 4) % 2 == 1
 
 
-MIN_EDGE = 1.2   # % — floor (lowered for visibility — see all movements)
+# Défaut de compute_alpha et des seuils absents. Inopérant à l'émission :
+# run_engine._emit borne tout seuil à EV_EDGE_FLOOR (1,5 %), c'est lui qui
+# s'applique.
+MIN_EDGE = 1.2
 
 # ── Sharp Quartet Consensus Engine v7.8 ──────────────────────────────
 

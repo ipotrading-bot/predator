@@ -1,6 +1,6 @@
 """
 core/harvester.py — Tier 2 : sources soft gratuites, line shopping
-Soft source : odds-api.io + titan007 ; consensus Kalshi/Polymarket (mesure seule)
+Soft source : odds-api.io + titan007 ; consensus Kalshi (mesure seule)
 Sharp source: Pinnacle via titan007, exchange servi par odds-api.io ;
 Matchbook/Smarkets enrichissent ensuite côté moteur (run_engine)
 All timestamps : UTC/GMT.
@@ -25,7 +25,6 @@ Toutes trois fabriquaient des prix qu'aucun book n'a affichés : une cote
 sous-estimée fabrique un edge, et ces signaux-là sont précisément ceux que
 le moteur émet (cf. A6). Un match sans prix sharp RÉEL est écarté, point.
 """
-import hashlib
 import logging
 
 from core.odds_api_io import SPORTS as _OAI_SPORTS, fetch_sport as _oai_fetch_sport
@@ -34,21 +33,6 @@ from core.paim_engine import strict_team_match
 
 # ── UTC sub-logger (inherits handler from PREDATOR root) ─────────────
 log = logging.getLogger("PREDATOR.harvester")
-
-
-def _stable_id(prefix: str, home: str, away: str, when: str = "") -> str:
-    """ID déterministe : même match réel → même id à chaque scan.
-
-    L'ancien schéma `f"gemini_{sport}_{i}"` utilisait l'index de position dans
-    le JSON renvoyé par l'IA. L'ordre variant d'un scan à l'autre, le même
-    match changeait d'id à chaque tick — run_engine._save() dédoublonne par
-    (match_id, market_key), son delete ne trouvait donc jamais la version
-    précédente et les copies s'empilaient en base. Pire : deux matchs
-    différents pouvaient se partager un id d'un scan à l'autre, et le delete
-    frappait alors le signal d'un autre match.
-    """
-    raw = f"{prefix}|{home.lower().strip()}|{away.lower().strip()}|{(when or '')[:10]}"
-    return f"ai_{prefix}_" + hashlib.sha1(raw.encode()).hexdigest()[:12]
 
 
 def _meilleur_par_issue(cible: dict, autre: dict) -> bool:
@@ -178,12 +162,9 @@ def _fetch_multi_book(sport_id: int) -> list:
             # sources, et l'ancienne fusion ne recopiait que les prix soft —
             # un match trouvé d'abord sur le LineFeed perdait donc le prix
             # Pinnacle qu'une autre source apportait, c'est-à-dire le signal.
-            # `_mesure_books` (core/mesure_books) : la mesure des books
-            # candidats n'existe que chez titan007 — un match vu d'abord
-            # par odds-api.io la perdrait, et avec elle les grandes ligues.
             for extra in ("odds_pinnacle", "commence_time", "league",
                           "spreads_1xbet", "totals_1xbet",
-                          "spreads_pinnacle", "totals_pinnacle", "_mesure_books"):
+                          "spreads_pinnacle", "totals_pinnacle"):
                 if cand.get(extra) and not existing.get(extra):
                     existing[extra] = cand[extra]
             improved = _fusionner_h2h(existing, cand)
@@ -191,7 +172,7 @@ def _fetch_multi_book(sport_id: int) -> list:
                 sources.add(book)
                 existing["_soft_source"] = "+".join(sorted(sources))
 
-    # Marchés de prédiction (Kalshi/Polymarket) — rôle CONSENSUS, jamais sharp.
+    # Marché de prédiction (Kalshi) — rôle CONSENSUS, jamais sharp.
     # Ils ne modifient ni un prix ni un signal : ils confrontent le slate à un
     # avis qui ne recopie aucun bookmaker, et crient quand un « edge » ressemble
     # à un prix périmé. Best-effort, jamais bloquant.

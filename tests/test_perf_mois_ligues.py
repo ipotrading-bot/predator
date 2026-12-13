@@ -363,17 +363,6 @@ class TestZoneJouable:
         assert perf_view.playable_zone({"time_to_match_minutes": "x"}) == "nc"
         assert "_PLAYABLE_MIN_MINUTES =" not in inspect.getsource(perf_view)
 
-    def test_les_pertes_hors_zone_sont_comptees_a_part(self):
-        rows = ([_r("2026-09", "LOSS", time_to_match_minutes=30)] * 3      # golden
-                + [_r("2026-09", "LOSS", time_to_match_minutes=600)] * 2  # zone
-                + [_r("2026-09", "WIN", time_to_match_minutes=3000)])     # hors
-        lg = league_breakdown(rows, 0.0, 5)[0]
-        assert lg["losses_out_of_zone"] == 3
-        assert lg["zones"]["zone"] == {"wins": 0, "losses": 2}
-        assert lg["zones"]["hors"] == {"wins": 1, "losses": 0}
-        carte = monthly_summary(rows, 0.0)[0]
-        assert carte["zones"]["golden"]["losses"] == 3
-
 
 class TestRecommandesEtMarches:
     """2026-09-03, second lot : le bandeau ne compte que les paris RECOMMANDÉS,

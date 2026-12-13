@@ -1,8 +1,8 @@
 """
 core/stats_utils.py — PAIM v9.5 — Statistical rigor helpers for the
 dashboard (Task 4). Wilson score interval for win-rate confidence,
-tax-adjusted breakeven probability, and Brier score / calibration
-bucketing — a raw win rate on its own hides both small-sample noise and
+tax-adjusted breakeven probability, and Brier score with its calibrated
+reference — a raw win rate on its own hides both small-sample noise and
 miscalibration, which is exactly what this module surfaces instead.
 """
 import math
@@ -33,7 +33,7 @@ def wilson_ci(wins: int, n: int, z: float = Z_95) -> tuple[float, float]:
     return (max(0.0, lower), min(1.0, upper))
 
 
-def p_breakeven(avg_odds: float, tax_rate: float = 0.20) -> float:
+def p_breakeven(avg_odds: float, tax_rate: float) -> float:
     """
     Taux de réussite minimal, net de taxe, pour une cote MOYENNE de segment :
 
@@ -68,13 +68,11 @@ def p_breakeven(avg_odds: float, tax_rate: float = 0.20) -> float:
     gate d'émission (le juge réel reste core/tax_engine.py, par signal et
     avec sa probabilité propre).
 
-    ⚠️ LE DÉFAUT tax_rate=0.20 NE VAUT PAS LE TAUX CONFIGURÉ : ce module
-    n'importe pas core.constants, et `core.constants.TAX_RATE` vaut 0.0
-    depuis le 2026-09-01 (décision opérateur). Un appel nu rend donc un point
-    mort FAUX — p_breakeven(2.0) = 0,5556 au lieu de 0,5. Tout appelant passe
-    tax_rate=constants.TAX_RATE explicitement (core/learning_layer.py,
-    core/perf_view.py, api/index.py…) ; seuls des tests s'appuient encore sur
-    le défaut.
+    `tax_rate` est OBLIGATOIRE (2026-12-13) : son ancien défaut, 0.20, ne
+    valait pas `core.constants.TAX_RATE` (0.0 depuis le 2026-09-01, décision
+    opérateur) — un appel nu rendait un point mort FAUX, p_breakeven(2.0) =
+    0,5556 au lieu de 0,5. Ce module n'importe pas core.constants : chaque
+    appelant passe constants.TAX_RATE.
     """
     if avg_odds <= 1.0:
         return 1.0
@@ -88,8 +86,8 @@ def brier_score(predictions: list[tuple[float, int]]) -> float | None:
     1 = perfectly wrong. Win rate alone can't detect miscalibration — a
     model claiming "70% confident" that only wins 50% of the time can
     still show a healthy-looking aggregate win rate if it's mixed with
-    genuinely strong 90%+ picks; Brier score by confidence bucket (see
-    bucket_predictions below) is what catches that.
+    genuinely strong 90%+ picks; brier_reference below is what makes the
+    score readable.
     """
     if not predictions:
         return None
@@ -118,34 +116,3 @@ def brier_reference(predictions: list[tuple[float, int]]) -> float | None:
     if not predictions:
         return None
     return round(sum(p * (1 - p) for p, _ in predictions) / len(predictions), 4)
-
-
-BRIER_BUCKETS = [(0.50, 0.60), (0.60, 0.70), (0.70, 0.80), (0.80, 1.01)]
-
-
-def bucket_predictions(predictions: list[tuple[float, int]]) -> dict:
-    """
-    Group (predicted_prob, outcome) pairs into probability buckets
-    (50-60%, 60-70%, 70-80%, 80%+) and compute each bucket's sample size,
-    observed win rate, average predicted probability, and Brier score — a
-    simple reliability diagram. A well-calibrated bucket's observed win
-    rate should track its average predicted probability; a persistent gap
-    flags over/under-confidence localized to that probability range,
-    which an aggregate win rate or a single overall Brier score both hide.
-    """
-    buckets: dict = {}
-    for lo, hi in BRIER_BUCKETS:
-        label = f"{int(lo * 100)}-{int(min(hi, 1.0) * 100)}%"
-        in_bucket = [(p, o) for p, o in predictions if lo <= p < hi]
-        if not in_bucket:
-            buckets[label] = {"n": 0, "win_rate": None, "brier": None, "avg_predicted": None}
-            continue
-        n = len(in_bucket)
-        wins = sum(o for _, o in in_bucket)
-        buckets[label] = {
-            "n": n,
-            "win_rate": round(wins / n, 4),
-            "brier": brier_score(in_bucket),
-            "avg_predicted": round(sum(p for p, _ in in_bucket) / n, 4),
-        }
-    return buckets

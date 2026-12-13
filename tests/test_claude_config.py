@@ -206,17 +206,19 @@ class TestGuardAiModels:
                            "new_string": 'model = "llama-3.3-70b-versatile"'}})
         assert _decision(proc) == "deny"
 
-    def test_ai_router_lui_meme_a_le_droit(self):
+    def test_plus_aucune_exemption_de_registre(self):
+        """Couche IA retirée le 2026-12-13 : l'ancien fichier du registre
+        n'a plus de passe-droit, un nom de modèle y est refusé comme partout."""
         proc = _run_hook("guard_ai_models.sh", {
             "tool_name": "Edit",
             "tool_input": {"file_path": "core/ai_router.py",
                            "old_string": "x", "new_string": 'model = "gemini-2.0"'}})
-        assert _decision(proc) is None
+        assert _decision(proc) == "deny"
 
     def test_les_tests_ont_le_droit(self):
         proc = _run_hook("guard_ai_models.sh", {
             "tool_name": "Write",
-            "tool_input": {"file_path": "tests/test_ai_router.py",
+            "tool_input": {"file_path": "tests/test_ia_retiree.py",
                            "content": 'assert "qwen" in modeles'}})
         assert _decision(proc) is None
 

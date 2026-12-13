@@ -12,7 +12,7 @@ tests/test_audit_1212_apprentissage.py — correctifs de la relecture du
 6. « 🤖 Santé IA — aucun fournisseur configuré » partait chaque lundi.
 7. SUSPECT_DATA lisait 1 000 signaux quelconques, pas les plus récents.
 8. rank_sports / calibration_report ne filtraient ni zone, ni époque, ni
-   fantômes.
+   fantômes — retirés le même jour (sortie lue par personne).
 9. scripts/edge_frequency_audit.py, mort, est retiré.
 11. Libellé « Edge 8-100%+ » de la bande ouverte.
 
@@ -189,8 +189,10 @@ class TestRapportHebdoTestsPreEnregistres:
 
 
 class TestBruitEtLibelles:
-    def test_sans_fournisseur_ia_aucune_ligne(self):
-        assert wr.format_ai_health([]) == []
+    def test_le_rapport_n_a_plus_de_section_ia(self):
+        """Couche IA retirée le 2026-12-13 : la section « Santé IA » (déjà
+        vide sans fournisseur configuré) est partie avec elle."""
+        assert not hasattr(wr, "format_ai_health")
         texte = wr.format_report({}, {}, (0, 0), __import__("datetime").datetime(2026, 12, 14))
         assert "Santé IA" not in texte
 
@@ -221,27 +223,8 @@ class TestCodeMort:
     def test_edge_frequency_audit_retire(self):
         assert not os.path.exists(os.path.join(_RACINE, "scripts", "edge_frequency_audit.py"))
 
-
-class TestScriptsDeClassementFiltres:
-    def _lignes_mixtes(self):
-        base = {"outcome": "WIN", "odds": 2.0, "kelly_pct": 1.0, "sport": "soccer"}
-        return [
-            dict(base, time_to_match_minutes=600, is_shadow=False,
-                 created_at="2026-10-01T00:00:00+00:00"),             # gardée
-            dict(base, time_to_match_minutes=600, is_shadow=True,
-                 created_at="2026-10-01T00:00:00+00:00"),             # fantôme
-            dict(base, time_to_match_minutes=30, is_shadow=False,
-                 created_at="2026-10-01T00:00:00+00:00"),             # hors zone
-            dict(base, time_to_match_minutes=600, is_shadow=False,
-                 created_at="2026-08-01T00:00:00+00:00"),             # pré-époque
-        ]
-
-    def test_rank_sports_et_calibration_filtrent(self, monkeypatch):
-        from scripts import calibration_report as cr
-        from scripts import rank_sports as rs
-        for mod in (rs, cr):
-            monkeypatch.setattr(mod, "_dater_par_signal", lambda _sb, l: l)
-            sb = _SBPagine({"soccer": self._lignes_mixtes()})
-            gardees = mod._lignes(sb, "soccer")
-            assert len(gardees) == 1, mod.__name__
-            assert gardees[0]["is_shadow"] is False
+    def test_scripts_de_classement_retires(self):
+        """Constat 8 corrigé le 2026-12-13, puis les deux scripts retirés le
+        même jour : ils n'imprimaient que dans le log Actions."""
+        for nom in ("rank_sports.py", "calibration_report.py"):
+            assert not os.path.exists(os.path.join(_RACINE, "scripts", nom)), nom

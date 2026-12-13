@@ -24,7 +24,7 @@
    Smarkets     (exchange, comblement, scans standard seulement)
    odds-api.io  (soft, books d'exécution)
    titan007     (football peu couvert, soft et sharp)
-   Kalshi / Polymarket (consensus, mesure seule)
+   Kalshi (consensus, mesure seule)
           │
           ▼
    ┌──────────────────────┐
@@ -57,11 +57,7 @@
 
    run_wiz.py → core/wiz_engine.py → table wiz_avis   (avis SANS IA, page /wiz)
 
-   COUCHE IA (core/ai_router.py) — registre de 9 fournisseurs, lanes
-   FILTER / ANALYZE, disjoncteur 3 échecs → 30 min. AUCUN consommateur dans
-   le pipeline : aucun job ne reçoit de clé IA (scripts/ci_env.py). Elle ne
-   sert plus que `python scripts/ops.py ai` (et un résumé de santé dans le
-   rapport hebdo).
+   Couche IA RETIRÉE le 2026-12-13 : aucun appel de modèle dans le dépôt.
 ```
 
 Détail des invariants inter-fichiers et des pièges connus :
@@ -116,19 +112,11 @@ tiré ([`scripts/ci_scan_mode.py`](scripts/ci_scan_mode.py)) :
 Heures, chien de garde Cloudflare et rattrapages :
 [`docs/systeme_de_scan.md`](docs/systeme_de_scan.md).
 
-### 🧠 Couche IA — sans consommateur
+### 🧠 Couche IA — retirée
 
-- **Routeur multi-fournisseurs** ([`core/ai_router.py`](core/ai_router.py)) —
-  registre de 9 fournisseurs, dont 7 utilisables en production (les autres
-  portent un `terms_flag` : usage non commercial, évaluation, ou palier
-  gratuit fermé). Aucun nom de modèle n'est codé en dur ailleurs : chaque
-  lane déclare une liste de préférences et le routeur retient le premier
-  modèle qui existe vraiment dans le catalogue publié.
-- **Plus rien dans le pipeline ne l'appelle.** Aucun pool de secrets ne
-  transmet de clé IA aux workflows (`scripts/ci_env.py`, gardien
-  `tests/test_ci_env.py::test_aucun_pool_ne_transmet_de_cle_ia`). Le
-  registre ne sert qu'au diagnostic `python scripts/ops.py ai` et au résumé
-  de santé du rapport hebdo.
+- **Retirée le 2026-12-13** (décision opérateur) : le routeur
+  multi-fournisseurs et `ops.py ai` n'avaient plus aucun consommateur.
+  Aucune clé IA n'est lue ni transmise (gardien `tests/test_ia_retiree.py`).
 - **Le settlement ne consomme pas un token d'IA** (2026-09-02) — le score
   vient d'API structurées ([`core/score_sources.py`](core/score_sources.py),
   `fetch_score`), dans cet ordre : MLB statsapi → ESPN → LiveScore → 365scores → TheSportsDB.
@@ -230,7 +218,6 @@ secrets des sources se lisent d'abord dans la table `app_secrets`
 | `NFL_SEASON_START` | Vide par défaut : présaison NFL acceptée. Une date AAAA-MM-JJ referme la porte avant elle (`core/odds_api.SEASON_OPENS`) | ❌ |
 | `ODDS_API_RESERVE_CREDITS` / `BACKGROUND_MIN_INTERVAL_MIN` | Politique de dépense OddsAPI (`core/scan_windows.py`) | ❌ |
 | `DASHBOARD_ADMIN_TOKEN` / `GITHUB_PAT` | Dashboard : `/api/audit/run` (voir plus bas) | ❌ |
-| `MISTRAL_API_KEY` et autres clés du registre IA | Diagnostic local `python scripts/ops.py ai` seulement | ❌ |
 
 Le périmètre sportif ne se recopie pas ici : ligues retirées dans
 `core/odds_api.LIGUES_RETIREES`, ligues suspendues (la NBA depuis le
@@ -250,7 +237,6 @@ jour ; les crons actuels sont dans
 4. **Telegram** — bot créé par [@BotFather](https://t.me/BotFather), chat_id par [@userinfobot](https://t.me/userinfobot)
 5. **TheSportsDB** (optionnel) — [thesportsdb.com](https://www.thesportsdb.com/) (compte Patreon)
 6. **Bzzoiro Sports Data** (optionnel, Wiz) — clé `BSD_API_KEY` posée dans `app_secrets`
-7. **Fournisseurs IA** (optionnel, diagnostic seulement) — voir `.env.example`
 
 ---
 
@@ -383,8 +369,8 @@ predator/
 │   ├── smarkets.py          # Exchange en comblement, scans standard seulement
 │   ├── titan007.py          # Cotes soft ET sharp, ligues de football peu couvertes ailleurs
 │   ├── harvester.py         # Orchestration de la collecte + appariement
-│   ├── free_sources.py      # Consensus Kalshi/Polymarket — mesure seule, appelé EN DERNIER par harvester
-│   ├── prediction_markets.py# Kalshi / Polymarket — rôle consensus
+│   ├── free_sources.py      # Consensus Kalshi — mesure seule, appelé EN DERNIER par harvester
+│   ├── prediction_markets.py# Kalshi — rôle consensus (Polymarket retiré le 2026-12-13)
 │   ├── source_adapter.py    # Cadre commun : appariement temps+ligue+STRUCTURE, divergence en POINTS
 │   ├── exchange_match.py    # Appariement des marchés d'exchange
 │   ├── execution_books.py   # Books d'exécution : line shopping à ligne égale, book d'origine par prix
@@ -397,7 +383,6 @@ predator/
 │   ├── scan_windows.py      # Fenêtres favorables (UTC) + politique de dépense OddsAPI
 │   ├── risk_manager.py      # Exposition (mesure), drawdown, disjoncteurs (global et par sport)
 │   ├── tax_engine.py        # Fiscalité sur le gain net, fraction de Kelly
-│   ├── monte_carlo.py       # Simulation de trajectoires
 │   │  ── Règlement & apprentissage ───────────────────────────────────
 │   ├── settlement.py        # Résultat réel du match → WIN/LOSS/PUSH
 │   ├── score_sources.py     # Scores structurés (MLB, ESPN, Euroleague, LiveScore, 365scores, TheSportsDB) — 0 IA
@@ -407,7 +392,6 @@ predator/
 │   ├── learning_layer.py    # Seuils d'edge par sport (appliqués) + verdicts (loggés)
 │   ├── points_cloture.py    # Points pris sur la clôture (ops.py nba), lecture seule
 │   ├── marche_ligues.py     # Lecture du marché par ligue (ops.py marche), consultative
-│   ├── mesure_books.py      # Mesure des books candidats (ops.py candidats)
 │   ├── revues.py            # Dates de contrôle dérivées du code (ops.py revues)
 │   ├── stats_utils.py       # Brier, Wilson, point mort, bucketisation
 │   ├── perf_view.py         # Filtrage des lignes de /performance
@@ -415,9 +399,6 @@ predator/
 │   ├── wiz_engine.py        # Couleur d'un pari envoyé
 │   ├── wiz_sources.py       # Lectures de Wiz (budgets wiz_*)
 │   ├── wiz_view.py          # Phrases de la page /wiz
-│   │  ── Couche IA (sans consommateur dans le pipeline) ──────────────
-│   ├── ai_router.py         # Registre, lanes, disjoncteur, budgets — sert `ops.py ai`
-│   ├── ai_search.py         # Façade de complétion IA (délègue au routeur)
 │   │  ── Infrastructure ──────────────────────────────────────────────
 │   ├── daily_quota.py       # Comptage des budgets journaliers
 │   ├── run_contract.py      # Un run qui n'a pas fait son travail sort en ÉCHEC
@@ -430,16 +411,15 @@ predator/
 ├── tests/                   # pytest — voir AUDIT.md pour la carte des invariants testés
 ├── docs/                    # systeme_de_scan.md, actions_operateur.md, vercel_environnement_production.md
 ├── reports/                 # Rapports datés (non tenus à jour)
-├── .github/workflows/       # 6 workflows — tout le calcul tourne ici
+├── .github/workflows/       # 5 workflows — tout le calcul tourne ici
 ├── .claude/                 # Règles, hooks, skills et agents de Claude Code
 ├── run_engine.py            # Scan complet : collecte, purge, émission
 ├── run_audit.py             # Settlement + CLV
 ├── run_closing_line.py      # Capture des lignes de clôture
 ├── run_wiz.py               # Wiz : job `wiz` de closing_line.yml (toutes les 20 min)
 ├── run_rapport.py           # Alertes techniques (toutes les 2 h, silence sinon)
-├── run_monte_carlo.py       # Simulation
 ├── scripts/
-│   ├── ops.py               # Piloter Supabase/Vercel/secrets (doctor, status, revues, watchdog, ai…)
+│   ├── ops.py               # Piloter Supabase/Vercel/secrets (doctor, status, revues, watchdog…)
 │   ├── ci_env.py            # Quels secrets atteignent quel job (blocs env: générés)
 │   ├── ci_scan_mode.py      # Quel cron donne quel mode de scan
 │   ├── build_system.py      # Compile assets/system.jsx
@@ -452,7 +432,7 @@ predator/
 │   ├── etude_biais_cloture.py        # Étude des biais de clôture, hors pipeline
 │   ├── backfill_expired_results.py   # Rattrapage des `expired` dont le score a été retrouvé à la main
 │   ├── mcp_supabase.sh      # Lance le serveur MCP Supabase épinglé, en lecture seule
-│   └── …                    # calibration_report, rank_sports, etude_forme
+│   └── …                    # etude_forme et autres études hors pipeline
 ├── requirements.txt         # Dépendances verrouillées au ==
 ├── requirements-dev.txt     # Outils de test, verrouillés au ==
 ├── CLAUDE.md                # Consignes et règles dures
@@ -533,9 +513,9 @@ le ROI du ledger — mais aucun montant ni pourcentage de mise n'est affiché.
 
 Ce qui existe réellement dans [`core/risk_manager.py`](core/risk_manager.py) :
 
-- **Exposition** — `get_current_exposure()` reste comme MESURE ; depuis le
-  retrait des mises proposées (2026-09-09), plus rien ne dimensionne un
-  signal avec, et aucun plafond d'exposition n'est appliqué.
+- **Exposition** — aucun plafond d'exposition n'est appliqué ; la mesure
+  `get_current_exposure()`, sans lecteur depuis le retrait des mises
+  proposées (2026-09-09), est retirée le 2026-12-13.
 - **Disjoncteur sur drawdown glissant** — `DRAWDOWN_LIMIT_PCT` sur les
   `DRAWDOWN_WINDOW_N` derniers paris RECOMMANDÉS tranchés (WIN/LOSS,
   fantômes exclus). Au-delà, l'annonce Telegram s'arrête
@@ -576,7 +556,7 @@ réellement mesuré, et où :
 
 ### Backend
 - **Deux interpréteurs, subis et non choisis.** `.python-version` et
-  `vercel.json` disent **3.12** ; les 6 workflows, l'action
+  `vercel.json` disent **3.12** ; les 5 workflows, l'action
   `.github/actions/setup` et le dev local disent **3.11**. Ce n'est pas une
   dérive à corriger : l'image de build Vercel n'embarque pas 3.11, et
   « aligner » `.python-version` sur 3.11 casse le déploiement et laisse la
@@ -585,10 +565,6 @@ réellement mesuré, et où :
   `tests/test_workflow_secrets.py`. Aucun build.
 - **Flask + Jinja** — dashboard, servi en serverless sur Vercel
 - **Supabase** (PostgreSQL) — seul état persistant
-- **Routeur IA maison** ([`core/ai_router.py`](core/ai_router.py)) — 9
-  fournisseurs enregistrés, 7 utilisables en production ; aucun modèle codé
-  en dur. Sans consommateur dans le pipeline : il ne sert que
-  `python scripts/ops.py ai`.
 
 ### Frontend
 - **Aucun framework, aucun bundler** — Jinja, CSS écrit à la main
@@ -610,8 +586,8 @@ réellement mesuré, et où :
 > conservées dans `.env.example` avec une mention *UNUSED* explicite).
 
 ### DevOps
-- **GitHub Actions** — 6 workflows (`scan`, `audit`, `closing_line`,
-  `reports`, `tools`, `ci`) ; tout le calcul y tourne. `scan.yml` n'a que
+- **GitHub Actions** — 5 workflows (`scan`, `audit`, `closing_line`,
+  `reports`, `ci`) ; tout le calcul y tourne. `scan.yml` n'a que
   DEUX modes depuis le 2026-09-03 — `standard` (8 scans complets/jour) et
   `reprice` (tick horaire gratuit) — déduits du cron qui a tiré
   ([`scripts/ci_scan_mode.py`](scripts/ci_scan_mode.py)). L'audit

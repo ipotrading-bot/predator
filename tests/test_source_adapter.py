@@ -35,14 +35,6 @@ class TestSignaturesSansLangue:
         assert len(p) == 3
         assert sum(p) == pytest.approx(1.0)
 
-    def test_la_marge_identifie_le_type_de_book(self):
-        # C'est la signature qui a permis de cartographier les books dont
-        # 500.com masque le nom : un exchange vit sous 1 %, Pinnacle autour de
-        # 4 %, un book soft au-dessus de 5 %.
-        assert sa.vig_pct(BETFAIR_500) < 1.0
-        assert 2.0 < sa.vig_pct(PINNACLE_500) < 5.0
-        assert sa.vig_pct(BET365_500) > 5.0
-
     def test_prix_invalides_ne_rendent_pas_une_signature_vide_trompeuse(self):
         assert sa.novig_probs([0.0, 3.0, 2.0]) == []
         assert sa.novig_probs([]) == []
@@ -94,23 +86,7 @@ class TestDivergenceEtSuspectData:
         assert absolu < 1.5             # alors que l'écart réel est minuscule
 
 
-class TestLangueEtLigue:
-    @pytest.mark.parametrize("nom,attendu", [
-        ("鹿岛鹿角", "zh"), ("曼彻斯特联", "zh"),
-        ("鹿島アントラーズ", "ja"),
-        ("전북현대모터스", "ko"),
-        ("Manchester United", "en"), ("", "en"),
-    ])
-    def test_detection_de_langue(self, nom, attendu):
-        assert sa.detect_lang(nom) == attendu
-
-    def test_les_kana_tranchent_entre_japonais_et_chinois(self):
-        # Du han seul reste du chinois ; un seul kana bascule en japonais.
-        # Sans cette règle, tout nom japonais partirait sur le chemin de
-        # résolution chinois.
-        assert sa.detect_lang("鹿島鹿角") == "zh"
-        assert sa.detect_lang("鹿島アントラーズ") == "ja"
-
+class TestLigue:
     def test_les_deux_langues_pointent_la_meme_ligue(self):
         assert sa.league_key("英超") == sa.league_key("Premier League") == "epl"
         assert sa.league_key("日职") == "j_league"
@@ -234,7 +210,7 @@ class TestAppariementSansLesNoms:
         assert sa.pair_fixtures(zh, en) == []
 
 
-class TestScorecardEtModeOmbre:
+class TestScorecard:
     def _card(self, **kw):
         base = {"source": "odds500", "matched": 0, "errors": 0, "requests": 0,
                 "divergence_samples": [], "median_divergence_pts": None,
@@ -248,52 +224,6 @@ class TestScorecardEtModeOmbre:
             card = sa.record_observation(card, divergence_pts_value=d, matched=1)
         assert card["median_divergence_pts"] == 0.6
         assert card["matched"] == 5
-
-    def test_promotion_exige_cent_matchs_ET_faible_divergence(self):
-        spec = sa.SourceSpec(name="odds500", role="consensus", trust=0.55,
-                             daily_budget=400)
-        peu = self._card(matched=40, median_divergence_pts=0.5)
-        shadow, verdict, _ = sa.evaluate_promotion(peu, spec)
-        assert shadow is True and verdict == "en ombre"
-
-        divergente = self._card(matched=500, median_divergence_pts=5.0)
-        shadow, verdict, _ = sa.evaluate_promotion(divergente, spec)
-        assert shadow is True and verdict == "en ombre"
-
-        bonne = self._card(matched=120, median_divergence_pts=0.9)
-        shadow, verdict, detail = sa.evaluate_promotion(bonne, spec)
-        assert shadow is False and verdict == "promue"
-        assert "120" in detail["reason"]
-
-    def test_une_source_promue_qui_derive_est_retrogradee(self):
-        # Asymétrie voulue : 100 matchs pour monter, une dérive pour tomber.
-        spec = sa.SourceSpec(name="odds500", role="consensus", trust=0.55,
-                             daily_budget=400)
-        derive = self._card(matched=500, median_divergence_pts=6.0, shadow=False)
-        shadow, verdict, _ = sa.evaluate_promotion(derive, spec)
-        assert shadow is True and verdict == "rétrogradée"
-
-    def test_sans_mesure_aucune_promotion(self):
-        spec = sa.SourceSpec(name="x", role="consensus", trust=0.5, daily_budget=1)
-        shadow, verdict, _ = sa.evaluate_promotion(
-            self._card(matched=9999), spec)
-        assert shadow is True and verdict == "insuffisant"
-
-    def test_une_source_en_ombre_pese_moitie_moins(self):
-        spec = sa.SourceSpec(name="odds500", role="consensus", trust=0.6,
-                             daily_budget=400)
-        assert sa.effective_trust(self._card(shadow=True), spec) == 0.3
-        assert sa.effective_trust(self._card(shadow=False), spec) == 0.6
-
-
-class TestSourceSpec:
-    def test_un_role_inconnu_est_refuse_a_la_construction(self):
-        with pytest.raises(ValueError):
-            sa.SourceSpec(name="x", role="magique", trust=0.5, daily_budget=1)
-
-    def test_une_confiance_hors_bornes_est_refusee(self):
-        with pytest.raises(ValueError):
-            sa.SourceSpec(name="x", role="sharp", trust=1.5, daily_budget=1)
 
 
 class TestLaLigueEstExigeeSurLeCheminDeConfiance:

@@ -49,12 +49,11 @@ def sent(monkeypatch):
 
 class TestParisAJouer:
     def test_rien_a_jouer_rien_n_est_envoye(self, sent):
-        run_engine._telegram_signals([], NOW, matches=42, no_pin_count=3,
-                                     shadowed=[{"shadow_reason": "t_minus_2h"}])
+        run_engine._telegram_signals([], NOW, matches=42)
         assert sent == []
 
     def test_l_en_tete_dit_combien_de_paris_et_rien_d_autre(self, sent):
-        run_engine._telegram_signals([_sig()], NOW, matches=42, no_pin_count=3)
+        run_engine._telegram_signals([_sig()], NOW, matches=42)
         assert len(sent) == 1
         en_tete = sent[0].splitlines()[0]
         assert "1 pari(s) à jouer" in en_tete
@@ -77,7 +76,7 @@ class TestParisAJouer:
 
     def test_une_longue_liste_est_coupee_entre_deux_paris(self, sent):
         paris = [_sig(match=f"Equipe {i} vs Autre {i}") for i in range(80)]
-        run_engine._telegram_signals(paris, NOW, matches=200, no_pin_count=0)
+        run_engine._telegram_signals(paris, NOW, matches=200)
         assert len(sent) > 1 and all(len(m) <= 4096 for m in sent)
         assert sum(m.count("→ ") for m in sent) == 80
 
@@ -183,20 +182,20 @@ class TestEncoreJouables:
         assert tb.section_encore_jouables([]) == ""
 
     def test_apres_les_nouveaux_paris(self, sent):
-        run_engine._telegram_signals([_sig()], NOW, matches=1, no_pin_count=0,
+        run_engine._telegram_signals([_sig()], NOW, matches=1,
                                      encore=[self._jouable()])
         assert "pari(s) à jouer" in sent[0] and "⏳ Encore jouables : 1" in sent[0]
         assert sent[0].index("→ Barcelona") < sent[0].index("⏳ Encore jouables")
         assert "Lyon vs Nice" not in sent[0]
 
     def test_sans_nouveau_pari_le_scan_en_donne_le_nombre(self, sent):
-        run_engine._telegram_signals([], NOW, matches=1, no_pin_count=0,
+        run_engine._telegram_signals([], NOW, matches=1,
                                      encore=[self._jouable(), self._jouable()])
         assert len(sent) == 1 and "aucun nouveau pari" in sent[0]
         assert "⏳ Encore jouables : 2" in sent[0] and "Lyon vs Nice" not in sent[0]
 
     def test_rien_du_tout_silence(self, sent):
-        run_engine._telegram_signals([], NOW, matches=1, no_pin_count=0, encore=[])
+        run_engine._telegram_signals([], NOW, matches=1, encore=[])
         assert sent == []
 
     def test_le_scan_exclut_ce_qu_il_vient_d_annoncer(self):
@@ -272,21 +271,21 @@ class TestTamponApresEnvoiAccepte:
 
     def test_envoi_accepte_rend_vrai(self, monkeypatch):
         monkeypatch.setattr(run_engine, "_telegram", lambda _t: True)
-        assert run_engine._telegram_signals([_sig()], NOW, matches=1, no_pin_count=0) is True
+        assert run_engine._telegram_signals([_sig()], NOW, matches=1) is True
 
     def test_envoi_refuse_rend_faux(self, monkeypatch):
         monkeypatch.setattr(run_engine, "_telegram", lambda _t: False)
-        assert run_engine._telegram_signals([_sig()], NOW, matches=1, no_pin_count=0) is False
+        assert run_engine._telegram_signals([_sig()], NOW, matches=1) is False
 
     def test_un_seul_morceau_refuse_suffit(self, monkeypatch):
         reponses = iter([True, False] + [True] * 50)
         monkeypatch.setattr(run_engine, "_telegram", lambda _t: next(reponses))
         paris = [_sig(match=f"Équipe {i} vs Autre {i}") for i in range(60)]
-        assert run_engine._telegram_signals(paris, NOW, matches=60, no_pin_count=0) is False
+        assert run_engine._telegram_signals(paris, NOW, matches=60) is False
 
     def test_rien_de_neuf_ne_marque_rien(self, monkeypatch):
         monkeypatch.setattr(run_engine, "_telegram", lambda _t: True)
-        assert run_engine._telegram_signals([], NOW, matches=1, no_pin_count=0,
+        assert run_engine._telegram_signals([], NOW, matches=1,
                                             encore=[_sig()]) is False
 
     def test_le_run_ne_marque_quapres_envoi(self):

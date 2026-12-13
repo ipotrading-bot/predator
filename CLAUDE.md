@@ -7,11 +7,11 @@ Calcul en crons GitHub Actions ; dashboard en lecture seule.
 ## Où est quoi
 
 - `INCIDENTS.md` — **ce qui a déjà cassé, et pourquoi.** À LIRE AVANT DE
-  DIAGNOSTIQUER, et avant de toucher sources, couche IA, workflows ou
-  seuils : une règle sans sa raison finit contournée.
+  DIAGNOSTIQUER, et avant de toucher sources, workflows ou seuils : une
+  règle sans sa raison finit contournée.
 - `docs/systeme_de_scan.md` — le scan en 2 modes (opérateur).
 - `AUDIT.md` — invariants → tests gardiens, à lire avant tout ajout (sport,
-  fournisseur IA, route, workflow).
+  source, route, workflow).
 - `.claude/rules/` — le DÉTAIL des règles, chargé par chemin.
 - `.claude/hooks/` — les règles dures en CODE ; gardien
   `tests/test_claude_config.py`.
@@ -25,8 +25,7 @@ Calcul en crons GitHub Actions ; dashboard en lecture seule.
 - Dashboard local : skill `predator-dashboard-check` ; comptes externes :
   `docs/actions_operateur.md`
 - Piloter Supabase/Vercel : `python scripts/ops.py doctor|status|supabase …|vercel …`
-  (credentials gitignorés). `ops.py ai` fait un VRAI appel — seul diagnostic
-  IA qui tranche. MCP Supabase en LECTURE SEULE.
+  (credentials gitignorés). MCP Supabase en LECTURE SEULE.
 - `/system` : `scripts/build_system.py` après retouche de `assets/system.jsx`.
 - Le push ne déploie pas (Git Vercel DÉSACTIVÉ, `vercel.json`) : le job
   `deploy` de `ci.yml` pousse en CLI si la suite est verte.
@@ -68,7 +67,8 @@ Détail : `.claude/rules/` (chargé par chemin) ; justification :
    le faire tourner, zéro job, aucun log — *Les blocs de secrets*.
 2. Les blocs `env:` des workflows sont **générés** (`scripts/ci_env.py
    --write`), posés par STEP — jamais écrits à la main.
-3. Aucun nom de modèle IA en dur hors de `core/ai_router.py` — *Couche IA*.
+3. Couche IA RETIRÉE le 2026-12-13 (décision opérateur) : aucun appel de
+   modèle, aucun nom de modèle, aucune clé IA dans le dépôt — *Couche IA*.
 4. `.python-version` vaut 3.12 et **appartient à Vercel** ; l'« aligner »
    casse le déploiement — *Deux interpréteurs*.
 5. Une suite verte ne prouve **rien** sur le déploiement : skill

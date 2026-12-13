@@ -122,7 +122,7 @@ details.wz > summary::-webkit-details-marker { display: none; }
                    téléphone (2026-12-12). Rendue en UTC, réécrite en heure locale
                    par le JS, comme sur l'accueil. #}
                 {% if p.match_time %}<div class="h-quand tloc" data-iso="{{ p.match_time }}" title="Coup d'envoi, heure locale">{{ p.match_time[8:10] ~ '/' ~ p.match_time[5:7] }} {{ p.match_time[11:16] }} UTC</div>{% endif %}
-                <div class="h-sub"><b>{{ p.selection or '—' }}</b>{% if p.league %} &middot; {{ p.league }}{% endif %}</div>
+                <div class="h-sub"><b>{{ (p.selection or '—')|ligne }}</b>{% if p.league %} &middot; {{ p.league }}{% endif %}</div>
                 <div class="wz-v">{{ p.verdict }}</div></summary>
               {% if p.arguments %}<div class="wz-args">{% for a in p.arguments %}
                 <div class="wz-f">{% if a.titre %}<div class="wz-ft">{{ a.titre }}{% if a.sens %} <span class="wz-fe {{ 'pos' if a.sens == 'pour' else 'neg' }}">&middot; {{ a.effet }}</span>{% endif %}</div>{% endif %}

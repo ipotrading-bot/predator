@@ -385,6 +385,21 @@ dépôt, c'est un geste de compte.
 Un secret inutile posé n'est pas une panne, c'est une capacité qu'on croit
 avoir.
 
+## 6bis. Couche IA retirée — secrets IA à SUPPRIMER (2026-12-13)
+
+Le routeur IA (`core/ai_router.py`) et `ops.py ai` sont retirés sur ta
+décision (INCIDENTS.md, « Couche IA »). Plus rien ne lit ces secrets ; rien
+n'a été supprimé de ton côté :
+
+    GEMINI_API_KEY, NEBIUS_API_KEY, OPENROUTER_API_KEY, NVIDIA_NIM_API_KEY,
+    OVH_AI_API_KEY, OLLAMA_API_KEY, COHERE_API_KEY, MODELSCOPE_API_KEY,
+    MISTRAL_API_KEY, OLLAMA_SEARCH_KEY
+
+Là où ils sont posés : GitHub (`ops.py secrets-prune` liste ceux qu'un
+workflow a lus un jour), Vercel (`ops.py vercel env del <NOM>`),
+`app_secrets` (`ops.py supabase secrets del <NOM>`), ton fichier de
+credentials local.
+
 ## Le goulot qui suivait — CLOS le 2026-09-03
 
 (odds500, 7M et le pont d'alias sont retirés ; relevé conservé pour mémoire.)
@@ -426,8 +441,9 @@ python scripts/ops.py supabase sql "select count(*) from team_aliases"
   (`core/matchbook.SPORT_IDS`), et odds-api.io le sert côté soft.
 - **7M** est parti avec odds500 le 2026-09-03 : un dictionnaire de noms sans
   source à traduire.
-- **Kalshi/Polymarket** ne sont pas un gisement mais un garde-fou : ils
-  mesurent et n'émettent jamais. Mesuré le 2026-08-27 : 74 marchés cotés,
+- **Kalshi** n'est pas un gisement mais un garde-fou : il mesure et n'émet
+  jamais (Polymarket retiré le 2026-12-13 : 406 sur les runners, aucun
+  lecteur). Mesuré le 2026-08-27 : 74 marchés cotés,
   **0 apparié** au slate.
 
 ---

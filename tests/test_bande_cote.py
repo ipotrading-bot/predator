@@ -152,7 +152,7 @@ class TestContrat:
 
     def test_la_section_sintegre_au_rapport(self):
         texte = wr.format_report({}, {}, (0, 0), datetime(2026, 10, 5, tzinfo=timezone.utc),
-                                 None, None, None, None,
+                                 None, None, None,
                                  wr.format_bande_cote(wr.bande_cote(_jeu(3, 2))))
         assert "Bande de cote" in texte
 

@@ -22,7 +22,6 @@
 /* Ledger page overrides */
 .wrap { max-width: none; padding: 0 0 calc(72px + var(--sbot)); }
 @media (min-width: 640px) { .wrap { padding-bottom: 52px; } }
-.nav-pages a.on, .bnav a.on { color: var(--yellow); }
 </style>
 </head>
 <body>
@@ -173,7 +172,7 @@
       <tbody>
         {% for s in signals %}
         {% set clv = s.clv_pct %}
-        {% set mkt = s.market or '' %}
+        {% set mkt = (s.market or '')|ligne %}
         {% set mk  = s.market_key or '' %}
         <tr>
           <td title="{{ sport_label.get(s.sport, s.sport or '') }}">{{ sport_emoji.get(s.sport, '🎯') }}</td>

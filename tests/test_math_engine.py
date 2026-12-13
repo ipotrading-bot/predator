@@ -5,7 +5,7 @@ Run: pytest tests/ -v
 import pytest
 
 from core.paim_engine import compute_alpha
-from core.math_engine import devig_prob, is_round_number_line
+from core.math_engine import devig_bounds, is_round_number_line
 
 
 class TestComputeAlpha:
@@ -26,9 +26,8 @@ class TestComputeAlpha:
     def test_near_coinflip_edge_not_gated_on_tax_here(self):
         # Garde de régression, incident 2026-07-08 : compute_alpha a
         # brièvement appliqué le plancher fiscal k=1 (le plus exigeant) et
-        # jeté 22/22 candidats réels d'un scan. La viabilité fiscale reste
-        # le travail exclusif de core.tax_engine.suggest_system()/
-        # is_combo_tax_viable(), sur le combo réellement assemblé.
+        # jeté 22/22 candidats réels d'un scan. Le juge fiscal est
+        # core.tax_engine.optimal_stake_fraction dans run_engine._emit.
         edge, status = compute_alpha(executable_odd=2.09, sharp_prob=0.52, min_edge=1.5)
         assert status == "OK"
         assert edge == pytest.approx(8.68, abs=0.01)
@@ -50,16 +49,18 @@ class TestComputeAlpha:
         assert status == "DISCARD"
 
 
-class TestDevigProb:
-    def test_devig_prob_removes_vig_symmetric(self):
+class TestDevigBinaire:
+    # `devig_prob` (simple alias de devig_bounds(...)[0], sans lecteur de
+    # production) est retiré le 2026-12-13 ; l'invariant reste gardé.
+    def test_devig_removes_vig_symmetric(self):
         # Two-way market, equal odds → true prob should be ~50% each side
-        p = devig_prob(own_odd=1.90, other_odd=1.90)
+        p = devig_bounds(1.90, 1.90)[0]
         assert p == pytest.approx(0.5, abs=0.01)
 
-    def test_devig_prob_favors_lower_odd_side(self):
+    def test_devig_favors_lower_odd_side(self):
         # Lower odd = higher implied probability even after devig
-        p_fav = devig_prob(own_odd=1.50, other_odd=2.80)
-        p_dog = devig_prob(own_odd=2.80, other_odd=1.50)
+        p_fav = devig_bounds(1.50, 2.80)[0]
+        p_dog = devig_bounds(2.80, 1.50)[0]
         assert p_fav > p_dog
         assert p_fav + p_dog == pytest.approx(1.0, abs=0.01)
 

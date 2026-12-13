@@ -38,60 +38,21 @@ from core.stats_utils import brier_reference, brier_score, p_breakeven, wilson_c
 
 log = logging.getLogger("LEARN")
 
-_SUMMARY_KEY = "learning_summary"
 
-
-# Marqueur d'ANOMALIE dans le résumé : une ligne qui le porte est une erreur
-# PROBABLE du pipeline (bande d'edge perdante, retrait proposé), pas un
-# mouvement de seuil de routine. Posé À LA SOURCE, là où la ligne est écrite
-# (règle n°6). Le résumé (`meta.learning_summary`) n'est lu par aucun envoi
-# ni aucune page : il n'est vu qu'en base et dans le log de l'audit.
+# Marqueur d'ANOMALIE dans le résumé de l'audit : une ligne qui le porte est
+# une erreur PROBABLE du pipeline (bande d'edge perdante), pas un mouvement de
+# seuil de routine. Posé À LA SOURCE, là où la ligne est écrite (règle n°6).
+# Le résumé n'est plus écrit en base (`meta.learning_summary`, qu'aucun envoi
+# ni aucune page ne lisait, retiré le 2026-12-13) : il n'est vu que dans le
+# log de l'audit.
 ANOMALIE_MARQUEUR = "⚠️"
-
-
-def load_learning_summary(sb) -> list[str]:
-    """Les lignes du résumé du dernier compute_and_save() qui a CHANGÉ quelque
-    chose (seuils, segments, plafonds, bandes d'edge, verdicts). Liste vide si
-    absent ou illisible. Seul lecteur : _persister_resume, pour ne réécrire
-    qu'un résumé changé."""
-    try:
-        res = (sb.table("meta").select("value,updated_at")
-               .eq("key", _SUMMARY_KEY).limit(1).execute())
-        if res.data:
-            return json.loads(res.data[0]["value"])
-    except Exception as e:
-        log.warning("load_learning_summary: %s", e)
-    return []
-
-
-def _persister_resume(sb, lignes: list[str], now: str) -> bool:
-    """Écrit le résumé, et seulement s'il a CHANGÉ. Rend True s'il a été écrit.
-
-    `updated_at` est la date du dernier CHANGEMENT, pas du dernier calcul :
-    l'audit tourne toutes les 3 h et réécrirait sinon le même résumé à chaque
-    passage, avec une date toujours fraîche.
-    """
-    nouveau = json.dumps(lignes[:20])
-    if nouveau == json.dumps(load_learning_summary(sb)):
-        log.info("learning_summary inchangé — date de changement conservée")
-        return False
-    try:
-        sb.table("meta").upsert({
-            "key":        _SUMMARY_KEY,
-            "value":      nouveau,
-            "updated_at": now,
-        }).execute()
-    except Exception as e:
-        log.warning("compute_and_save: failed to persist learning_summary: %s", e)
-        return False
-    return True
 
 
 # Seuil d'edge par défaut de chaque sport, tant qu'aucun verdict prouvé n'en
 # pose un autre en meta. EV_EDGE_FLOOR (1,5) borne au chargement
 # (run_engine._segment_min_edge) : un défaut plus bas n'a pas d'effet.
 SPORT_DEFAULTS: dict[str, float] = {
-    "soccer":      1.2,   # sous EV_EDGE_FLOOR : vaut 1,5 au scan
+    "soccer":      1.2,   # inopérant : EV_EDGE_FLOOR (1,5) s'applique au scan
     "basketball":  1.5,
     # Hockey à 1,5 % — DÉCISION OPÉRATEUR du 2026-12-12 (« ok appliquer 1,5 »,
     # après « je n'ai pas beaucoup les signaux de nfl et hockey ainsi que
@@ -470,21 +431,43 @@ def _market_family(market_type: str | None) -> str:
     return market_type   # "h2h"
 
 
+def _seuils_en_base(sb) -> tuple[dict[str, float], set[str]]:
+    """(seuils par sport, défauts fondus ; clés `threshold_%` présentes en
+    base) — UNE lecture de `meta` pour les deux : compute_and_save lisait
+    les mêmes clés deux fois.
+
+    Une valeur illisible (NULL, texte) n'écarte que SA clé, avec un log : elle
+    faisait retomber TOUS les sports sur leur défaut. La clé reste comptée
+    comme posée (retirable). Panne de lecture → défauts et aucune clé."""
+    result = SPORT_DEFAULTS.copy()
+    poses: set[str] = set()
+    try:
+        res = sb.table("meta").select("key,value").like("key", "threshold_%").execute()
+        lignes = res.data or []
+    except Exception as e:
+        log.warning("load_thresholds: %s — using defaults", e)
+        return result, poses
+    for row in lignes:
+        cle = row.get("key") or ""
+        poses.add(cle)
+        sport = cle.replace("threshold_", "")
+        if sport not in result:
+            continue
+        try:
+            result[sport] = float(row["value"])
+        except (TypeError, ValueError):
+            log.warning("load_thresholds: %s=%r illisible — défaut %.1f%% pour ce "
+                        "sport", cle, row.get("value"), result[sport])
+    return result, poses
+
+
 def load_thresholds(sb) -> dict[str, float]:
     """
     Load sport-specific MIN_EDGE from Supabase `meta` table.
-    Falls back to SPORT_DEFAULTS if the keys don't exist yet.
+    Falls back to SPORT_DEFAULTS if the keys don't exist yet (voir
+    _seuils_en_base).
     """
-    result = SPORT_DEFAULTS.copy()
-    try:
-        res = sb.table("meta").select("key,value").like("key", "threshold_%").execute()
-        for row in (res.data or []):
-            sport = row["key"].replace("threshold_", "")
-            if sport in result:
-                result[sport] = float(row["value"])
-    except Exception as e:
-        log.warning("load_thresholds: %s — using defaults", e)
-    return result
+    return _seuils_en_base(sb)[0]
 
 
 def seuil_affiche(sport: str, poses: dict[str, float]) -> tuple[float, float] | None:
@@ -1018,8 +1001,8 @@ def _edge_band_diagnostic(sport: str, rows: list[dict]) -> str | None:
     inflating the apparent edge rather than a real market inefficiency.
 
     Returns the warning line (also logged) if the top bucket underperforms,
-    else None — the caller folds a non-None return into meta.learning_summary
-    (read by no message nor page: see ANOMALIE_MARQUEUR).
+    else None — the caller folds a non-None return into the audit's summary,
+    seen only in the audit log (see ANOMALIE_MARQUEUR).
     """
     decisive = [r for r in rows
                 if r.get("outcome") in _DECISIVE_OUTCOMES and r.get("initial_edge") is not None]
@@ -1229,12 +1212,52 @@ def _mouvement_permis(bases: dict, cle: str, n: int) -> bool:
     return n < n0 or n - n0 >= _LIGNES_NEUVES_MIN
 
 
+def _lecture_recommandes_seuls(sport: str, appliquables: list[dict], dits: list[dict],
+                               fantomes: list[dict], derive_ref: float | None,
+                               cible_actuelle: float | None) -> str | None:
+    """OBSERVATION, sans aucun effet (2026-12-13) : le verdict du sport et le
+    verdict de seuil recalculés sur les RECOMMANDÉS seuls, à comparer à la
+    décision réelle. Pure ; None quand il n'y a rien à lire.
+
+    Pourquoi : `playable_rows` ne trie que par délai, si bien que les fantômes
+    émis dans la zone 2-24 h (basket avant effectifs, NBA suspendue, plafond
+    d'edge) comptent comme recommandés dans les seuils et les verdicts — au
+    12-12, basket en zone post-époque : 85 recommandés pour 109 fantômes. Le
+    seuil étant APPLIQUÉ au scan, la population qui décide ne change pas sans
+    mesure (règle 10) : cette ligne donne la mesure. Contre-épreuve inchangée
+    (`fantomes`, hors zone) : une seule variable bouge. Une ligne sans
+    `is_shadow` compte comme recommandée."""
+    zone_fantomes = sum(1 for r in appliquables if r.get("is_shadow"))
+    rec = [r for r in appliquables if not r.get("is_shadow")]
+    if not rec and not zone_fantomes:
+        return None
+    st = _sport_stats(rec)
+    rec_dits = [r for r in dits if not r.get("is_shadow")]
+    v = sport_verdict(_sport_stats(rec_dits), _clv_stats(rec_dits))
+    if st["n"] >= _MIN_SAMPLES:
+        verdict, _raison = _verdict_seuil(rec, fantomes, derive_ref)
+        cible = _cible_seuil(verdict, SPORT_DEFAULTS[sport])
+    else:
+        verdict, cible = f"insuffisant (<{_MIN_SAMPLES})", None
+
+    def _txt(c):
+        return "défaut" if c is None else f"{c:.2f}%"
+    return (f"[{sport}] OBSERVATION recommandés seuls (sans effet, {zone_fantomes} "
+            f"fantôme(s) en zone écarté(s)) : seuil — {_lecture_stats(st)}, verdict "
+            f"{verdict} → {_txt(cible)} (cible réelle : {_txt(cible_actuelle)}) · "
+            f"verdict de sport {v['status']} (n={v['n']}){_lecture_roi(v)}")
+
+
 _LEDGER_SELECT = ("signal_id, outcome, kelly_pct, odds, market_type, initial_edge, sharp_prob, "
                   "clv_pct_real, closing_pinnacle_price, closing_source, time_to_match_minutes, "
                   "created_at, sport, selection, match, league")
 # Prix d'ouverture (sql/migrate_v10_21) : lu en plus quand la colonne existe ;
 # sans elle, la lecture retombe sur _LEDGER_SELECT au lieu de casser l'audit.
 _LEDGER_SELECT_OUVERTURE = _LEDGER_SELECT + ", ouverture_sharp_prob"
+# Lu en plus par compute_and_save seul, pour l'OBSERVATION des recommandés
+# (_lecture_recommandes_seuls) : aucune décision ne le lit. Hors de
+# _LEDGER_SELECT, que des lecteurs complètent déjà de `is_shadow`.
+_COLONNE_FANTOME = ", is_shadow"
 _LECTURE_MAX = 5000   # garde-fou de volume de compute_and_save, pas une fenêtre
 
 # PostgREST rend 1 000 lignes au plus par réponse : un `.limit()` plus grand
@@ -1323,21 +1346,22 @@ def _dater_par_signal(sb, rows: list[dict]) -> list[dict]:
         manquants = [i for i in ids if i not in dates]
         if not manquants:
             break
-        try:
-            # Par lots : PostgREST rend 1 000 lignes au plus, et la liste
-            # voyage dans l'URL.
-            for k in range(0, len(manquants), _DATATION_LOT):
-                lot = manquants[k:k + _DATATION_LOT]
+        # Par lots : PostgREST rend 1 000 lignes au plus, et la liste voyage
+        # dans l'URL. Un lot en panne n'emporte que ses propres lignes.
+        for k in range(0, len(manquants), _DATATION_LOT):
+            lot = manquants[k:k + _DATATION_LOT]
+            try:
                 res = (sb.table(table).select("id,created_at,shadow_reason")
                        .in_("id", lot).execute())
-                for s in (res.data or []):
-                    if s.get("created_at"):
-                        dates[s["id"]] = s["created_at"]
-                    if s.get("shadow_reason") in RAISONS_REFUS_DE_JUSTESSE:
-                        refus.add(s["id"])
-        except Exception as e:
-            log.warning("datation par signal (%s) : %s — les lignes non datées sont "
-                        "ÉCARTÉES des mesures appliquées", table, e)
+            except Exception as e:
+                log.warning("datation par signal (%s) : %s — les lignes non datées sont "
+                            "ÉCARTÉES des mesures appliquées", table, e)
+                continue
+            for s in (res.data or []):
+                if s.get("created_at"):
+                    dates[s["id"]] = s["created_at"]
+                if s.get("shadow_reason") in RAISONS_REFUS_DE_JUSTESSE:
+                    refus.add(s["id"])
     for r in rows:
         if r.get("signal_id") is not None:
             r["signal_created_at"] = dates.get(r["signal_id"])
@@ -1530,22 +1554,16 @@ def compute_and_save(sb) -> dict[str, float]:
     win-rate diagnostic — both additive, neither changes this function's
     return value.
     """
-    current = load_thresholds(sb)
+    # Seuils en vigueur (défauts fondus) ET clés réellement POSÉES en base,
+    # d'une seule lecture : on ne retire que ce qui est posé, comme pour les
+    # plafonds. Panne → aucune clé connue, donc aucun retrait ce tour.
+    current, seuils_poses = _seuils_en_base(sb)
     updated = current.copy()
     # Plafonds réellement posés aujourd'hui : sert à ne retirer que ce qui
     # existe, sans un SELECT par sport et par clé à chaque audit.
     edge_ceilings_posed = load_edge_ceilings(sb)
     odds_ceilings_posed = load_odds_ceilings(sb)
     segment_current = load_segment_thresholds(sb)
-    # Seuils réellement POSÉS en base (load_thresholds fond les défauts dans le
-    # résultat et ne dit pas lesquels existent) : sert à ne retirer que ce qui
-    # est posé, comme pour les plafonds.
-    seuils_poses: set[str] = set()
-    try:
-        res_poses = sb.table("meta").select("key").like("key", "threshold_%").execute()
-        seuils_poses = {r["key"] for r in (res_poses.data or [])}
-    except Exception as e:
-        log.warning("lecture des seuils posés : %s — aucun retrait ce tour", e)
     # LES CLIQUETS. 2026-09-15 : chaque audit rejouait la décision sur les
     # MÊMES lignes (`threshold_seg_baseball_totals` +0,4 par passage, jusqu'à
     # 4,6). 2026-10-29 : une seule ligne neuve suffisait à rejouer +0,4. Un
@@ -1560,7 +1578,6 @@ def compute_and_save(sb) -> dict[str, float]:
     from core.odds_api import sports_au_perimetre
 
     perimetre = sports_au_perimetre()
-    ranking_stats: dict[str, dict] = {}   # sport -> stats, pour _save_sport_ranking
     verdict_stats: dict[str, dict] = {}   # sport -> stats du périmètre VIVANT, pour les verdicts
     motifs_exclus = lire_motifs_exclus(sb)
     clv_by_sport: dict[str, dict] = {}    # sport -> _clv_stats, pour les verdicts
@@ -1579,11 +1596,12 @@ def compute_and_save(sb) -> dict[str, float]:
             # post_correction_rows refiltre ensuite par signal. Les fantômes
             # et les expirés sont lus aussi ; playable_rows et
             # post_correction_rows trient ensuite. _LECTURE_MAX borne le
-            # volume ; atteinte, elle est dite en ERROR.
+            # volume ; atteinte, elle est dite en ERROR. `is_shadow` ne sert
+            # qu'à l'OBSERVATION des recommandés seuls (_lecture_recommandes_seuls).
             def _lire(colonnes: str):
                 return lire_par_pages(
                     lambda: (sb.table("ai_learning_ledger")
-                             .select(colonnes)
+                             .select(colonnes + _COLONNE_FANTOME)
                              .eq("sport", sport)
                              .gte("created_at", CALIBRATION_EPOCH)),
                     _LECTURE_MAX // _PAGE_LEDGER)
@@ -1596,9 +1614,24 @@ def compute_and_save(sb) -> dict[str, float]:
             if not complete:
                 log.error("[%s] lecture du ledger TRONQUÉE à %d lignes — relever "
                           "_LECTURE_MAX", sport, len(lignes_lues))
-            lus[sport] = _dater_par_signal(sb, lignes_lues)
+            lus[sport] = lignes_lues
         except Exception as e:
             log.error("learning_layer [%s] lecture : %s", sport, e)
+    # Datation par signal en UNE passe pour tous les sports (2026-12-13) : par
+    # sport, elle coûtait au moins deux requêtes par sport lu (signals, puis
+    # signals_archive). La date d'un signal ne dépend que de son identifiant :
+    # chaque sport retrouve exactement ses lignes, datées comme avant.
+    # Une panne imprévue ici ne décide rien : aucun sport n'est jugé ce tour,
+    # comme quand la lecture d'un sport échoue (jamais des lignes non datées
+    # prises pour des preuves, ni des seuils retirés faute de lignes).
+    try:
+        datees = {id(r) for r in _dater_par_signal(
+            sb, [r for lignes in lus.values() for r in lignes])}
+        lus = {sport: [r for r in lignes if id(r) in datees]
+               for sport, lignes in lus.items()}
+    except Exception as e:
+        log.error("learning_layer datation : %s — aucun sport jugé ce tour", e)
+        lus = {}
     toutes = [r for lignes in lus.values() for r in post_correction_rows(lignes)]
     derives_communes = _derive_valeurs(toutes)
     derive_ref = (sum(derives_communes) / len(derives_communes)
@@ -1621,19 +1654,18 @@ def compute_and_save(sb) -> dict[str, float]:
                          sport, len(rows), len(raw_rows),
                          _PLAYABLE_MIN_MINUTES, _PLAYABLE_MAX_MINUTES)
 
-            # Verdicts et classement : lignes POSTÉRIEURES à la correction
-            # seulement (2026-09-10). Ils ne sont jamais appliqués, mais ils
-            # sont MONTRÉS (rapport hebdo, log du scan) : un
+            # Verdicts : lignes POSTÉRIEURES à la correction seulement
+            # (2026-09-10). Ils ne sont jamais appliqués, mais ils sont
+            # MONTRÉS (rapport hebdo, dashboard) : un
             # basket « n=26 » venu d'août, sans une ligne recommandée depuis
             # le 27/08, classait un moteur qui n'existe plus (règle 10).
             appliquables = post_correction_rows(rows)
             if len(appliquables) != len(rows):
-                log.info("[%s] plafonds, verdict, classement : %d/%d lignes "
+                log.info("[%s] seuils, plafonds, verdict : %d/%d lignes "
                          "postérieures au %s (le reste décrit un moteur qui "
                          "n'existe plus)", sport, len(appliquables), len(rows),
                          CALIBRATION_EPOCH)
             stats = _sport_stats(appliquables)
-            ranking_stats[sport] = stats
             # Ce qui est DIT juge le périmètre VIVANT (2026-11-17) : le verdict
             # basket annonçait −2,78 u sur 94 réglés, dont 22 de présaison NBA
             # et de WNBA (−5,92 u) ; la saison régulière seule faisait +3,14 u.
@@ -1646,11 +1678,7 @@ def compute_and_save(sb) -> dict[str, float]:
             verdict_stats[sport] = _sport_stats(dits)
             clv_by_sport[sport] = _clv_stats(dits)
             calib_by_sport[sport] = calibration_par_tranche(dits)
-            all_preds.extend(
-                (r["sharp_prob"], 1 if r["outcome"] == "WIN" else 0)
-                for r in rows
-                if r.get("outcome") in _DECISIVE_OUTCOMES
-                and r.get("sharp_prob") is not None)
+            all_preds.extend(_predictions(rows))
 
             # Plafond d'edge : au-delà, l'edge mesuré n'est pas une inefficience
             # mais un prix mal apparié. Persisté avant la décision de seuil, qui
@@ -1665,7 +1693,7 @@ def compute_and_save(sb) -> dict[str, float]:
             # sur les edges de l'ANCIEN moteur) a gaté l'émission du nouveau
             # jusqu'au 2026-08-28. Tout ce qui est appliqué ne se calcule
             # que sur des lignes postérieures à CALIBRATION_EPOCH — et depuis
-            # le 2026-09-10 les verdicts et le classement aussi (ci-dessus) ;
+            # le 2026-09-10 les verdicts aussi (ci-dessus) ;
             # seuls le diagnostic de bandes et l'instantané de calibration
             # prennent les lignes RÉGLÉES depuis l'époque sans les refiltrer
             # par date de signal.
@@ -1709,6 +1737,7 @@ def compute_and_save(sb) -> dict[str, float]:
             # zone jouable) — voir _verdict_seuil.
             en_zone = {id(r) for r in rows}
             fantomes = post_correction_rows([r for r in raw_rows if id(r) not in en_zone])
+            cible_actuelle = None
             if stats["n"] < _MIN_SAMPLES:
                 if cle_seuil in seuils_poses:
                     _drop_stale_ceiling(sb, cle_seuil, sport,
@@ -1721,13 +1750,22 @@ def compute_and_save(sb) -> dict[str, float]:
             else:
                 verdict, raison = _verdict_seuil(appliquables, fantomes, derive_ref)
                 log.info("[%s] verdict de seuil : %s — %s", sport, verdict, raison)
+                cible_actuelle = _cible_seuil(verdict, SPORT_DEFAULTS[sport])
                 en_vigueur = _poser_ou_retirer(
                     sb, cle_seuil, sport,
                     current[sport] if cle_seuil in seuils_poses else None,
-                    _cible_seuil(verdict, SPORT_DEFAULTS[sport]),
+                    cible_actuelle,
                     stats["n"], _empreinte(_decisives(appliquables)), bases, raison,
                     sport, SPORT_DEFAULTS[sport], lignes_sport, now)
                 updated[sport] = en_vigueur if en_vigueur is not None else SPORT_DEFAULTS[sport]
+            # OBSERVATION, sans effet : le même calcul sur les recommandés seuls.
+            try:
+                obs = _lecture_recommandes_seuls(sport, appliquables, dits, fantomes,
+                                                 derive_ref, cible_actuelle)
+                if obs:
+                    log.info(obs)
+            except Exception as e:
+                log.warning("[%s] observation des recommandés seuls : %s", sport, e)
 
             edge_warning = _edge_band_diagnostic(
                 sport, lignes_du_perimetre(rows, motifs_exclus))
@@ -1803,11 +1841,31 @@ def compute_and_save(sb) -> dict[str, float]:
             log.warning("compute_and_save: %s non persisté (%s) — le prochain "
                         "audit peut rejouer le même mouvement", _BASES_KEY, e)
 
-    _persister_resume(sb, summary_lines, now)
+    # Le résumé n'est plus écrit en base (meta.learning_summary, sans lecteur,
+    # retiré le 2026-12-13) : il reste lisible dans le log de l'audit.
+    if summary_lines:
+        log.info("Résumé de l'apprentissage :\n  %s", "\n  ".join(summary_lines))
 
-    _save_sport_ranking(sb, ranking_stats, now)
     _save_calibration_snapshot(sb, all_preds, now)
     return updated
+
+
+def _predictions(rows: list[dict]) -> list[tuple[float, int]]:
+    """(sharp_prob, 1 si WIN sinon 0) des lignes décisives qui portent une
+    probabilité lisible. Une probabilité illisible (texte, NaN) est écartée :
+    elle faisait lever brier_score en fin de compute_and_save, hors de toute
+    garde, et l'audit perdait tout ce qui restait à écrire."""
+    preds = []
+    for r in rows:
+        if r.get("outcome") not in _DECISIVE_OUTCOMES or r.get("sharp_prob") is None:
+            continue
+        try:
+            p = float(r["sharp_prob"])
+        except (TypeError, ValueError):
+            continue
+        if p == p:   # NaN exclu
+            preds.append((p, 1 if r["outcome"] == "WIN" else 0))
+    return preds
 
 
 def _save_calibration_snapshot(sb, preds: list[tuple[float, int]], now: str) -> None:
@@ -1854,65 +1912,3 @@ def _save_calibration_snapshot(sb, preds: list[tuple[float, int]], now: str) -> 
             }).execute()
         except Exception as e2:
             log.warning("_save_calibration_snapshot: %s", str(e2)[:80])
-
-
-_RANKING_KEY = "sport_ranking"
-
-
-def _save_sport_ranking(sb, stats_by_sport: dict[str, dict], now: str) -> None:
-    """Persiste l'ordre des sports par réussite réelle, pour arbitrer les
-    ressources rares. Le scan le lit et l'imprime dans son log
-    (run_engine) ; aucun arbitrage ne s'en sert aujourd'hui.
-
-    Trié sur `wilson_lower` et non sur `hit_rate` : le taux brut est du bruit
-    aux volumes observés — un sport à 5 gagnés sur 5 affiche 100% et ne prouve
-    rien face à 40 sur 83. La borne basse de Wilson répond à « quel est le pire
-    taux compatible avec ce que j'ai vu ? », donc elle pénalise d'elle-même les
-    petits échantillons, ce qui est exactement le critère pour trancher entre
-    deux sports quand il n'y a de budget que pour un.
-
-    Seuls les sports atteignant _MIN_SAMPLES entrent : classer un sport sur 5
-    résultats produirait un ordre qui change à chaque audit. Les autres restent
-    absents, et run_engine les traite en position neutre — un sport sans
-    historique est INCONNU, pas mauvais, et le reléguer l'empêcherait
-    justement d'acquérir l'historique qui le départagerait.
-    """
-    ranked = sorted(
-        ((s, st) for s, st in stats_by_sport.items()
-         if st.get("n", 0) >= _MIN_SAMPLES and st.get("wilson_lower") is not None),
-        key=lambda kv: kv[1]["wilson_lower"], reverse=True,
-    )
-    order = [s for s, _ in ranked]
-    try:
-        sb.table("meta").upsert({
-            "key":        _RANKING_KEY,
-            "value":      json.dumps(order),
-            "updated_at": now,
-        }).execute()
-        if order:
-            log.info("Classement sports (Wilson bas, n>=%d) : %s",
-                     _MIN_SAMPLES, " > ".join(order))
-        else:
-            log.info("Classement sports : aucun sport n'atteint %d résultats "
-                     "décisifs — ordre laissé vide.",
-                     _MIN_SAMPLES)
-    except Exception as e:
-        log.warning("_save_sport_ranking: %s", e)
-
-
-def load_sport_ranking(sb) -> list[str]:
-    """Ordre des sports par réussite, écrit par _save_sport_ranking.
-
-    Renvoie [] si absent/illisible : l'appelant doit alors garder son ordre
-    par défaut plutôt que de deviner.
-    """
-    try:
-        res = (sb.table("meta").select("value")
-               .eq("key", _RANKING_KEY).maybe_single().execute())
-        if res and res.data:
-            order = json.loads(res.data["value"])
-            if isinstance(order, list):
-                return [str(s) for s in order]
-    except Exception as e:
-        log.debug("load_sport_ranking: %s", e)
-    return []

@@ -185,6 +185,7 @@ class TestSignalEnMemoire:
         settlement et audit la relisent. La traduction se fait au point
         unique de persistance, pas en laissant les deux noms cohabiter."""
         (sig,) = _emit_one()
+        sig = dict(sig, match_id="m1")    # _save refuse un signal sans identifiant
         vus = {}
 
         class _Table:

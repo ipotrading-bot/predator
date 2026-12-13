@@ -510,35 +510,6 @@ def _pts(x):
     return "—" if x is None else f"{x:+.2f}%"
 
 
-def format_ai_health(rows: list[dict]) -> list[str]:
-    """Section « santé IA » du rapport hebdo (mission 4). Pure.
-
-    Ce qu'on veut voir d'un coup d'œil : qui a servi, combien, qui est au
-    repos, et surtout COMBIEN DE BASCULES DE MODÈLE. Une bascule n'est pas
-    une erreur — c'est le routeur qui fait son travail — mais une bascule
-    récurrente sur le même fournisseur annonce un palier gratuit qui se
-    referme, et c'est ça qu'on veut voir venir plutôt que découvrir un matin
-    que le repli ne repliait plus rien.
-    """
-    if not rows:
-        return []     # aucun fournisseur configuré : rien à dire
-    lines = ["", "🤖 *Santé IA* — tokens/jour, échecs, bascules"]
-    for r in sorted(rows, key=lambda x: -int(x.get("calls_today") or 0)):
-        etat = "🔴 repos" if r.get("breaker_open") else (
-            "⚠️" if int(r.get("consecutive_errors") or 0) else "✅")
-        flag = f" ⚖️{r['terms_flag']}" if r.get("terms_flag") not in ("", "-", None) else ""
-        budget = f"/{r['budget']}" if r.get("budget") else ""
-        lines.append(
-            f"{etat} *{r['provider']}*{flag} — {r.get('calls_today', 0)}{budget} appels · "
-            f"{r.get('tokens_today', 0)} tokens · {r.get('consecutive_errors', 0)} échec(s) "
-            f"consécutif(s) · {r.get('failovers', 0)} bascule(s)")
-    lourds = [r["provider"] for r in rows if int(r.get("failovers") or 0) >= 3]
-    if lourds:
-        lines.append("   → ⚠️ bascules répétées : " + ", ".join(sorted(lourds))
-                     + " — palier gratuit probablement en train de se refermer")
-    return lines
-
-
 def format_calibration(calib: dict | None) -> str:
     """« calibration 2-6h 7/8.0 z -0.54 dérive +0.4% · 6-24h … » — gagnés réels
     sur gagnés annoncés par tranche (learning_layer.calibration_par_tranche,
@@ -559,7 +530,6 @@ def format_calibration(calib: dict | None) -> str:
 
 def format_report(metrics_by_sport: dict[str, dict], verdicts: dict[str, dict],
                   suspect: tuple[int, int], now: datetime,
-                  ai_health: list[dict] | None = None,
                   closing: list[str] | None = None,
                   leagues: list[str] | None = None,
                   frontiere: list[str] | None = None,
@@ -617,7 +587,6 @@ def format_report(metrics_by_sport: dict[str, dict], verdicts: dict[str, dict],
     lines.extend(frontiere or [])
     lines.extend(bande or [])
     lines.extend(closing or [])
-    lines.extend(format_ai_health(ai_health or []))
     return "\n".join(lines)
 
 
@@ -739,12 +708,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"couverture closing line : lecture impossible — {e}")
         closing = []
     try:
-        from core.ai_router import health_summary
-        ai_health = health_summary()
-    except Exception as e:                  # jamais bloquant pour le rapport
-        print(f"santé IA : lecture impossible — {e}")
-        ai_health = []
-    try:
         # TOUTE l'époque, par pages : les deux tests pré-enregistrés comptent
         # chaque ligne depuis leur début. La section par ligue garde ses
         # LEAGUE_LIMIT lignes les plus récentes (les premières lues).
@@ -778,7 +741,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:                  # jamais bloquant pour le rapport
         print(f"bande de cote : calcul impossible — {e}")
         bande = []
-    text = format_report(metrics, load_sport_verdicts(sb), suspect, now, ai_health, closing,
+    text = format_report(metrics, load_sport_verdicts(sb), suspect, now, closing,
                          leagues, frontiere, bande)
     print(text)
     if muet:

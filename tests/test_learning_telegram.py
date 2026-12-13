@@ -11,8 +11,10 @@ noyaient.
 
 Depuis le 2026-10-29 (décision opérateur : Telegram = paris, résultats,
 bilan de la veille), NI le résumé ni les anomalies ne partent plus sur
-Telegram : ils restent dans meta.learning_summary. Reste gardé ici : le
-marqueur d'anomalie posé À LA SOURCE, et le silence des sports retirés.
+Telegram ; depuis le 2026-12-13 ils ne sont plus écrits en base non plus
+(meta.learning_summary, sans lecteur) : le résumé ne vit que dans le log de
+l'audit. Reste gardé ici : le marqueur d'anomalie posé À LA SOURCE, et le
+silence des sports retirés.
 """
 from datetime import datetime, timezone
 
@@ -63,10 +65,10 @@ class TestSportHorsPerimetre:
         retires = {k.split("_")[0] for k in LIGUES_RETIREES}
         assert "baseball" in retires and "baseball" not in perimetre
 
-    def test_le_resume_ecrit_ne_parle_pas_d_un_sport_retire(self):
+    def test_le_resume_ne_parle_pas_d_un_sport_retire(self, caplog):
         # Bout en bout : un baseball assez fourni pour bouger son seuil ne
-        # met plus une ligne dans le résumé que l'opérateur reçoit.
-        import json
+        # met plus une ligne dans le résumé de l'audit.
+        import logging
 
         from core.learning_layer import _MIN_SAMPLES, compute_and_save
         from test_learning_layer import _FakeSupabase, _row
@@ -74,10 +76,12 @@ class TestSportHorsPerimetre:
         rows = [_row("LOSS") for _ in range(_MIN_SAMPLES)]
         for cible, muet in (("baseball", True), ("soccer", False)):
             sb = _FakeSupabase({cible: rows})
-            compute_and_save(sb)
-            resumes = [w for w in sb.meta_writes if w["key"] == "learning_summary"]
-            lignes = json.loads(resumes[0]["value"]) if resumes else []
-            assert any(cible in l for l in lignes) is not muet, (cible, lignes)
+            caplog.clear()
+            with caplog.at_level(logging.INFO, logger="LEARN"):
+                compute_and_save(sb)
+            resume = " ".join(r.getMessage() for r in caplog.records
+                              if r.getMessage().startswith("Résumé de l'apprentissage"))
+            assert (cible in resume) is not muet, (cible, resume)
             # La MESURE continue dans les deux cas (règle n°9) : le seuil du
             # sport retiré est toujours calculé et persisté.
             assert any(w["key"] == f"threshold_{cible}" for w in sb.meta_writes)
@@ -110,57 +114,3 @@ class TestSportHorsPerimetre:
         assert {w["key"] for w in ecrits} == {"sport_verdict_baseball", "sport_verdict_soccer"}
         # Une seule PAROLE : celle du sport encore acheté.
         assert lignes and all("baseball" not in l for l in lignes)
-
-
-class TestResumeInchange:
-    """L'audit tourne toutes les 3 h et réécrivait le même résumé à chaque
-    passage : sa date restait éternellement fraîche et le digest, qui n'a que
-    cette fraîcheur pour mémoire, répétait la même anomalie toutes les 2 h."""
-
-    def _sb(self, existant: list[str]):
-        import json
-
-        class _SB:
-            def __init__(self):
-                self.writes: list = []
-
-            def table(self, _name):
-                return self
-
-            def select(self, *_a, **_k):
-                return self
-
-            def eq(self, *_a, **_k):
-                return self
-
-            def limit(self, *_a, **_k):
-                return self
-
-            def like(self, *_a, **_k):
-                return self
-
-            def upsert(self, payload, **_k):
-                self.writes.append(payload)
-                return self
-
-            def execute(self):
-                return type("R", (), {"data": [{"value": json.dumps(existant)}]})()
-
-        return _SB()
-
-    def test_un_resume_identique_n_est_pas_reecrit(self, monkeypatch):
-        import core.learning_layer as ll
-
-        sb = self._sb([ANOMALIE])
-        monkeypatch.setattr(ll, "load_learning_summary", lambda _sb: [ANOMALIE])
-        ll._persister_resume(sb, [ANOMALIE], "2026-09-20T12:00:00+00:00")
-        assert sb.writes == []
-
-    def test_un_resume_qui_change_repart_avec_sa_date(self, monkeypatch):
-        import core.learning_layer as ll
-
-        sb = self._sb([ANOMALIE])
-        monkeypatch.setattr(ll, "load_learning_summary", lambda _sb: [ANOMALIE])
-        ll._persister_resume(sb, [ANOMALIE, ROUTINE], "2026-09-20T12:00:00+00:00")
-        assert len(sb.writes) == 1
-        assert sb.writes[0]["updated_at"] == "2026-09-20T12:00:00+00:00"

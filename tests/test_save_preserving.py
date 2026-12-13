@@ -150,16 +150,18 @@ def test_no_existing_row_inserts():
     assert sb.calls[-1][0] == "insert"
 
 
-def test_fallback_match_market_when_no_match_id():
+def test_sans_identifiant_rien_n_est_ecrit():
+    """Le repli par libellé (`match` + `market`) est RETIRÉ le 2026-12-13 :
+    aucune source ne rend un match sans identifiant, et `_evaluer_match`
+    refuse un tel match en amont. `_save` refuse, n'écrit rien."""
     sb = FakeSB([{
         "id": 3, "match": "Arsenal vs Chelsea", "market": "AH 0.0",
         "match_id": "", "market_key": "", "status": "active",
         "created_at": "T-first", "clv_pct_real": 0.7,
     }])
-    assert eng._save(sb, _payload(match_id="", market_key="")) is True
-    assert len(sb.rows) == 1
-    assert sb.rows[0]["id"] == 3
-    assert sb.rows[0]["clv_pct_real"] == 0.7
+    assert eng._save(sb, _payload(match_id="", market_key="")) is False
+    assert len(sb.rows) == 1 and sb.rows[0]["clv_pct_real"] == 0.7
+    assert not [c for c in sb.calls if c[0] in ("insert", "update")]
 
 
 def test_settled_row_is_never_resurrected():
@@ -303,30 +305,16 @@ class TestB2LaBaseArbitre:
         assert [r for r in sb.rows if r["status"] == "settled"], \
             "la ligne réglée reste intacte"
 
-    def test_une_cle_absente_garde_lancien_chemin_avec_sa_course(self):
-        """L'index exclut les clés vides : ces lignes ne sont pas protégées et
-        `_save` le sait. Le documenter vaut mieux que de laisser croire que
-        tout est couvert."""
-        sb = FakeSB([{
-            "id": 3, "match": "Arsenal vs Chelsea", "market": "AH 0.0",
-            "match_id": "", "market_key": "", "status": "active",
-            "created_at": "T-first",
-        }])
-        assert eng._save(sb, _payload(match_id="", market_key="")) is True
-        assert [c[0] for c in sb.calls][-1] == "update"
-        assert len(sb.rows) == 1
-
-    def test_deux_matchs_sans_identifiant_ne_secrasent_pas(self):
-        """C'est la raison d'être de la clause `match_id <> ''` dans l'index :
-        sans elle, deux matchs distincts dépourvus d'id entreraient en conflit
-        sur ('', 'h2h') et l'un écraserait l'autre."""
+    def test_deux_matchs_sans_identifiant_ne_s_ecrasent_pas(self):
+        """L'index exclut les clés vides (`match_id <> ''`) : deux matchs
+        distincts sans id entreraient en conflit sur ('', 'h2h'). Ils ne
+        sont plus écrits du tout (2026-12-13)."""
         sb = FakeSB()
         assert eng._save(sb, _payload(match_id="", market_key="",
-                                      match="A vs B", market="AH 0.0")) is True
+                                      match="A vs B", market="AH 0.0")) is False
         assert eng._save(sb, _payload(match_id="", market_key="",
-                                      match="C vs D", market="AH 0.0")) is True
-        assert len(sb.rows) == 2
-        assert {r["match"] for r in sb.rows} == {"A vs B", "C vs D"}
+                                      match="C vs D", market="AH 0.0")) is False
+        assert sb.rows == []
 
 
 class TestB2ReconnaissanceDeLaViolation:

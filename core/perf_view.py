@@ -35,8 +35,8 @@ TROIS RÈGLES, et elles ne servent pas la même chose :
    la page souffre d'un biais de survie.
 
 5. `monthly_summary()`, `league_breakdown()`, `pick_month()` (2026-09-03) —
-   le résumé par mois (rétabli), la ventilation par ligue « perdantes
-   d'abord », et le mois choisi dans le menu déroulant de l'historique,
+   le résumé par mois (rétabli), la ventilation par ligue (meilleure
+   réussite d'abord), et le mois choisi dans le menu déroulant de l'historique,
    validé contre `shown_months()` : le menu ne rouvre jamais juillet.
 
 Rien n'est détruit ici : ce module ne fait que filtrer un affichage.
@@ -307,15 +307,7 @@ def _bloc_decisif(decisifs: list[dict], tax_rate: float) -> dict:
     be = p_breakeven(avg_odds, tax_rate) if avg_odds else None
     pnl = sum((float(r["odds"]) - 1) * (1 - tax_rate) if r.get("outcome") == "WIN" else -1.0
               for r in decisifs if r.get("odds"))
-    # Gagnés/perdus par zone : une ligue qui perd sur des fantômes T-2h
-    # (« golden ») ou des lignes à plus de 24 h n'appelle pas la même
-    # correction qu'une ligue qui perd sur les paris RECOMMANDÉS.
-    zones = {z: {"wins": 0, "losses": 0} for z in ("zone", "golden", "hors", "nc")}
-    for r in decisifs:
-        zones[playable_zone(r)]["wins" if r.get("outcome") == "WIN" else "losses"] += 1
     return {
-        "zones": zones,
-        "losses_out_of_zone": zones["golden"]["losses"] + zones["hors"]["losses"],
         "n": n, "wins": wins, "losses": losses,
         "win_rate": round(wins / n * 100, 1) if n else None,
         "win_rate_lo": round(lo * 100, 1), "win_rate_hi": round(hi * 100, 1),

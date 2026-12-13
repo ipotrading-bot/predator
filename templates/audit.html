@@ -21,11 +21,9 @@
 <style>
 .wrap { max-width: 960px; }
 .nav-logo { color: var(--blue); }
-.nav-pages a.on, .bnav a.on { color: var(--blue); }
 .page-hdr { margin-bottom: 14px; border-bottom: none; background: transparent; padding-left: 0; padding-right: 0; }
 .page-title { color: var(--blue); font-size: 18px; letter-spacing: .06em; }
 .page-sub { font-size: var(--fs-sub); color: var(--t2); margin-top: 5px; }
-.audit-note { font-size: var(--fs-sub); color: var(--t2); background: rgba(56,189,248,.09); border-radius: var(--r-s); padding: 8px 12px; margin-bottom: 14px; }
 </style>
 </head>
 <body>
@@ -225,7 +223,7 @@
       <tr>
         <td title="{{ sport_label.get(s.sport, s.sport or '') }}">{{ sport_emoji.get(s.sport, '🎯') }}</td>
         <td style="color:#ddd;font-weight:700;white-space:nowrap">{{ s.match }}</td>
-        <td style="color:var(--t2)">{{ s.selection_name or s.market or '—' }}</td>
+        <td style="color:var(--t2)">{{ (s.selection_name or s.market or '—')|ligne }}</td>
         <td style="color:var(--blue);font-family:var(--font-data)">{{ '%.2f'|format(s.xbet_odd) if s.xbet_odd else '—' }}</td>
         <td style="color:{% if edge >= 2.5 %}var(--green){% elif edge >= 1.5 %}var(--yellow){% else %}var(--t2){% endif %};font-weight:600">+{{ '%.2f'|format(edge) }}%</td>
         <td>

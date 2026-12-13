@@ -118,17 +118,17 @@ log = logging.getLogger("PREDATOR.odds_api_io")
 BASE_URL = "https://api.odds-api.io/v3"
 QUOTA_BUCKET = "odds_api_io"
 
-# sport interne PREDATOR -> (slug odds-api.io, sport_id harvester, a un nul ?)
-SPORTS: dict[str, tuple[str, int, bool]] = {
-    "soccer":     ("football",           1, True),
-    "tennis":     ("tennis",             3, False),
-    "basketball": ("basketball",         4, False),
-    "mma":        ("mixed-martial-arts", 5, False),
-    "baseball":   ("baseball",           6, False),
-    "hockey":     ("ice-hockey",         7, False),
-    # 10 = l'identifiant que core/odds_api donne au football américain.
+# sport interne PREDATOR -> (slug odds-api.io, identifiant de récolte du
+# harvester). Le nul n'a plus de drapeau : il est toujours lu (`_markets`).
+SPORTS: dict[str, tuple[str, int]] = {
+    "soccer":     ("football",           1),
+    "tennis":     ("tennis",             3),
+    "basketball": ("basketball",         4),
+    "mma":        ("mixed-martial-arts", 5),
+    "baseball":   ("baseball",           6),
+    "hockey":     ("ice-hockey",         7),
     # Routé par ligue : voir « FOOTBALL AMÉRICAIN » en tête et sport_de_ligue.
-    "americanfootball": ("american-football", 10, False),
+    "americanfootball": ("american-football", 10),
 }
 
 # Sports dont le slug odds-api.io mélange plusieurs championnats : chaque
@@ -354,7 +354,6 @@ def relire_prix(par_sport: dict, api_key: str | None = None) -> dict[str, dict]:
             cfg = SPORTS.get(sport)
             if cfg is None:
                 continue
-            _slug, sport_id, draw = cfg
             ids = sorted({str(i) for i in ids if i})
             for i in range(0, len(ids), MULTI_BATCH):
                 if daily_quota.spent(RELECTURE_BUCKET) >= RELECTURE_BUDGET_JOUR:
@@ -377,7 +376,7 @@ def relire_prix(par_sport: dict, api_key: str | None = None) -> dict[str, dict]:
                 if status != 200 or not isinstance(body, list):
                     continue
                 for ev in body:
-                    m = _to_match(ev, sport, sport_id, draw)
+                    m = _to_match(ev, sport)
                     if m:
                         out[str(ev.get("id"))] = m
     except Exception as e:                                        # noqa: BLE001
@@ -651,18 +650,40 @@ def echelle(lines: list, a_key: str, b_key: str) -> list[dict]:
     return out
 
 
-def _markets(entries: list, draw: bool) -> dict:
+_H2H_DEUX_ISSUES = ("ml", "moneyline")
+_H2H_TROIS_ISSUES = ("1x2", "match winner")
+
+
+def _markets(entries: list, nul_lu: bool, obs: list | None = None) -> dict:
     """Convertit les marchés d'un book vers la forme attendue par le moteur
-    (voir core/odds_api.py : `odds_*`, `spreads_*`, `totals_*`)."""
+    (voir core/odds_api.py : `odds_*`, `spreads_*`, `totals_*`).
+
+    Hors football (`nul_lu` faux), le nul est effacé et la DERNIÈRE entrée
+    h2h du book est retenue, comme avant le 2026-12-13.
+
+    EN OBSERVATION (2026-12-13, règle opérateur du 2026-12-01) : un nul coté
+    hors football est la signature d'un 1X2 de temps réglementaire
+    (INCIDENTS.md « 1xbet cote le hockey en temps réglementaire »). Effacé
+    ici, il passe pour une moneyline. Le correctif — nul toujours lu, donc
+    refusé par `core.math_engine.nul_cote` ; une « ml » jamais écrasée par
+    un « 1x2 » — changerait l'envoi, et la relecture a vu son risque : une
+    « ML » à trois issues de 1xbet en NFL ou en MMA (nul à ~21 ou ~51)
+    ferait perdre tout le h2h de ces sports. Chaque cas qu'il changerait est
+    noté dans `obs` et journalisé par `_to_match` (« OBSERVATION 1X2 »)."""
     out: dict = {}
+    noms_h2h: list[str] = []
     for m in entries or []:
         name = str(m.get("name", "")).strip().lower()
         rows = m.get("odds") or []
-        if name in ("ml", "moneyline", "1x2", "match winner") and rows:
+        if name in _H2H_DEUX_ISSUES + _H2H_TROIS_ISSUES and rows:
             r = rows[0]
             o1, o2 = _odd(r.get("home")), _odd(r.get("away"))
             if o1 and o2:
-                out["h2h"] = {"1": o1, "X": _odd(r.get("draw")) if draw else 0.0, "2": o2}
+                nul = _odd(r.get("draw"))
+                if nul and not nul_lu and obs is not None:
+                    obs.append(f"nul {nul:.2f} effacé sur « {name} » ({o1:.2f}/{o2:.2f})")
+                out["h2h"] = {"1": o1, "X": nul if nul_lu else 0.0, "2": o2}
+                noms_h2h.append(name)
         elif name == "spread":
             ech = echelle(rows, "home", "away")
             if ech:
@@ -679,6 +700,9 @@ def _markets(entries: list, draw: bool) -> dict:
             ech = echelle(rows, "over", "under")
             if ech:
                 out["totals"] = {**ech[0], "ladder": ech}
+    if obs is not None and len({n in _H2H_DEUX_ISSUES for n in noms_h2h}) == 2:
+        obs.append("moneyline et 1X2 publiés tous deux (" + " puis ".join(noms_h2h)
+                   + ") : le dernier est retenu")
     return out
 
 
@@ -777,7 +801,7 @@ def _tennis_au_perimetre(a_venir: list) -> tuple[list, set, int]:
     return gardes, retenus, len(a_venir) - len(gardes)
 
 
-def _to_match(ev: dict, sport: str, sport_id: int, draw: bool) -> dict | None:
+def _to_match(ev: dict, sport: str) -> dict | None:
     home = str(ev.get("home", "")).strip()
     away = str(ev.get("away", "")).strip()
     if not home or not away:
@@ -786,8 +810,14 @@ def _to_match(ev: dict, sport: str, sport_id: int, draw: bool) -> dict | None:
         home, away = nom_tennis(home), nom_tennis(away)
     par_book: dict = {}          # book d'exécution canonique → marchés parsés
     sharp: dict = {}
+    nul_lu = sport == "soccer"
     for book, entries in (ev.get("bookmakers") or {}).items():
-        parsed = _markets(entries, draw)
+        obs: list[str] = []
+        parsed = _markets(entries, nul_lu, obs if not nul_lu else None)
+        if obs:
+            log.info("OBSERVATION 1X2 | %s vs %s [%s, %s] — %s (sans effet ; "
+                     "le correctif en observation changerait ce bloc h2h)",
+                     home, away, sport, book, " ; ".join(obs))
         if not parsed:
             continue
         if _is_sharp(str(book)):
@@ -818,7 +848,6 @@ def _to_match(ev: dict, sport: str, sport_id: int, draw: bool) -> dict | None:
         "away":          away,
         "league":        str((ev.get("league") or {}).get("name", "Unknown")),
         "sport":         sport_de_ligue(sport, str((ev.get("league") or {}).get("name", ""))) or sport,
-        "sport_id":      sport_id,
         "commence_time": str(ev.get("date", "")),
         "odds_1xbet":    soft_h2h,
         "_soft_source":  "odds-api.io",
@@ -862,7 +891,7 @@ def fetch_sport(sport: str, api_key: str | None = None, hours_ahead: int = 24,
     if sport not in sports_au_perimetre():
         log.info("odds-api.io[%s]: sport hors périmètre (retiré du scan) — 0 requête", sport)
         return []
-    slug, sport_id, draw = cfg
+    slug = cfg[0]
     keys = candidate_keys(api_key)
     if not keys:
         log.debug("odds-api.io: pas de clé (ODDS_API_IO_KEY / ODDS_API_IO_KEYS) — source ignorée")
@@ -1032,7 +1061,7 @@ def fetch_sport(sport: str, api_key: str | None = None, hours_ahead: int = 24,
             break
         book_param = ",".join(usable_bookmakers(key))
         for ev in body:
-            m = _to_match(ev, sport, sport_id, draw)
+            m = _to_match(ev, sport)
             if m:
                 matches.append(m)
 

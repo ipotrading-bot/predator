@@ -55,22 +55,12 @@ class TestLesComptesSuiventLeurSource:
             f"README annonce {sorted(faux)} workflows, il y en a {reel}. "
             "Les quatre workflows de scan ont fusionné dans scan.yml le 2026-08-26.")
 
-    def test_le_nombre_de_fournisseurs_ia_annonce_est_le_bon(self):
-        from core.ai_router import REGISTRY
-        annonces = {int(n) for n in re.findall(r"(?:[Rr]egistre (?:de )?|— )(\d+)\s*\n?\s*fournisseurs",
-                                               _texte(_README))}
-        faux = annonces - {len(REGISTRY)}
-        assert not faux, f"README annonce {sorted(faux)} fournisseurs, le registre en porte {len(REGISTRY)}"
-
-    def test_le_nombre_de_fournisseurs_utilisables_est_le_bon(self):
-        """« utilisables en production » = sans `terms_flag`. C'est ce compte
-        qui dit combien de capacité existe VRAIMENT — celui qu'on regarde
-        quand un quota lâche."""
-        from core.ai_router import REGISTRY
-        prod = len([p for p in REGISTRY if not getattr(p, "terms_flag", None)])
-        annonces = {int(n) for n in re.findall(r"(\d+)\s+utilisables en production", _texte(_README))}
-        faux = annonces - {prod}
-        assert not faux, f"README annonce {sorted(faux)} utilisables, il y en a {prod}"
+    def test_le_readme_n_annonce_plus_de_registre_ia(self):
+        """Couche IA retirée le 2026-12-13 : un compte de fournisseurs IA
+        dans le README décrirait une capacité qui n'existe plus."""
+        texte = _texte(_README)
+        assert not re.search(r"(\d+)\s*\n?\s*fournisseurs", texte)
+        assert "utilisables en production" not in texte
 
     def test_aucun_compte_de_tests_fige_dans_la_documentation(self):
         """Un nombre de tests écrit en dur périme au commit suivant. CLAUDE.md
@@ -250,7 +240,7 @@ class TestLaScissionTient:
         texte = _texte(_CLAUDE)
         for prohibition in ("toJSON(secrets)",          # workflow refusé par GitHub, zéro job
                             "ci_env.py",                # blocs de secrets générés
-                            "ai_router.py",             # aucun modèle en dur
+                            "Couche IA RETIRÉE",        # rien ne la rebranche
                             ".python-version",          # appartient à Vercel
                             "Wilson"):                  # jamais un taux nu
             assert prohibition in texte, f"règle dure perdue dans la scission : {prohibition}"

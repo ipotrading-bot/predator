@@ -232,14 +232,6 @@ def test_une_ligne_sharp_deja_posee_n_est_jamais_ecrasee():
     assert m["totals_pinnacle"]["point"] == 3.5
 
 
-def test_an_ai_estimated_price_is_replaced():
-    m = {"match": "Barcelona vs Real Madrid", "home": "Barcelona", "away": "Real Madrid",
-         "odds_pinnacle": {"1": 2.00, "X": 3.30, "2": 3.80}, "_estimated": True}
-    assert eng._enrich_from_exchange([m], _MB, _Log()) == 1
-    assert m["odds_pinnacle"]["1"] == 2.10
-    assert "_estimated" not in m
-
-
 def test_match_named_the_other_way_round_is_flipped():
     m = {"match": "Real Madrid vs Barcelona", "home": "Real Madrid", "away": "Barcelona",
          "odds_1xbet": {"1": 3.10, "X": 3.40, "2": 2.30}}

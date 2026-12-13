@@ -8,10 +8,9 @@ règles d'isolation (REPRICE sans aucune clé payante, rapports sans clé
 d'écriture, AUCUNE clé IA dans aucun pool depuis le 2026-09-10) sont du code
 testable (tests/test_ci_env.py), plus des blocs YAML à comparer à la main.
 
-Les clés IA (`AI_KEYS`, dérivées de `core.ai_router.REGISTRY`) ne servent
-plus qu'à ce gardien : aucun job ne consomme de modèle, le registre reste
-pour `ops.py ai`. Ajouter un secret à un job = l'ajouter à son pool
-ci-dessous, puis `python scripts/ci_env.py --write`.
+La couche IA est RETIRÉE du dépôt (2026-12-13) : aucune clé de fournisseur
+IA ne se transmet, gardien tests/test_ia_retiree.py. Ajouter un secret à un
+job = l'ajouter à son pool ci-dessous, puis `python scripts/ci_env.py --write`.
 
 COMMENT — ET POURQUOI PAS `toJSON(secrets)`. La première version de ce
 fichier (2026-08-26) exposait tout d'un coup :
@@ -54,7 +53,7 @@ POOLS.
     settlement  audit (run_audit.py) — Supabase RW, Telegram, clé TheSportsDB ;
                 règlement déterministe, aucune clé IA
     reprice     Matchbook vs slate soft — Supabase RW + Telegram, RIEN d'autre
-    readonly    rapports, Monte Carlo — clé anon, jamais SUPABASE_SERVICE_KEY
+    readonly    rapports — clé anon, jamais SUPABASE_SERVICE_KEY
     wiz         avis Wiz (run_wiz.py) — Supabase RW seul
 """
 from __future__ import annotations
@@ -69,17 +68,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.ai_router import REGISTRY  # noqa: E402
-
 # ── Briques ───────────────────────────────────────────────────────────
-AI_KEYS = tuple(sorted(p.env_key for p in REGISTRY))
-# Cloudflare Workers AI : l'URL contient l'id de compte, le jeton seul donne
-# une URL malformée — panne plus obscure qu'une clé absente.
-# (Cloudflare Workers AI, seul fournisseur à compagnon — CLOUDFLARE_ACCOUNT_ID
-# dans l'URL — a été retiré du registre le 2026-09-03 : clé refusée. La
-# mécanique reste pour le prochain fournisseur qui en aurait besoin.)
-COMPANIONS: dict[str, tuple[str, ...]] = {}
-
 SUPABASE_RO = ("SUPABASE_URL", "SUPABASE_KEY")
 SUPABASE_RW = SUPABASE_RO + ("SUPABASE_SERVICE_KEY",)
 TELEGRAM = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
@@ -137,8 +126,8 @@ POOLS: dict[str, dict] = {
         # AUCUNE clé IA depuis le 2026-09-10 : le scan n'appelait plus que la
         # découverte des catalogues (aucun modèle consommé depuis le retrait
         # de la lane CJK le 09-03) et chaque run loggait « IA : aucun
-        # fournisseur configuré ». Le registre (core/ai_router) reste pour
-        # `ops.py ai` ; aucun job ne porte plus de clé IA.
+        # fournisseur configuré ». La couche IA est retirée du dépôt le
+        # 2026-12-13 ; aucun job ne porte de clé IA.
         passthrough=_uniq(SUPABASE_RW, TELEGRAM, ODDS_SOURCES, RELAYS,
                           RESULTS_SOURCES),
         required=SUPABASE_RW, service_role=True, warn_missing=FALLBACK_SOURCES),

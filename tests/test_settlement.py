@@ -40,8 +40,9 @@ class TestFetchMatchResult:
             assert absent not in src.replace("api-sports en était", "").replace("core/api_sports", "")
 
     def test_no_ai_layer_involved(self):
-        """Gardien de la suppression : le module settlement n'importe plus
-        rien de core.ai_search — un score ne passe JAMAIS par un LLM."""
+        """Gardien de la suppression : le module settlement n'importe rien
+        de l'ancienne couche IA (retirée le 2026-12-13) — un score ne passe
+        JAMAIS par un LLM."""
         import inspect
         src = inspect.getsource(settlement)
         assert "ai_search" not in src
