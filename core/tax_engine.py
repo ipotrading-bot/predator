@@ -1,6 +1,12 @@
 """
 core/tax_engine.py — PAIM v9.5 — Tax-aware EV, Kelly staking, system viability.
 
+⚠️ EN PRODUCTION, SEUL `optimal_stake_fraction` EST BRANCHÉ (run_engine._emit :
+mise Kelly fiscalisée, refus du signal si elle est nulle). Les fonctions de
+combinés (`suggest_system`, `is_combo_tax_viable`, `system_expected_value`,
+`min_edge_required`, la copule) ne sont appelées par aucun module de
+production : chaque pari part en simple.
+
 AUTHORED FROM THE TASK DESCRIPTION ONLY. The tax_engine.py this module was
 meant to be copied from, and both spec documents referenced alongside it
 (predator-tax-upgrade-spec.md and one other), are not present anywhere in
@@ -55,9 +61,7 @@ log = logging.getLogger("PREDATOR.tax_engine")
 DEFAULT_TAX_RATE = _CONFIGURED_TAX_RATE
 # Reference true probability used by min_edge_required() when no specific
 # leg is known yet (e.g. sizing a floor threshold before signals exist).
-# 0.55 matches SHARP_PROB_MIN in core/paim_engine.py — the codebase's
-# existing "typical sharp signal" reference point, reused here rather than
-# inventing a new arbitrary constant.
+# 0.55 = plancher h2h de `core.paim_engine.SHARP_PROB_BY_MARKET`.
 DEFAULT_REFERENCE_PROB = 0.55
 MAX_SYSTEM_LEGS = 4   # compounding tax + variance beyond this is too aggressive for a soft-book audience
 
@@ -324,6 +328,14 @@ def _pairwise_gaussian_copula_joint(p_a: float, p_b: float, rho: float) -> float
     """
     if rho == 0:
         return p_a * p_b
+    # Marges dégénérées : `inv_cdf` lève en 0 et en 1. Un événement certain
+    # (ou impossible) rend la jointe exacte quelle que soit la corrélation.
+    if p_a <= 0.0 or p_b <= 0.0:
+        return 0.0
+    if p_a >= 1.0:
+        return min(1.0, p_b)
+    if p_b >= 1.0:
+        return min(1.0, p_a)
     za = statistics.NormalDist().inv_cdf(p_a)
     zb = statistics.NormalDist().inv_cdf(p_b)
     return _phi2(za, zb, rho)
@@ -449,20 +461,11 @@ def suggest_system(signals: list[dict], bankroll: float,
     core/paim_engine.correlation_group) — see _combine_with_correlation
     for the "discount" alternative.
 
-    Sizing-base unification (2026-07-11, operator decision — see
-    core/risk_manager.py's module docstring for the mismatch this closes):
-    the returned stake is capped at the SUM of the combo's own legs'
-    dashboard kelly_pct (each signal's independently-persisted solo Kelly
-    stake, in currency units at this same `bankroll` — the same figure
-    templates/index.html shows per signal). The dashboard is now the
-    canonical ceiling: a system can never recommend more than what its own
-    component legs already imply on the dashboard, so core.risk_manager's
-    kelly_pct-based exposure ledger is always a valid upper bound on real
-    recommended capital, on both channels. Falls back to the pre-
-    unification tax-engine-optimal stake alone when any leg is missing a
-    persisted kelly_pct (legacy rows, or a caller that built signal dicts
-    by hand rather than through run_engine._emit()) — there is no
-    dashboard figure to reconcile against in that case.
+    NON BRANCHÉE : aucun module de production ne l'appelle (voir l'en-tête
+    du module). La mise rendue est plafonnée à la SOMME des `kelly_pct` de
+    ses jambes (mise Kelly simple de chaque signal, en unités de ce même
+    `bankroll`) ; sans `kelly_pct` sur une jambe, seule la mise optimale du
+    combiné compte.
     """
     if not signals:
         return None

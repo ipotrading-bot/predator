@@ -1,6 +1,11 @@
 """
 core/ai_router.py — routeur IA multi-fournisseurs : registre, lanes, bascule.
 
+ÉTAT AU 2026-12-12 : aucun chemin de production n'appelle d'inférence
+(run_engine n'importe ni ce module ni core/ai_search.py, et aucun job ne
+reçoit de clé IA). Restent lus : REGISTRY (scripts/ci_env.py, scripts/ops.py),
+health_summary (rapport hebdo, muet sans fournisseur) et verify (`ops.py ai`).
+
 PRINCIPE DIRECTEUR — À LIRE AVANT DE TOUCHER À CE FICHIER
 ==========================================================
 **Le paysage des paliers gratuits churne CHAQUE MOIS.** Ce n'est pas une
@@ -52,9 +57,9 @@ de modèle inconnu, le code loggait un avertissement et passait au suivant.
 Personne n'aurait vu la différence entre « le repli n'a pas servi » et « le
 repli ne peut plus servir ».
 
-C'est exactement ce que `refresh_catalogues()` détecte désormais au démarrage
-de chaque run, et ce que l'alerte Telegram remonte quand une lane tombe sous
-deux fournisseurs sains.
+C'est ce que `refresh_catalogues()` détecte, et ce que son alerte remonte
+quand une lane tombe sous deux fournisseurs sains — à condition qu'un run
+l'appelle, ce qu'aucun ne fait aujourd'hui.
 
 UN COMPTE PAR FOURNISSEUR — RÈGLE NON NÉGOCIABLE
 -------------------------------------------------
@@ -88,7 +93,8 @@ from core import daily_quota
 log = logging.getLogger("PREDATOR.ai_router")
 
 # ── Lanes ────────────────────────────────────────────────────────────
-# Chaque appel IA du pipeline DÉCLARE sa lane ; le routeur choisit le
+# Chaque appel IA DÉCLARE sa lane (aucun appel en production aujourd'hui,
+# voir l'en-tête) ; le routeur choisit le
 # fournisseur sain le moins cher de cette lane. Une lane est un besoin, pas un
 # fournisseur — c'est ce qui permet de remplacer un fournisseur sans toucher à
 # un seul call site.
@@ -222,9 +228,8 @@ REGISTRY: tuple = (
         lanes=(ANALYZE, FILTER),
         rpm=15, daily_requests=200,
         note="⚠️ NE PAS CONFONDRE avec le grounding Google Search, lui bien MORT en "
-             "gratuit (limit:0, verifie sur 4 cles le 2026-07-21 — c'est pourquoi "
-             "core/oracle.py est passe a Groq/Tavily). La GENERATION simple garde un "
-             "palier gratuit. Ce fournisseur ne sert donc JAMAIS la lane SEARCH_READ.",
+             "gratuit (limit:0, verifie sur 4 cles le 2026-07-21). La GENERATION "
+             "simple garde un palier gratuit.",
     ),
     Provider(
         name="nebius", base_url="https://api.studio.nebius.ai/v1",
@@ -246,8 +251,8 @@ REGISTRY: tuple = (
         # par taille de modèle. `gemma-4-31b-it` rend « OK » en 1 token ; le
         # nemotron-super, qui est un modèle de RAISONNEMENT, a dépensé 8 de
         # ses 10 tokens en réflexion et répondu « We are to say "OK" as per
-        # the… ». Sous les plafonds serrés de ce pipeline (max_tokens=80 pour
-        # un alias, 300 pour l'oracle), un modèle de raisonnement brûle son
+        # the… ». Sous des plafonds serrés (max_tokens=80 pour feu le
+        # dictionnaire d'alias), un modèle de raisonnement brûle son
         # budget à penser et ne rend jamais le JSON attendu. Les instruct
         # d'abord, donc.
         # Re-mesuré le 2026-08-27 : `nvidia/nemotron-3-nano-30b-a3b:free` et
@@ -323,8 +328,8 @@ REGISTRY: tuple = (
         # Les preferences d'origine — command-r-plus et command-r — ont ete
         # SUPPRIMEES par Cohere le 15/09/2025 (404 explicite). Remplacees
         # d'apres le catalogue reel du 2026-08-22 (31 modeles).
-        # command-a-translate est un modele SPECIALISE traduction, d'ou la
-        # lane CJK.
+        # command-a-translate est un modele SPECIALISE traduction (il
+        # servait la lane CJK, retiree le 2026-09-03).
         models=("command-a-03-2025", "command-a-plus-05-2026",
                 "command-a-translate-08-2025", "command-r7b-12-2024"),
         lanes=(ANALYZE,),
@@ -332,9 +337,9 @@ REGISTRY: tuple = (
         note="cle testee OK le 2026-08-22 (command-a-03-2025, 6 tokens). "
              "1000 appels/mois ; cle d'essai NON COMMERCIALE — hors production.",
     ),
-    # ── Asie — priorité 2, excellents en CJK (double emploi mission 3) ──
-    # (zhipu retiré le 2026-09-03 : clés refusées ; la lane CJK reste servie
-    # par modelscope, gemini, ollama_cloud, cohere.)
+    # ── Asie — priorité 2 ──
+    # (zhipu retiré le 2026-09-03 : clés refusées. La lane CJK est retirée
+    # le même jour, voir LANES.)
     Provider(
         name="modelscope", base_url="https://api-inference.modelscope.cn/v1",
         env_key="MODELSCOPE_API_KEY",
@@ -347,11 +352,11 @@ REGISTRY: tuple = (
     #
     # Il vivait HORS registre parce qu'il était le fournisseur unique de Wiz :
     # un domaine de panne isolé, pour qu'une panne Wiz ne puisse pas emporter
-    # le scan. Wiz supprimé (page + moteur), cet isolement n'a plus d'objet et
-    # son quota est REDIRIGÉ VERS LA RECHERCHE DE SIGNAUX — c'est la
-    # réallocation demandée par l'opérateur.
+    # le scan. Wiz supprimé (page + moteur), cet isolement n'a plus d'objet ;
+    # il est rapatrié dans les lanes FILTER/ANALYZE, qu'aucun chemin de
+    # production n'appelle aujourd'hui.
     #
-    # ⚠️ CHIFFRES À VALIDER PAR UN VRAI APPEL. La clé n'est pas dans
+    # ⚠️ CHIFFRES JAMAIS VALIDÉS PAR UN VRAI APPEL. La clé n'est pas dans
     # l'environnement de développement (elle vit dans les secrets GitHub), donc
     # rien ici n'a pu être vérifié par inférence, contrairement à tous les
     # autres fournisseurs de ce registre. Ce qui suit vient de ce que Wiz
@@ -369,11 +374,10 @@ REGISTRY: tuple = (
     # seul diagnostic qui tranche (cf. Cerebras/SambaNova, 200 au catalogue et
     # 402 à l'inférence).
     #
-    # PAS DE LANE SEARCH_READ, sciemment : la valeur de Mistral pour Wiz était
+    # Aucune recherche web, sciemment : la valeur de Mistral pour Wiz était
     # son connecteur `web_search`, dont le quota était épuisé AU NIVEAU DU
-    # COMPTE au 2026-08-26. L'enrôler pour la recherche web promettrait une
-    # capacité qui n'existe pas. Et à 2 requêtes/minute il n'a rien à faire
-    # dans SETTLEMENT, dont la réserve doit répondre vite et sûrement.
+    # COMPTE au 2026-08-26 (et les lanes de recherche et de settlement sont
+    # retirées depuis le 2026-09-02).
     Provider(
         name="mistral", base_url="https://api.mistral.ai/v1",
         env_key="MISTRAL_API_KEY",
@@ -405,8 +409,8 @@ def active_providers() -> list:
     """Fournisseurs dont la clé est présente dans l'environnement.
 
     Clé absente = fournisseur ignoré SILENCIEUSEMENT. Zéro dépendance
-    obligatoire, exactement comme les adaptateurs de sources de la mission 3 :
-    un déploiement qui ne configure que Groq doit tourner sans un warning.
+    obligatoire : un déploiement qui ne configure qu'un fournisseur, ou
+    aucun, doit tourner sans un warning.
     """
     out = []
     for p in REGISTRY:
@@ -647,7 +651,7 @@ _RETRY = object()
 
 
 def refresh_catalogues(alert=None) -> dict:
-    """À lancer au DÉMARRAGE de chaque run.
+    """Conçue pour le DÉMARRAGE d'un run ; aucun run ne l'appelle aujourd'hui.
 
     Interroge le catalogue de chaque fournisseur actif, résout le modèle de
     chacun, persiste les bascules, et ALERTE si une lane tombe sous

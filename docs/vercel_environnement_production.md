@@ -55,8 +55,12 @@ et `::test_le_deploiement_est_le_seul_job_a_porter_un_environnement`.
 ## Effet de bord assumé
 
 Un push purement documentaire ne redéploie plus. Avant, la voie Git déployait
-*tout* push sur `main`. Désormais seul `ci.yml` déploie, sur ses `paths` :
-`**.py`, `api/**`, `templates/**`, `requirements.txt`, `vercel.json`,
+*tout* push sur `main`. Désormais seul `ci.yml` déploie, sur ses `paths`
+(liste `chemins_testes` de `.github/workflows/ci.yml`, comparée à celle-ci
+par `tests/test_documentation.py`) :
+`**.py`, `api/**`, `templates/**`, `assets/**`, `requirements.txt`,
+`requirements-dev.txt`, `vercel.json`, `.python-version`,
+`scripts/cloudflare_watchdog_worker.js`, `.claude/**`, `.mcp.json`,
 `.github/**`. Un commit qui ne touche aucun de ces chemins ne change rien au
 site — c'est correct, mais ce n'est plus le comportement précédent.
 

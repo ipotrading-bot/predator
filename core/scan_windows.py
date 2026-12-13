@@ -17,8 +17,8 @@ TROIS RÈGLES, toutes loggées (aucun scan utile supprimé en silence) :
    existait déjà) ;
 2. hors fenêtre favorable, jamais deux scans payants de la MÊME ligue à
    moins de BACKGROUND_MIN_INTERVAL_MIN (180 min) d'intervalle. Pourquoi
-   180 : c'est la cadence du mode `standard` de scan.yml depuis le
-   2026-08-22 (8 ticks sur les fenêtres favorables) — le tick horaire
+   180 : c'est l'écart le plus long entre deux ticks du mode `standard`
+   de scan.yml (8 ticks par jour, espacés de 2 à 3 h) — le tick horaire
    `reprice` ne paie rien, seul le standard atteint ce module ; dans une
    fenêtre favorable une ligue est repayée, et c'est voulu (c'est là que
    la ligne bouge) ;
@@ -29,7 +29,7 @@ TROIS RÈGLES, toutes loggées (aucun scan utile supprimé en silence) :
 
 La carte des fenêtres (UTC) vient de la mission « recentrage sports »
 (2026-08-22) et du lag mesuré dans le ledger (voir predator-pipeline skill).
-`CLOSING_LINE_BUDGET` (run_closing_line.py) n'est PAS touché par ce module.
+La capture de clôture (run_closing_line.py) n'est PAS touchée par ce module.
 """
 import os
 from datetime import datetime, time, timedelta, timezone
@@ -482,9 +482,9 @@ class SpendPolicy:
         self._noter_exe = noter_execution
         self.exempt_sports = set(exempt_sports)
         # Sports RÉGLABLES (core/score_sources.sports_reglables) : liste
-        # d'autorisation, `None` = pas de contrôle. Un sport hors liste (boxe,
-        # tennis — y compris les clés dynamiques que SPORT_KEYS ne connaît pas)
-        # n'est pas payé : le périmètre refuserait ses matchs à l'émission, et
+        # d'autorisation, `None` = pas de contrôle. Un sport hors liste (la
+        # boxe aujourd'hui — y compris les clés dynamiques que SPORT_KEYS ne
+        # connaît pas) n'est pas payé : le périmètre refuserait ses matchs à l'émission, et
         # un crédit sur un pari qu'on ne saura jamais régler est perdu deux
         # fois (2026-09-03 : tennis US Open payé à 16:01 pour rien).
         self.reglables = None if reglables is None else set(reglables)

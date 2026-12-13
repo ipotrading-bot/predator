@@ -28,12 +28,12 @@ def _caches_neufs():
     ss.reset_cache()
 
 
-def _mlb_payload(games):
+def _mlb_payload(games, game_date="2026-09-01T23:05:00Z"):
     return {"dates": [{"games": [
-        {"status": {"abstractGameState": st},
+        {"status": {"abstractGameState": st}, "gameDate": game_date, "gamePk": 1000 + i,
          "teams": {"home": {"team": {"name": h}, "score": hs},
                    "away": {"team": {"name": a}, "score": as_}}}
-        for (h, a, hs, as_, st) in games]}]}
+        for i, (h, a, hs, as_, st) in enumerate(games)]}]}
 
 
 class TestMLB:
@@ -49,26 +49,26 @@ class TestMLB:
         « Live ») : régler dessus écrirait un résultat faux et définitif."""
         monkeypatch.setattr(ss, "_get_json", lambda url, b, bud: _mlb_payload(
             [("Baltimore Orioles", "Colorado Rockies", 3, 2, "Live")]))
-        assert ss.result_from_mlb("Baltimore Orioles vs Colorado Rockies",
-                                  "2026-09-01") is None
+        r = ss.result_from_mlb("Baltimore Orioles vs Colorado Rockies", "2026-09-01")
+        assert r == {"completed": False, "source": "mlb_statsapi"}
 
     def test_deux_candidats_font_refuser(self, monkeypatch):
         monkeypatch.setattr(ss, "_get_json", lambda url, b, bud: _mlb_payload(
             [("Chicago Cubs", "Chicago White Sox", 1, 0, "Final"),
              ("Chicago Cubs", "Chicago White Sox", 5, 3, "Final")]))
-        assert ss.result_from_mlb("Chicago Cubs vs Chicago White Sox",
-                                  "2026-09-01") is None
+        r = ss.result_from_mlb("Chicago Cubs vs Chicago White Sox", "2026-09-01")
+        assert not (r and r.get("completed"))
 
-    def test_un_coup_denvoi_tardif_est_cherche_le_lendemain(self, monkeypatch):
-        vus = []
-
+    def test_un_coup_denvoi_tardif_est_cherche_au_jour_local_de_la_veille(self, monkeypatch):
+        """02:10 UTC le 09-02 = soirée du 09-01 à l'heure américaine : statsapi
+        le range au 09-01 (`date=` est le jour LOCAL)."""
         def fake(url, b, bud):
-            vus.append(url)
-            if "date=2026-09-02" in url:
-                return _mlb_payload([("Seattle Mariners", "Boston Red Sox", 9, 8, "Final")])
+            if "date=2026-09-01" in url:
+                return _mlb_payload([("Seattle Mariners", "Boston Red Sox", 9, 8, "Final")],
+                                    game_date="2026-09-02T02:10:00Z")
             return _mlb_payload([])
         monkeypatch.setattr(ss, "_get_json", fake)
-        r = ss.result_from_mlb("Seattle Mariners vs Boston Red Sox", "2026-09-01")
+        r = ss.result_from_mlb("Seattle Mariners vs Boston Red Sox", "2026-09-02")
         assert r and r["home_score"] == 9
 
     def test_panne_reseau_rend_none_sans_lever(self, monkeypatch):
@@ -238,7 +238,7 @@ def _espn_ev(home, away, hs, as_, completed=True, state="post", eid="e1",
             t.update(names)
         return t
     return {"id": eid, "date": "2026-08-31T19:00Z", "competitions": [{
-        "status": {"type": {"completed": completed, "state": state}},
+        "status": {"type": {"completed": completed, "state": state, "name": "STATUS_FINAL"}},
         "competitors": [
             {"homeAway": "home", "score": str(hs), "team": team(home, home_names)},
             {"homeAway": "away", "score": str(as_), "team": team(away, away_names)},
@@ -663,7 +663,8 @@ def _tennis_comp(cid, a, b, date, winner=None, completed=True):
             c["winner"] = win
         return c
     return {"id": cid, "date": date,
-            "status": {"type": {"completed": completed, "state": "post" if completed else "pre"}},
+            "status": {"type": {"completed": completed, "state": "post" if completed else "pre",
+                                "name": "STATUS_FINAL"}},
             "competitors": [ath(a, winner == a if winner else None),
                             ath(b, winner == b if winner else None)]}
 

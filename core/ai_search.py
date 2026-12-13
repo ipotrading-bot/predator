@@ -19,9 +19,10 @@ HISTORIQUE, POUR NE PAS REPAYER LES ENQUÊTES :
     `search_credits_left`/`prioriser_settlement` sont partis avec.
 
 CE QUI RESTE : `ai_complete` (complétion SANS recherche web, cache 30 min,
-routée sur les fournisseurs du registre) pour les consommateurs légitimes
-d'IA — le dictionnaire d'alias CJK notamment. `ai_available()` dit s'il
-existe au moins un fournisseur de production configuré.
+routée sur les fournisseurs du registre), qu'AUCUN chemin de production
+n'appelle aujourd'hui (son dernier consommateur, le dictionnaire d'alias CJK,
+est parti le 2026-09-03). `ai_available()` dit s'il existe au moins un
+fournisseur configuré ; seul `ops.py` le lit.
 """
 import hashlib
 import json
@@ -91,8 +92,7 @@ def ai_available() -> bool:
     """Au moins un fournisseur IA configuré ? (clé présente dans l'env).
 
     Historiquement « une clé Groq existe » ; depuis le 2026-09-02 c'est le
-    registre entier qui répond. Sans aucun fournisseur, les consommateurs
-    dégradent en silence (alias non résolus…) — même contrat qu'avant.
+    registre entier qui répond. Seul lecteur : `ops.py`.
     """
     return bool(providers_available())
 
@@ -112,10 +112,8 @@ def _fallback_post(messages: list, max_tokens: int, temperature: float,
         return None
 
 
-# Lane par défaut déduite du palier, pour que les call sites existants
-# gardent leur comportement sans rien changer. Un appelant qui SAIT ce qu'il
-# fait déclare sa lane explicitement — c'est le cas du dictionnaire d'alias
-# (lane CJK).
+# Lane par défaut déduite du palier. Un appelant qui SAIT ce qu'il fait
+# déclare sa lane explicitement (`lane=`).
 _TIER_LANE = {"light": "filter", "heavy": "analyze"}
 
 

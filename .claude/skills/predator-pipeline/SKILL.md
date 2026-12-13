@@ -21,7 +21,7 @@ trace the flow by hand. This skill is that trace, pre-done.
    Supabase `signals` (`status='active'`).
 3. **Purge** — en tête de chaque run, TOUJOURS scopée `status='active'` :
    une purge non scopée a déjà affamé le ledger des mois durant.
-4. **Audit** (6 h) — settlement 100 % déterministe (`core/score_sources.py` :
+4. **Audit** (3 h, `core.constants.AUDIT_INTERVAL_H`) — settlement 100 % déterministe (`core/score_sources.py` :
    MLB statsapi, ESPN, TheSportsDB — ZÉRO IA), CLV, une ligne
    `ai_learning_ledger` par chemin réussi.
 5. **Apprentissage** — `core/learning_layer.py` : seuils `meta.threshold_*`
@@ -64,8 +64,8 @@ les logs les marqueurs en clair (`DÉPENSE |`, `LINESKIP`, `harvest SAUTÉ`,
 
 ## Ce que le stack n'automatise pas (résumé)
 
-Les migrations SQL se collent À LA MAIN dans le SQL Editor Supabase ;
-`backfill_ledger.py` est un `workflow_dispatch` one-shot ; un sandbox neuf
+Les migrations SQL se collent À LA MAIN dans le SQL Editor Supabase (ou
+`ops.py supabase migrate <f>`) ; un sandbox neuf
 n'a ni credentials Supabase ni scope `workflow` sur son jeton GitHub —
 vérifier avant de dire « fait ». Détail : [invariants.md](invariants.md).
 

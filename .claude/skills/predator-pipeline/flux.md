@@ -6,8 +6,9 @@
 ## Data flow (in order)
 
 1. **Odds ingestion** — `core/odds_api.py` (Tier 1, real Pinnacle+1XBet via The Odds
-   API) → `core/harvester.py` (Tier 2 : LineFeed + api-sports + odds-api.io +
-   titan007, enrichi par l'exchange Matchbook). **La recherche web a été
+   API) → `core/harvester.py` (Tier 2 : odds-api.io + titan007, enrichi par
+   les exchanges Matchbook et Smarkets ; LineFeed et api-sports RETIRÉS le
+   2026-09-03). **La recherche web a été
    SUPPRIMÉE le 2026-09-02 avec Groq/Tavily** (avant elle, Gemini l'avait été
    le 2026-07-21) : plus d'oracle LLM, plus de `fetch_pinnacle_prices`, plus
    d'estimateur Tier 3 — un match sans prix sharp RÉEL est écarté. Si un
@@ -25,14 +26,15 @@
    unscoped `.lt("match_time", ...)` or `.lt("created_at", ...)` rule without an
    explicit `.eq("status", "active")` — history for `settled`/`closed`/`expired`
    rows is retained here on purpose so `core/audit_engine.py` (which runs on a much
-   slower 6h cadence) has time to reach them. A single unscoped purge rule
+   slower 3h cadence) has time to reach them. A single unscoped purge rule
    previously deleted signals the instant kickoff passed, silently starving
    `ai_learning_ledger` and the `/performance` page for months — check this file
    first if either looks empty again.
-4. **Audit** — `run_audit.py` → `core/audit_engine.py` (`run()`, cron: every 6h).
+4. **Audit** — `run_audit.py` → `core/audit_engine.py` (`run()`, cron: every 3h).
    Pass 1: `core/settlement.py` (`settle_signal`, score réel 100 % DÉTERMINISTE :
-   api-sports puis `core/score_sources.py` — MLB statsapi, TheSportsDB par
-   équipe ; ZÉRO appel IA depuis le 2026-09-02) → `status='settled'`.
+   `core/score_sources.py` — MLB statsapi, ESPN jour par jour, TheSportsDB,
+   LiveScore, 365scores, Euroleague ; ZÉRO appel IA depuis le 2026-09-02) →
+   `status='settled'`.
    Pass 2 fallback: CLV depuis la closing line DÉJÀ capturée par les scans
    (colonne `closing_pinnacle_price`, sources oddsapi/exchange) →
    `status='closed'`, sinon `'expired'` (proxy).
@@ -75,7 +77,7 @@ laissez-passer là où l'IP est refusée) — ou Matchbook, qui ne filtre pas.
 | ~~2~~ | ~~api-sports~~ | — | — | RETIRÉE le 2026-09-03 (deux comptes gratuits suspendus) |
 | 2 | **odds-api.io** (`core/odds_api_io.py`) | soft (1X2 + totals + handicaps) | `ODDS_API_IO_KEY` + pool `ODDS_API_IO_KEYS` | 500/jour et 2 books PAR COMPTE |
 | 2 | **Titan007** (`core/titan007.py`) | soft **et** sharp, foot | aucune | ~500/jour (tolérance) |
-| 2bis | LineFeed 1xbet/Melbet | soft | aucune | bloqué par IP |
+| ~~2bis~~ | ~~LineFeed 1xbet/Melbet~~ | — | — | RETIRÉ le 2026-09-03 (bloqué par IP) |
 | ~~3~~ | ~~recherche web~~ | — | — | SUPPRIMÉE le 2026-09-02 (Groq/Tavily retirés du pipeline) |
 
 `python scripts/ops.py sources` sonde tout cela sans dépenser un crédit —

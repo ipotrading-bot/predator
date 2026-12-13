@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import re
 
+from core.paim_engine import resolve_selection_side
+
 VERT, JAUNE, ROUGE = "vert", "jaune", "rouge"
 COULEURS = (VERT, JAUNE, ROUGE)
 PASTILLES = {VERT: "🟢", JAUNE: "🟡", ROUGE: "🔴"}
@@ -72,18 +74,22 @@ _RE_VND = re.compile(r"^(\d+)-(\d+)-(\d+)$")
 def _les_deux_noms(avis: dict, a_camp: bool) -> tuple[str, str]:
     """Les noms à écrire devant les deux chiffres d'un libellé. Pari sur une
     équipe : (équipe jouée, adversaire) ; sinon (domicile, extérieur). Sans
-    nom sûr, des mots génériques — jamais un nom deviné."""
+    nom sûr, des mots génériques — jamais un nom deviné. Le camp vient de la
+    clé du marché (`_home` / `_away`), sinon de `resolve_selection_side`, la
+    règle du moteur (« Inter » n'est pas « Inter Miami »)."""
     match = str(avis.get("match") or "")
     dom, ext = (x.strip() for x in match.split(" vs ", 1)) if " vs " in match else ("", "")
     if not a_camp:
         return dom or "Domicile", ext or "Extérieur"
-    choix = str(avis.get("selection_name") or "").casefold()
     marche = str(avis.get("market_key") or "")
     if dom and ext:
-        if marche.endswith("_home") or (not marche.endswith("_away") and choix.startswith(dom.casefold())):
+        if marche.endswith("_home"):
             return dom, ext
-        if marche.endswith("_away") or choix.startswith(ext.casefold()):
+        if marche.endswith("_away"):
             return ext, dom
+        domicile = resolve_selection_side(str(avis.get("selection_name") or ""), dom, ext)
+        if domicile is not None:
+            return (dom, ext) if domicile else (ext, dom)
     return "Équipe jouée", "Adversaire"
 
 
@@ -232,33 +238,37 @@ def _signe(arg: dict) -> str:
     return f"+{poids}" if arg["sens"] == "pour" else f"−{poids}"
 
 
+def _proches_dabord(a: dict) -> tuple:
+    """Clé CROISSANTE : le coup d'envoi le plus proche d'abord."""
+    return (str(a.get("match_time") or ""), a.get("signal_id") or 0)
+
+
 def _rang(a: dict) -> tuple:
     """Du meilleur au pire : vert, jaune, rouge, puis les paris sans avis ;
     dans une couleur le score le plus haut d'abord, puis le coup d'envoi le
-    plus récent. Clé d'un tri DÉCROISSANT."""
+    plus PROCHE. Clé d'un tri CROISSANT."""
     couleur = a.get("couleur")
     try:
         score = float(a.get("score") or 0)
     except (TypeError, ValueError):
         score = 0.0
-    return (_ORDRE.get(couleur, 0), score if couleur in _ORDRE else 0.0,
-            str(a.get("match_time") or ""), a.get("signal_id") or 0)
+    return (-_ORDRE.get(couleur, 0), -(score if couleur in _ORDRE else 0.0), *_proches_dabord(a))
 
 
 def lignes(avis: list, limite: int = LIGNES_MAX) -> list:
-    """Les paris étudiés, DU MEILLEUR AU PIRE, toujours décroissant (demande
-    opérateur du 2026-12-04) : vert, jaune, rouge, sans avis en dernier. Le
-    plafond `limite` coupe par date, jamais par couleur, sinon les rouges
-    sortiraient de la page. Chaque ligne porte sa couleur (None = étudié sans
-    avis), la phrase de son verdict et ses arguments dits en clair
-    (`expliquer`).
-    Depuis le 2026-12-08 la page ne lui passe que les paris dont le match
-    n'a pas commencé (api/index.py::_wiz_a_venir) : une ligne n'a donc plus
-    d'issue, le résultat se lit dans le compteur."""
-    recents = sorted(avis or [], key=lambda a: (str(a.get("match_time") or ""), a.get("signal_id") or 0),
-                     reverse=True)[:limite]
+    """Les paris étudiés, DU MEILLEUR AU PIRE (demande opérateur du
+    2026-12-04) : vert, jaune, rouge, sans avis en dernier ; à couleur et
+    score égaux, le coup d'envoi le plus proche d'abord. Le plafond `limite`
+    coupe par date (les plus proches restent, comme la requête de
+    `_wiz_a_venir`), jamais par couleur, sinon les rouges sortiraient de la
+    page. Chaque ligne porte sa couleur (None = étudié sans avis), la phrase
+    de son verdict et ses arguments dits en clair (`expliquer`).
+    La page ne lui passe que les paris dont le match n'a pas commencé
+    (api/index.py::_wiz_a_venir) : une ligne n'a pas d'issue, le résultat se
+    lit dans le compteur."""
+    proches = sorted(avis or [], key=_proches_dabord)[:limite]
     out = []
-    for a in sorted(recents, key=_rang, reverse=True):
+    for a in sorted(proches, key=_rang):
         out.append({
             "signal_id": a.get("signal_id"), "match": a.get("match"), "sport": a.get("sport"),
             "selection": a.get("selection_name"), "market_key": a.get("market_key"),

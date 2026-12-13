@@ -1,7 +1,7 @@
 {
   "name": "PREDATOR PAIM",
   "short_name": "PREDATOR",
-  "description": "Arbitrage Lead-Lag — Pinnacle Sharp vs 1XBet",
+  "description": "Arbitrage Lead-Lag — prix sharp contre book d'exécution",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

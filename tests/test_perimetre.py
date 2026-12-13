@@ -343,10 +343,10 @@ class TestESPNFixtures:
 
     def test_combat_mma_regle_par_le_vainqueur(self, monkeypatch):
         ev = {"id": "card", "competitions": [
-            {"status": {"type": {"state": "post", "completed": True}},
+            {"status": {"type": {"state": "post", "completed": True, "name": "STATUS_FINAL"}},
              "competitors": [{"athlete": {"displayName": "Ding Meng"}, "winner": False},
                              {"athlete": {"displayName": "Cam Nelson"}, "winner": True}]},
-            {"status": {"type": {"state": "post", "completed": True}},
+            {"status": {"type": {"state": "post", "completed": True, "name": "STATUS_FINAL"}},
              "competitors": [{"athlete": {"displayName": "A B"}, "winner": True},
                              {"athlete": {"displayName": "C D"}, "winner": False}]}]}
         monkeypatch.setattr(ss, "_get_json", lambda *a, **k: {"events": [ev]})
@@ -359,7 +359,7 @@ class TestESPNFixtures:
 
     def test_combat_sans_vainqueur_ne_regle_pas(self, monkeypatch):
         ev = {"id": "card", "competitions": [
-            {"status": {"type": {"state": "post", "completed": True}},
+            {"status": {"type": {"state": "post", "completed": True, "name": "STATUS_FINAL"}},
              "competitors": [{"athlete": {"displayName": "Ding Meng"}, "winner": False},
                              {"athlete": {"displayName": "Cam Nelson"}, "winner": False}]}]}
         monkeypatch.setattr(ss, "_get_json", lambda *a, **k: {"events": [ev]})
@@ -421,7 +421,7 @@ class TestCouvertureTolerante:
         assert ss._fold("Tepatitlán") == "tepatitlan"
 
     def test_le_reglement_exige_toujours_les_deux_noms(self, monkeypatch):
-        ev = {"id": "e1", "competitions": [{"status": {"type": {"state": "post", "completed": True}},
+        ev = {"id": "e1", "competitions": [{"status": {"type": {"state": "post", "completed": True, "name": "STATUS_FINAL"}},
               "competitors": [{"homeAway": "home", "score": "2", "team": {"displayName": "VfB Stuttgart"}},
                               {"homeAway": "away", "score": "1", "team": {"displayName": "Bayer Leverkusen"}}]}]}
         monkeypatch.setattr(ss, "_get_json", lambda *a, **k: {"events": [ev]})
@@ -443,7 +443,7 @@ class TestTennisESPN:
 
     def _tournoi(self):
         def comp(cid, date, a, b, winner_a):
-            return {"id": cid, "date": date, "status": {"type": {"state": "post", "completed": True}},
+            return {"id": cid, "date": date, "status": {"type": {"state": "post", "completed": True, "name": "STATUS_FINAL"}},
                     "competitors": [{"athlete": {"displayName": a}, "winner": winner_a},
                                     {"athlete": {"displayName": b}, "winner": not winner_a}]}
         return {"id": "usopen", "date": "2026-08-24T04:00Z", "groupings": [

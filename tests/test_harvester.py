@@ -9,6 +9,10 @@ import core.harvester as harvester
 
 
 def _match(home, away, o1, ox, o2, league="Test League"):
+    # Forme réelle des sources : `odds_1xbet` EST le bloc 1xbet de
+    # `h2h_par_book` (même objet). Sans `h2h_par_book`, le prix serait un
+    # repli sharp, que la fusion n'utilise jamais.
+    bloc = {"1": o1, "X": ox, "2": o2}
     return {
         "id": f"{home}_{away}",
         "match": f"{home} vs {away}",
@@ -17,7 +21,8 @@ def _match(home, away, o1, ox, o2, league="Test League"):
         "league": league,
         "sport": "soccer",
         "sport_id": 1,
-        "odds_1xbet": {"1": o1, "X": ox, "2": o2},
+        "odds_1xbet": bloc,
+        "h2h_par_book": {"1xbet": bloc},
     }
 
 

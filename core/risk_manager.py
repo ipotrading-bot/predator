@@ -1,56 +1,25 @@
 """
-core/risk_manager.py — PAIM v9.5 — Portfolio risk guardrails (Task 7).
+core/risk_manager.py — disjoncteurs de l'annonce Telegram, et une mesure
+d'exposition.
 
-Two independent safety layers on top of core/tax_engine.py's per-bet EV
-check, which only ever asks "is THIS bet/system +EV net of tax?" and has
-no notion of how much capital is already at risk across everything else
-currently active:
+  1. Disjoncteurs — un drawdown roulant au-delà de DRAWDOWN_LIMIT_PCT sur
+     les DRAWDOWN_WINDOW_N derniers paris RECOMMANDÉS réglés (WIN/LOSS,
+     fantômes exclus) coupe l'annonce Telegram jusqu'à ce qu'un humain
+     appelle resume_emission() — jamais automatiquement. Le scan, la
+     persistance, le règlement et l'apprentissage continuent
+     (run_engine.py, section C). check_circuit_breaker_by_sport() applique
+     le même mécanisme à un seul sport : le global peut diluer un sport en
+     mauvaise série, et un sport en panne ne doit pas couper les autres.
 
-  1. Exposure cap — total active stake across every currently
-     status='active' signal must never exceed MAX_EXPOSURE_PCT of
-     bankroll. get_current_exposure() sums it; callers reduce the
-     bankroll they pass into kelly_stake()/suggest_system() by whatever
-     is already committed, so a maxed-out portfolio naturally sizes new
-     stakes down to 0 rather than stacking risk on top of risk.
+     Un FANTÔME (`ai_learning_ledger.is_shadow`) n'a jamais été annoncé ni
+     joué : il n'entre pas dans la fenêtre. Sinon des paris que personne n'a
+     posés ouvriraient — ou masqueraient — un disjoncteur censé mesurer la
+     perte réelle.
 
-     DESIGN NOTE — sizing basis (resolved 2026-07-11, operator decision:
-     dashboard is canonical — see get_current_exposure()'s docstring):
-       - kelly_pct (summed here) is each INDIVIDUAL signal's solo Kelly
-         stake, as if that signal were bet alone — computed once at scan
-         time (run_engine.py's _emit()) and persisted on the row. It's
-         also what templates/index.html's dashboard shows and lets the
-         operator size a bet against directly (per-signal, editable
-         bankroll).
-       - Telegram's system recommendation (core.tax_engine.suggest_system(),
-         invoked from run_engine._suggest_systems_by_window()) used to
-         compute its combined stake independently — a numerically-optimal
-         Kelly figure on the combo's own probability/odds, unrelated to
-         the sum of its legs' kelly_pct. suggest_system() now caps that
-         stake at the sum of its own legs' kelly_pct (see its docstring),
-         so Telegram can never recommend more than the dashboard already
-         implies for the same underlying signals.
-     Net effect: this cap's kelly_pct basis is now a genuine upper bound
-     on real recommended capital on BOTH channels for any window's
-     signals, not just a conservative proxy for one of them. It still
-     over-counts in the case where a window's legs never combined into
-     any tax-viable system at all (kelly_pct is summed here regardless,
-     even though Telegram recommended nothing for them) — that remains
-     the safe direction for a cap.
-
-  2. Circuit breaker — a rolling drawdown beyond DRAWDOWN_LIMIT_PCT over
-     the last DRAWDOWN_WINDOW_N settled (real WIN/LOSS) signals pauses
-     new signal emission entirely until a human calls resume_emission()
-     — never automatically, even if the very next signal would have
-     looked fine. A losing streak that big means something is off with
-     the model or the market, not bad luck to bet through.
-
-     check_circuit_breaker_by_sport() is the same mechanism scoped to one
-     sport — the global check above can dilute/hide a sport in a genuine
-     bad streak behind other sports performing fine, and conversely a
-     global blowup concentrated in one sport pauses everything rather than
-     just the sport that's actually broken. Both checks run independently;
-     either one pausing is enough to stop that sport's (or everything's)
-     outward Telegram recommendation.
+  2. get_current_exposure() — somme des `kelly_pct` des signaux actifs
+     recommandés. MESURE seulement : aucun code de production ne l'appelle
+     et aucun plafond d'exposition n'est appliqué (plus aucune mise n'est
+     proposée depuis le 2026-09-09).
 """
 import logging
 from datetime import datetime, timezone
@@ -59,8 +28,7 @@ from core.constants import net_b
 
 log = logging.getLogger("PREDATOR.risk_manager")
 
-MAX_EXPOSURE_PCT    = 0.15   # % of bankroll — never more than this actively staked at once
-DRAWDOWN_WINDOW_N    = 20    # last N decisive (WIN/LOSS) ledger rows for the circuit breaker
+DRAWDOWN_WINDOW_N    = 20    # N dernières lignes décisives (WIN/LOSS) RECOMMANDÉES du ledger
 DRAWDOWN_LIMIT_PCT   = 0.25  # 25% rolling drawdown over that window trips the breaker
 
 _PAUSE_KEY = "risk_circuit_breaker_paused"
@@ -74,18 +42,8 @@ def get_current_exposure(sb, bankroll: float) -> float:
     Uses kelly_pct (% of bankroll, already recorded on each signal at scan
     time — see run_engine.py's _emit()); a row missing kelly_pct
     contributes 0. Fails to 0.0 (not "unknown"/exception) on a read error
-    — see get_exposure_headroom for why fail-open here is the deliberate,
-    documented choice, not an oversight.
-
-    Sizing-base note (see the module docstring's DESIGN NOTE for the full
-    explanation): kelly_pct is each signal's SOLO stake, the same number
-    templates/index.html's dashboard shows as a directly-actionable
-    per-signal recommendation — now the canonical basis. Telegram's own
-    stake is a single combined figure per time-window accumulator from
-    core.tax_engine.suggest_system(), which caps that figure at the sum
-    of its own legs' kelly_pct, so this function's aggregate solo-Kelly
-    sum is a genuine upper bound on real recommended capital across both
-    channels, not just a proxy for one of them.
+    — une mesure, jamais une consigne : aucun appelant de production, aucun
+    plafond appliqué (voir l'en-tête du module).
     """
     try:
         # Un fantôme (is_shadow, jamais recommandé) n'est pas une exposition :
@@ -215,8 +173,11 @@ def check_circuit_breaker(sb, window_n: int = DRAWDOWN_WINDOW_N,
         # disjoncteur ne pouvait PAS se déclencher — il était inerte, en vert,
         # depuis que les expirations dominent. Avec le filtre : 20 lignes sur
         # 20 exploitables, drawdown mesuré 1,7 %.
+        # Fantômes exclus (colonne NOT NULL DEFAULT false, migrate_v10_12) :
+        # jamais annoncés ni joués, ils ne mesurent aucune perte réelle.
         res = (sb.table("ai_learning_ledger")
                .select("outcome, kelly_pct, odds, created_at")
+               .eq("is_shadow", False)
                .in_("outcome", ["WIN", "LOSS"])
                .order("created_at", desc=True)
                .limit(window_n)
@@ -290,6 +251,7 @@ def check_circuit_breaker_by_sport(sb, sport: str, window_n: int = DRAWDOWN_WIND
         res = (sb.table("ai_learning_ledger")
                .select("outcome, kelly_pct, odds, created_at")
                .eq("sport", sport)
+               .eq("is_shadow", False)
                .in_("outcome", ["WIN", "LOSS"])
                .order("created_at", desc=True)
                .limit(window_n)

@@ -112,13 +112,14 @@ def _active_signal(kelly_pct, is_shadow=False):
 
 
 def _ledger_row(outcome, kelly_pct=10.0, odds=2.0, created_at="2026-07-01T00:00:00",
-                sport="soccer"):
+                sport="soccer", is_shadow=False):
     """`sport` est désormais RENSEIGNÉ. Il ne l'était pas, et le stub ignorant
     `eq()`, les tests du disjoncteur PAR SPORT passaient sans jamais vérifier
     qu'il était scopé à un sport : ils auraient été verts sur un disjoncteur
-    global déguisé."""
+    global déguisé. `is_shadow` porte la valeur par défaut de la colonne réelle
+    (NOT NULL DEFAULT false, sql/migrate_v10_12)."""
     return {"outcome": outcome, "kelly_pct": kelly_pct, "odds": odds,
-            "created_at": created_at, "sport": sport}
+            "created_at": created_at, "sport": sport, "is_shadow": is_shadow}
 
 
 class TestGetCurrentExposure:

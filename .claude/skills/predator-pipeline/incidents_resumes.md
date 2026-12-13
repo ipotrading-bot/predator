@@ -27,11 +27,9 @@ sans log). Quatre mécanismes v10.3 (commit « fix: key pool… ») :
   pas retenté avant `HARVEST_EMPTY_TTL_H` (3h). (Il préservait le TPD Groq ;
   depuis le 2026-09-02 il n'épargne plus que du temps et le LineFeed.) Tests :
   `tests/test_engine_circuit_breaker.py`.
-- **API-Football utile** — `/odds` PAR DATE paginé (≤ 7 req/cycle au lieu de
-  50+) et **Pinnacle extrait de la réponse** (`odds_pinnacle`) → signaux foot
-  sans recherche web ; run_engine honore un `odds_pinnacle` déjà présent et
-  ne l'envoie pas à `fetch_pinnacle_prices`. Une ligne de log « API-Football: »
-  par cycle, succès ou échec. Tests : `tests/test_api_football.py`.
+- **API-Football** — RETIRÉE le 2026-09-03 avec api-sports (deux comptes
+  gratuits suspendus, décision opérateur « vivre sans ») : ne jamais la
+  réintroduire.
 
 
 ## The OddsAPI quota reality (2026-07-23)

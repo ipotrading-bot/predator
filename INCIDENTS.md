@@ -17,16 +17,145 @@ La carte des invariants et de leurs tests gardiens vit dans `AUDIT.md`.
 
 ## Sommaire
 
-- [Le moteur : prix, edge, seuils](#le-moteur-prix-edge-seuils)
+- [Le moteur : prix, edge, seuils](#le-moteur--prix-edge-seuils)
 - [Sources de cotes](#sources-de-cotes)
-- [Règlement, CLV, apprentissage](#reglement-clv-apprentissage)
+- [Règlement, CLV, apprentissage](#règlement-clv-apprentissage)
 - [Couche IA](#couche-ia)
-- [CI, secrets, déploiement](#ci-secrets-deploiement)
+- [CI, secrets, déploiement](#ci-secrets-déploiement)
 - [Dashboard et base](#dashboard-et-base)
-- [La règle transverse](#la-regle-transverse)
+- [La règle transverse](#la-règle-transverse)
 
 
 ## Le moteur : prix, edge, seuils
+
+### Le tampon Telegram était posé avant l'envoi : un pari ou une alerte refusés ne repartaient jamais (2026-12-13)
+
+Symptôme : aucun que l'opérateur puisse voir, et c'est le défaut. Un pari
+« déjà annoncé » en base alors que Telegram avait refusé le message (429,
+5xx, délai dépassé) n'était jamais renvoyé : le scan suivant le lisait comme
+annoncé et se taisait 24 h.
+
+Cause : `run_engine._dedup_signals_for_telegram` posait le tampon
+`alert_signal_*` AVANT l'envoi, et `_telegram_signals` ignorait le retour de
+`_telegram`. Même défaut dans `_alert_once` : la clé `meta` de l'alerte était
+posée même quand l'envoi avait échoué, donc une alerte refusée se taisait
+pendant tout `_ALERT_TTL_H` (6 h) sans être partie. Ce second cas était déjà
+écrit dans le code : le commentaire de `_telegram` rapporte l'alerte « pool
+OddsAPI sous 20 % » refusée en HTTP 400 les 28 et 29/10, « horodatage de
+dédup posé quand même ». La parade n'avait été posée que pour
+`_demander_reactivation`.
+
+NON MESURÉ : le nombre d'annonces de paris réellement perdues. Un envoi
+refusé ne laisse aucune trace en base ; seuls les logs de scan (« Telegram
+HTTP ») le diraient, ils n'ont pas été relus.
+
+Fait (audit des 12 et 13/12) :
+- `_telegram_signals` rend un booléen — False dès qu'UN morceau du message
+  est refusé ; `run()` n'appelle `_marquer_annonces` qu'après un envoi
+  accepté, sinon WARNING « N pari(s) NON annoncé(s) (envoi refusé) — pas de
+  tampon, ils repartiront au prochain scan » ;
+- `_journaliser_alerte` rend le résultat de `_telegram` ; `_alert_once` ne
+  pose son tampon que si ce résultat n'est pas `False`, sinon WARNING
+  « Alerte [clé] NON envoyée (Telegram a refusé) — pas de tampon, elle
+  repartira au prochain run ».
+
+Même lot, défaut inverse : les alertes `disjoncteur`, `disjoncteur_sport` et
+`sources_epuisees` partaient par `_journaliser_alerte` nu, sans aucun
+tampon — un disjoncteur resté ouvert aurait envoyé un Telegram à chaque
+tick, reprice compris (pas vécu à notre connaissance : aucune clé de pause
+n'est posée au 2026-12-13). Elles passent par `_alert_once` (clés
+`alert_disjoncteur`, `alert_disjoncteur_sport_<sports triés>`,
+`alert_sources_epuisees`) : au plus une par 6 h, et un NOUVEL ensemble de
+sports en pause repart tout de suite. L'alerte sources dit désormais
+« 0 match exploitable — N match(s) récolté(s), aucun au périmètre avec un
+prix sharp réel » : on n'arrive sur ce chemin que si le Tier 2 a rendu des
+matchs, et l'ancien texte accusait « toutes les sources de cotes » d'être
+épuisées.
+
+Conséquence assumée : un message en plusieurs morceaux dont un seul est
+refusé ne marque RIEN — tout le lot repart au scan suivant, morceaux déjà
+reçus compris. Un doublon vaut mieux qu'un silence.
+
+⛔ Un tampon de dédup ne se pose qu'APRÈS un envoi accepté. Ne pas le
+remettre dans `_dedup_signals_for_telegram`, qui ne fait plus que lire.
+⚠️ Le passage des trois alertes par `_alert_once` n'est sûr QUE parce que le
+tampon suit l'envoi : avec l'ancien ordre, une alerte de disjoncteur refusée
+une fois se serait tue 6 h.
+
+Gardiens : `tests/test_telegram_format.py::TestTamponApresEnvoiAccepte`,
+`tests/test_engine_circuit_breaker.py::test_une_alerte_refusee_par_telegram_ne_pose_pas_son_tampon`,
+`tests/test_audit_1212_moteur.py::TestAlertesDedoublonnees`.
+
+### Corriger le libellé « -0.0 » aurait ré-annoncé des paris déjà envoyés : l'empreinte d'annonce contient la sélection (2026-12-13)
+
+Symptôme évité, pas vécu. Le moteur écrivait le « nul remboursé » côté
+extérieur « Équipe -0.0 » (`str(-0.0)`). L'audit l'a corrigé dans
+`run_engine.py` : `home_point = home_point or 0.0`, `away_point =
+-home_point or 0.0`, donc « Équipe 0.0 ».
+
+Cause du piège : `_signal_fingerprint` — l'empreinte qui fait la clé de dédup
+`alert_signal_*` (`_cle_annonce`) — est `match_id:market_key:selection_name`.
+Changer le LIBELLÉ change la clé : chaque pari de ce type déjà annoncé aurait
+été pris pour un pari neuf au premier scan après déploiement, et renvoyé sur
+Telegram. Le compte rendu du correctif d'origine notait l'effet (« sera
+ré-annoncé une fois ») ; la session principale a tenu l'empreinte stable.
+
+MESURÉ le 2026-12-13 : 5 signaux actifs et 70 réglés portent « -0.0 » en
+base.
+
+Fait : `_signal_fingerprint` remet « -0.0 » dans l'empreinte quand
+`market_key == "spreads_away"` et que la sélection finit par « 0.0 » ;
+l'empreinte reste celle des lignes déjà en base, pour l'ancien libellé comme
+pour le nouveau.
+
+NON fait : aucune réécriture des libellés existants. Les deux formes
+coexistent donc — « -0.0 » sur les lignes d'avant, « 0.0 » sur les neuves ;
+toute requête par `selection_name` doit accepter les deux.
+
+⚠️ Ne pas « simplifier » cette branche de `_signal_fingerprint` : elle n'est
+pas cosmétique, elle tient la dédup des paris en cours.
+⚠️ Tout champ qui entre dans une empreinte ou une clé de dédup est un
+contrat : le reformater, c'est ré-annoncer. Lire `_signal_fingerprint` avant
+de toucher à la forme de `selection_name`.
+
+Gardiens : `tests/test_telegram_format.py::TestEmpreinteStableAuZeroNegatif`,
+`tests/test_audit_1212_moteur.py::test_un_handicap_nul_ne_s_ecrit_jamais_moins_zero`.
+
+### Les disjoncteurs comptaient les fantômes : des paris jamais annoncés pouvaient couper l'annonce, ou masquer des pertes réelles (2026-12-13)
+
+Symptôme : aucun — aucun disjoncteur ne s'est ouvert. Le défaut est dans ce
+que la fenêtre mesurait.
+
+Cause : `core/risk_manager.check_circuit_breaker` et
+`check_circuit_breaker_by_sport` lisaient les 20 dernières lignes WIN/LOSS
+de `ai_learning_ledger` sans filtrer `is_shadow`. Un fantôme n'a jamais été
+annoncé ni joué : vingt fantômes perdants pouvaient couper l'annonce
+Telegram (reprise manuelle seulement), vingt fantômes gagnants pouvaient
+masquer vingt pertes réelles.
+
+MESURÉ le 2026-12-13, en lecture seule (fenêtre 20, limite 25 %), drawdown
+roulant avec puis sans fantômes :
+- global 3,2 % → 3,7 % (3 fantômes sur 20) ;
+- americanfootball 5,2 → 7,6 ; basketball 1,9 → 3,8 (15 fantômes sur 20) ;
+  euroleague 2,6 → 5,1 (8 sur 20) ; hockey 2,3 → 2,3 ; soccer 4,6 → 4,9 ;
+  tennis 3,7 → 4,0.
+
+Aucune clé de pause posée, aucun état ne change ce jour-là.
+
+Fait : `.eq("is_shadow", False)` sur les deux requêtes (colonne `NOT NULL
+DEFAULT false`, `sql/migrate_v10_12_signals_shadow.sql`).
+
+NON fait : `DRAWDOWN_WINDOW_N` = 20 et `DRAWDOWN_LIMIT_PCT` = 25 % ne
+bougent pas. Le plus haut drawdown mesuré est 7,6 % : le seuil reste hors
+d'atteinte, et son calibrage (constat 2a de l'audit) n'a pas été traité.
+
+⚠️ Sur un sport surtout fantôme (basket : 15 sur 20), la fenêtre de 20
+RECOMMANDÉS remonte plus loin dans le temps qu'avant.
+⚠️ Un faux client de test doit porter `is_shadow=False` sur ses lignes,
+comme la vraie colonne : sans le champ, le filtre écarte tout (vécu sur la
+fixture de `tests/test_risk_manager.py` pendant le correctif).
+
+Gardien : `tests/test_audit_1212_maths.py::TestDisjoncteurSansFantomes`.
 
 ### Deux paris sur trois naissaient d'un prix soft non relu, et un pari refusé de justesse ne laissait aucune trace (2026-12-01)
 
@@ -774,6 +903,161 @@ empirique et tout backtest qui les ignorerait aurait un biais de survie.
 
 Une source qui « répond » ne porte pas forcément un prix, et une source qui
 échoue ne le fait presque jamais bruyamment.
+
+### Le prix Pinnacle de titan007 entrait dans le bloc 1xbet : un 1X2 composé de deux books (2026-12-13)
+
+Symptôme : aucun visible. Un « nul remboursé » de football sortait avec un
+EV gonflé, étiqueté `soft_book = 1xbet`, à un prix que 1xbet ne proposait
+pas.
+
+Cause : trois faits qui ne se voient qu'ensemble.
+- `odds_api_io._to_match` pose `odds_1xbet = h2h_par_book["1xbet"]` : le
+  MÊME objet en mémoire ;
+- `titan007.fetch_matches` pose `odds_1xbet = soft or sharp`, et ne pose
+  `h2h_par_book` que s'il a un book d'exécution — sans lui, son `odds_1xbet`
+  est un prix Pinnacle ;
+- `harvester._fusionner_h2h`, quand un des deux côtés n'avait pas
+  `h2h_par_book`, prenait le maximum par issue sur `existing["odds_1xbet"]`.
+
+Il modifiait donc le dict partagé : le Pinnacle passait dans le bloc 1xbet
+et `soft_book` restait « 1xbet ». Cas reproduit : EV gonflé d'environ
+2 points (le gardien fixe un DNB à 1,52 au lieu de 1,43).
+Deux variantes du même défaut : odds-api.io sans book d'exécution (repli
+sharp d'exchange) fusionné avec le vrai 1xbet de titan007 — maximum versé
+dans `odds_1xbet` sans bloc, signal à `soft_book` NULL ; et deux replis
+sharp fusionnés — un « prix soft » fabriqué.
+
+MESURÉ le 2026-12-13 — la population À RISQUE, pas les lignes fausses : DNB
+de football, `match_id LIKE 'oai_%'`, depuis le 2026-09-08 : 68 recommandés
+(28 W / 13 L / 24 P, EV moyen 3,01 %, CLV réel 2,22 %) + 23 fantômes, contre
+21 OddsAPI (EV moyen 2,26 %). Seconde variante : `soft_book IS NULL` dans la
+même population, 2 lignes, du 2026-09-08. L'écart d'EV va dans le sens du
+défaut sans le prouver. Les lignes réellement fausses ne sont PAS isolables
+a posteriori : ni le nul Pinnacle ni `_soft_source` ne sont stockés ; il
+faudrait croiser les lignes `SIGNAL` des logs de scan avec les lignes
+`titan007:`. Non fait.
+
+Fait (`core/harvester.py`) : un côté sans `h2h_par_book` n'entre plus jamais
+dans un bloc. Candidat sans bloc : rien n'est fusionné. Existant sans bloc :
+les blocs du candidat REMPLACENT son repli sharp. Les deux en ont : fusion
+book par book, comme avant. Les champs annexes (`odds_pinnacle`, totaux)
+sont toujours recopiés.
+
+Ce que ça change à l'envoi : les DNB de football des matchs vus par les deux
+sources sortent au prix réel de 1xbet, donc avec un EV plus bas ; ceux dont
+tout l'edge venait du mélange ne sortent plus ; plus de signal à `soft_book`
+NULL par cette voie. Le cas inverse (bloc fabriqué) porte maintenant le vrai
+bloc 1xbet de titan007.
+
+NON fait : aucune ligne passée n'est corrigée ni retirée (non isolables, et
+règle 9). Les 68 recommandés restent dans le ledger : toute mesure du DNB de
+football `oai_%` entre le 2026-09-08 et le déploiement de ce correctif porte
+ce doute.
+
+⛔ Un côté sans `h2h_par_book` n'a aucun prix de book d'exécution : son
+`odds_1xbet` est un repli SHARP, il n'entre jamais dans un bloc.
+⚠️ `odds_1xbet` et `h2h_par_book[book]` sont le même dict chez odds-api.io :
+toute écriture « par issue » dans l'un réécrit l'autre.
+⚠️ La fixture de `tests/test_harvester.py` porte désormais `h2h_par_book`,
+comme les vraies sources ; une fixture sans bloc teste le repli sharp, pas
+un book.
+
+Trouvé au passage : un book d'exécution pouvait disparaître de tous les
+blocs sans un mot. `harvester.books_absents()` (dérivé d'`EXECUTION_BOOKS`)
+émet un WARNING « BOOKS | » par récolte non vide. Il apparaîtra à CHAQUE
+scan tant que le slot Bet365 n'est pas reposé ou que l'opérateur n'a pas
+tranché (revue le 2026-12-15, `core/execution_books.py`) : c'est voulu.
+
+Gardiens : `tests/test_audit_1212_sources.py::test_le_pinnacle_de_titan007_n_entre_pas_dans_le_bloc_1xbet`,
+`tests/test_audit_1212_sources.py::test_le_repli_sharp_d_odds_api_io_cede_au_vrai_bloc_de_titan007`,
+`tests/test_audit_1212_sources.py::test_deux_replis_sharp_ne_fabriquent_pas_un_prix_soft`,
+`tests/test_audit_1212_sources.py::test_un_book_absent_est_dit_une_fois_par_recolte`.
+
+### Le nettoyage du pool OddsAPI retirait une clé épuisée comme une clé révoquée (2026-12-13)
+
+Symptôme : aucun relevé. `python scripts/rotate_odds_key.py --prune` est une
+commande manuelle ; le défaut est ce qu'elle aurait écrit.
+
+Cause : `--prune` sortait du pool toute clé que la sonde ne rendait pas
+vivante — à 0 crédit, injoignable au moment de la sonde, en 5xx ou en 429 —
+comme une clé révoquée, et rien n'empêchait d'écrire un pool VIDE dans
+`app_secrets.ODDS_API_KEYS`, donc de couper le scan payant. Or une clé à sec
+revient seule à la recharge du 1er du mois : la retirer, c'est perdre ses
+500 crédits mensuels jusqu'à ce que quelqu'un la repose. Comportement
+d'avant établi par le compte rendu du correctif et par ses gardiens, qui
+échouent sur la version précédente du script.
+
+NON MESURÉ : aucune clé perdue de cette façon n'a été recherchée.
+
+Fait : `a_retirer(status, corps)` (pure) ne retire une clé que sur un
+401/403 qui ne parle ni de crédits ni de quota ; épuisée, injoignable, 5xx
+ou 429, elle est gardée. `_write_pool([])` refuse d'écrire. Rien n'est écrit
+quand aucune clé n'est à retirer.
+
+Même famille, chez odds-api.io : un refus de compte (401/403/429) sur
+`bookmakers/selected` était pris par `_request` pour une panne de lecture,
+et la requête abandonnée sans essayer le compte suivant.
+`selected_bookmakers` appelle maintenant `mark_dead` sur ces statuts ;
+`_request` voit le compte mort et rejoue sur le suivant.
+
+NON fait :
+- la sonde du remplacement de clé UNIQUE (`rotate_odds_key.py <clé>`)
+  accepte toujours une clé à 0 crédit (non demandé) ;
+- HTTP 422 d'OddsAPI : marque toujours la clé morte. Recommandation
+  laissée : lire `error_code` et, sans code de quota, logguer et sauter la
+  ligue au lieu de tuer la clé.
+
+⛔ Une clé ne sort du pool que sur un refus DÉFINITIF. « Épuisée » et
+« injoignable » ne disent rien de la clé.
+
+Gardiens : `tests/test_audit_1212_sources.py::test_seul_un_refus_definitif_retire_une_cle`,
+`tests/test_audit_1212_sources.py::test_prune_garde_une_cle_epuisee_ou_injoignable`,
+`tests/test_audit_1212_sources.py::test_prune_n_ecrit_jamais_un_pool_vide`,
+`tests/test_audit_1212_sources.py::test_un_refus_sur_bookmakers_selected_passe_au_compte_suivant`.
+
+### Sept revues datées affichées dépassées alors qu'elles étaient faites : rien dans le code ne le disait (2026-12-13)
+
+Symptôme : `python scripts/ops.py revues` listait sept revues DÉPASSÉES.
+Toutes avaient été faites — la mémoire de session et les logs le
+montraient — mais aucune n'était consignée dans le code : une revue faite
+était indistinguable d'une revue oubliée, et une liste toujours rouge n'est
+plus lue.
+
+Cause : deux défauts de la première version de `core/revues.py`
+(2026-12-01), consignés dans sa docstring. Les critères de retrait de la
+règle 13 s'écrivent « à relever le … », « retrait le … », « échéance … » :
+aucun de ces mots n'était lu, et la revue LiveScore tennis/hockey du
+2026-12-10 est passée sans que la commande la montre. Et une revue faite
+n'avait aucune forme écrite : son échéance restait « dépassée » à vie.
+
+Fait : la forme « REVUE DU <échéance>, faite le <date> » est reconnue
+(`revues_faites()`) et retire l'échéance de la liste ; le résultat et la
+prochaine date suivent dans le texte. Posée dans `core/smarkets.py`,
+`core/odds_api_io.py`, `core/odds_api.py`, `core/mesure_books.py`,
+`core/score_sources.py` et `run_engine.py`. Résultat le 2026-12-13 : 23
+revues à venir, 0 dépassée.
+
+Revue 365scores, due ce jour et FAITE — MESURÉ le 2026-12-13 sur les logs
+des 253 audits du 13/11 au 13/12 : 7 règlements distincts, tous du 13 au
+15/11, aucun depuis le 16/11 ; 43 WARNING « The read operation timed out »
+sur 40 audits (16 %) ; aucune issue contredite. Décision consignée dans
+`core/score_sources.py` : l'étage RESTE, prochaine revue le 2027-03-13,
+critère « zéro règlement sur la période = l'étage sort ».
+
+NON fait : `FRONTIERE_DECISION_LE = "2026-10-19"`
+(`core/learning_layer.py`) est dépassée et ne porte aucun mot de revue — la
+commande ne la voit pas. Décision laissée à l'opérateur.
+
+⚠️ Une revue se consigne DANS LE CODE, à côté de son critère, le jour où
+elle est faite. La mémoire de session ne compte pas : `ops.py revues` ne lit
+que les `.py` suivis par git, hors tests.
+⚠️ La forme est lue à la lettre (« REVUE DU AAAA-MM-JJ, faite le ») et PAR
+FICHIER : consigner dans un autre module que celui qui porte l'échéance ne
+la ferme pas.
+
+Gardiens : `tests/test_revues.py::TestLecture::test_une_revue_faite_sort_de_la_liste`,
+`tests/test_revues.py::TestLecture::test_les_criteres_de_retrait_de_la_regle_13_sont_lus`,
+`tests/test_revues.py::TestLeDepot::test_une_revue_consignee_faite_nest_plus_listee`.
 
 ### « Tennis toujours pauvre malgré l'ajout de ligues » : les tournois ajoutés étaient écartés AVANT paiement ; la NFL et le hockey sont évalués en entier et n'ont rien à prendre (2026-11-17)
 
@@ -2900,6 +3184,285 @@ endpoint — gardé par `tests/test_odds500.py::TestRobotsTxt`.
 
 
 ## Règlement, CLV, apprentissage
+
+### Onze audits rouges en trente jours étaient de fausses alertes : « stérile » alors que les sources répondaient (2026-12-13)
+
+Symptôme : `audit.yml` en échec et alerte Telegram « Audit stérile — 0 signal
+réglé sur 1 (ou 2) éligibles », à répétition, sans qu'aucune source soit en
+panne.
+
+MESURÉ le 2026-12-13, sur 30 jours : audit.yml 241 succès, 11 échecs, 1
+annulé (scan.yml 857/857, closing_line 999/1000, reports 360/360, ci 43/43).
+Les 11 échecs sont tous « AUDIT STÉRILE — 0 réglé sur 1 (ou 2) éligibles »
+alors que les sources RÉPONDAIENT. Exemple du 2026-12-03 : Sivasspor vs
+Muglaspor « 2 événements correspondent », Bitlis 1916 vs Kasimpasa « ALIAS
+AMBIGU ».
+
+Cause : le contrat de fin (`core/run_contract.verdict_de_fin`) et
+`audit_engine._signaler_audit_sterile` ne connaissaient que « éligibles ≥ 1
+ET 0 réglé ». Une ligne que le règlement REFUSE à raison (deux candidats,
+alias ambigu — il ne devine jamais) était comptée comme une panne de
+sources, et le marqueur `settlement_starved_at` repoussait la purge sans
+motif.
+
+Fait :
+- `score_sources._get_json`, point de passage unique, compte les réponses
+  et les échecs du run (exception réseau ou HTTP, JSON illisible, budget
+  journalier atteint) — `requetes_du_run()`, remis à zéro au début de
+  `audit_engine.run()` ;
+- un seul cas est exempté : au moins UNE réponse, ZÉRO échec, et aucune
+  ligne tombée en exception. Alors ni alerte Telegram, ni marqueur, ni
+  sortie rouge, mais un WARNING « 0 réglé sur N éligible(s) — les sources
+  ont répondu (X réponses, 0 échec) : lignes non réglables par nom, pas une
+  panne » ;
+- `verdict_de_fin` reçoit `settlement_sources_ont_repondu`, False par
+  défaut : dans le doute, la règle reste le rouge ;
+- l'alerte stérile nomme les vraies sources (MLB statsapi, ESPN, LiveScore,
+  365scores, TheSportsDB) — elle accusait encore api-sports, retirée le
+  2026-09-03.
+
+MESURÉ le 2026-12-13 sur les logs des 11 audits : 8 ne portent AUCUN
+WARNING `score_sources[...]` — avec la nouvelle règle ils sortent sans rouge
+ni alerte ; 3 en portent un (TheSportsDB le 24/11 12:30, délai 365scores le
+24/11 02:34, recherche web retirée depuis le 13/11 11:32) et seraient restés
+rouges. Reste rouge tout audit qui cumule « 0 réglé » et un échec de source
+ou une ligne en exception. Or les délais dépassés de 365scores touchent 40
+audits sur 253 (16 %, du 13/11 au 13/12 — entrée « Sept revues datées »,
+section Sources de cotes) : la fausse alerte n'a pas disparu, elle est
+réduite à ce croisement.
+
+NON fait : le match « non réglable par nom » n'est toujours pas réglé — le
+WARNING remplace l'alerte, il ne remplace pas la lecture des noms
+(`python scripts/ops.py noms`, puis table fixe d'alias).
+
+⚠️ Risque résiduel connu : une source qui répond 200 avec une liste VIDE
+compte comme une réponse. Une source muette de cette façon sort verte.
+⚠️ Ne pas élargir l'exemption (« peu d'échecs », « une source sur deux ») :
+un seul échec, et l'audit est stérile. Le rouge d'origine a été payé —
+« 0 settled | 52 skipped » resté vert deux jours, entrée « Un audit stérile
+ALERTE ».
+
+Gardiens : `tests/test_audit_1212_reglement.py::TestLAuditSterileDistingueLesSourcesMuettes`,
+`tests/test_audit_1212_reglement.py::test_le_contrat_ne_sort_vert_que_sur_preuve`,
+`tests/test_audit_1212_reglement.py::test_lalerte_sterile_nomme_les_vraies_sources`.
+
+### La couche d'apprentissage lisait mille lignes de football et croyait lire toute l'époque (2026-12-13)
+
+Symptôme : aucun. Les seuils, plafonds et verdicts du football — APPLIQUÉS
+au scan — étaient calculés sur les mille lignes les plus récentes, pas sur
+l'époque.
+
+Cause : PostgREST rend 1 000 lignes au plus par réponse ; un `.limit()` plus
+grand tronque sans le dire. `learning_layer.compute_and_save` lisait
+`ai_learning_ledger` en une requête, sous un commentaire qui disait le
+contraire. Même plafond, même silence, dans `scripts/weekly_report.py`
+(frontière jouable, bande de cote), `scripts/rank_sports.py` et
+`scripts/calibration_report.py`.
+Second étage du même défaut, trouvé en corrigeant le premier :
+`_dater_par_signal` envoyait tous les identifiants dans un seul `.in_()` —
+plafonné lui aussi à 1 000 lignes, et la liste voyage dans l'URL. Une fois
+la lecture paginée, environ 500 lignes de football seraient restées NON
+datées, donc écartées sans bruit de toute mesure appliquée.
+
+MESURÉ le 2026-12-12 : l'audit lisait 1 000 lignes de football sur 1 494
+depuis l'époque.
+MESURÉ le 2026-12-13, simulation À BLANC de la lecture paginée (écritures
+interceptées) : football 1 533 lignes lues au lieu de 1 000, dont 1 062 en
+zone jouable (log « apprentissage sur 1062/1533 lignes ») et 1 017
+postérieures au 2026-08-27 ; verdict n=921 au lieu de 736 ;
+seuils rendus IDENTIQUES (soccer 1.2, basketball 1.5, hockey 1.5, tennis
+1.5, NFL 1.5, autres 2.0) ; `edge_ceiling_soccer` et
+`edge_ceiling_basketball` = 6.0, déjà en base ; `sport_ranking` identique.
+Rien ne change à l'envoi ce jour-là. Les autres sports sont sous
+1 000 lignes.
+
+Fait : `learning_layer.lire_par_pages(requete, pages_max)` — `.range()`,
+tri `created_at` décroissant puis `id`, requête NEUVE par page, rend
+`(lignes, complète)` ; même procédé que `api/index._ledger_par_pages`.
+`compute_and_save` lit toute l'époque ; la borne `_LECTURE_MAX` (5 000,
+cinq pages) atteinte se dit en ERROR. Datation par lots de 400
+(`_DATATION_LOT`). Rapport du lundi : époque lue par pages
+(`LEDGER_PAGES_MAX` = 20) ; `frontiere_jouable` et `bande_cote` reçoivent
+`tronque=` et écrivent alors « lecture de l'époque tronquée — AUCUNE
+conclusion ». Les deux scripts de classement passent par la même lecture.
+Aucune valeur ni règle de calcul n'a changé.
+
+À RELIRE dans le log du premier audit déployé : n du football gagne plus de
+20 lignes d'un coup, donc `_mouvement_permis` autorise UNE décision de seuil
+football à cet audit-là. La simulation du 13/12 rend le même seuil ; elle
+ne vaut que pour ce jour. Et dans le premier rapport du lundi : la frontière
+jouable devient décidable (232 / 982 lignes en base pour 200 requises, selon
+le compte rendu) et affichera pour la première fois une conclusion.
+
+NON fait : le job hebdo tourne avec la clé anon, qui n'a aucun droit sur
+`signals_archive` (`sql/migrate_v10_11_rls_signals_archive.sql`) : les
+lignes dont le signal est archivé restent non datées et sortent de la
+frontière et de la bande, avec un simple warning — de même désormais pour
+`rank_sports` et `calibration_report`. NON MESURÉ en base ; à régler dans
+le pool de clés (`scripts/ci_env.py`) ou par décision.
+
+⛔ Jamais un `.limit(n)` au-delà de 1 000 sur PostgREST, ni un `.in_()` de
+plus de quelques centaines d'identifiants : paginer (`lire_par_pages`) ou
+lotir, et DIRE quand la borne est atteinte.
+⚠️ Un constructeur PostgREST réutilisé empile ses bornes : une requête
+neuve par page.
+
+Gardiens : `tests/test_audit_1212_apprentissage.py::TestLectureParPages`,
+`tests/test_audit_1212_apprentissage.py::TestDatationParLots`,
+`tests/test_audit_1212_apprentissage.py::TestRapportHebdoTestsPreEnregistres`.
+
+### ESPN : tout statut « terminé » réglait, abandon et forfait compris, et la prolongation du football passait sous un autre nom (2026-12-13)
+
+Symptôme : aucun relevé en base — aucune ligne fausse n'a été recherchée
+(NON MESURÉ). Deux chemins de faux règlement, tous deux par un statut ESPN
+que le code ne lisait pas.
+
+Cause 1 — pas de liste blanche. `score_sources._espn_candidat` réglait toute
+competition `completed` + `state == "post"`. Or un abandon et un forfait de
+tennis portent ces deux drapeaux, avec un vainqueur déclaré.
+MESURÉ le 2026-12-12 sur les scoreboards publics (atp/wta, nhl, nba, nfl,
+ufc, soccer/all, mlb, plusieurs dates) : `STATUS_RETIRED` 45 matchs,
+`STATUS_WALKOVER` 20, tous `completed`/`post`. Ils se réglaient donc, quand
+LiveScore refuse déjà « Ret. » et « W.O. ».
+
+Cause 2 — la prolongation du football sous un nom non prévu.
+`_espn_apres_prolongation` refusait `_AET` et `_PEN` (2026-09-24) ; la liste
+blanche posée pour la cause 1 admet `STATUS_FINAL_OT`, pensé pour les sports
+où la prolongation compte. Or c'est `soccer/all` qui le rend.
+MESURÉ le 2026-12-13 sur 5 dates : soccer/all = FULL_TIME 1000, FINAL_PEN
+22, FINAL_AET 3, FINAL_OT 1, FINAL_2OT 2 ; NBA/NHL/NFL/NCAAF/rugby =
+STATUS_FINAL seul ; tennis ATP/WTA = FINAL + RETIRED 44 + WALKOVER 19. Un
+1X2 de football se règle à 90 minutes : ces 3 matchs sur 1 028 auraient été
+réglés sur le score après prolongation.
+
+Même défaut au dernier étage : TheSportsDB réglait le football sur « AET »
+et « PEN ».
+
+Fait :
+- `_ESPN_TERMINES` = FINAL, FULL_TIME, FINAL_OT (+ FINAL_AET et FINAL_PEN,
+  toujours refusés à part) ; tout autre statut ATTEND ;
+- `_espn_apres_prolongation(statut, sport)` refuse aussi, pour
+  `sport == "soccer"`, tout statut finissant par « OT » ; `_espn_candidat`
+  et `result_from_espn` passent le sport ;
+- `_TSDB_APRES_PROLONGATION` (« aet », « pen ») refusé au football, gardé
+  pour les autres sports.
+
+Ce que ça change : un abandon ou un forfait de tennis ne se règle plus par
+ESPN ; un match de football décidé en prolongation passe à l'étage suivant
+(LiveScore lit le score à 90 minutes) ou attend.
+
+NON fait : aucun chemin « abandon / forfait » dans le règlement. La ligne
+attend puis expire ; un règlement à la main reste une décision opérateur.
+
+⛔ `completed` + `post` ne suffit pas : un statut ESPN absent de
+`_ESPN_TERMINES` ne règle rien. Ajouter un statut = le relever d'abord sur
+les scoreboards, par sport.
+⚠️ `STATUS_FINAL_OT` reste dans la liste blanche pour les autres sports,
+bien qu'aucun n'ait été vu hors football au relevé du 13/12 : c'est
+l'argument `sport` qui protège le football. Ne pas le retirer des appels.
+
+Gardiens : `tests/test_audit_1212_reglement.py::TestESPNStatutsTermines`,
+`tests/test_apprentissage_derive.py::TestEspnProlongation::test_prolongation_refusee_au_football_quel_que_soit_son_nom`,
+`tests/test_apprentissage_derive.py::TestEspnProlongation::test_prolongation_us_non_concernee`,
+`tests/test_audit_1212_reglement.py::TestTheSportsDBProlongation`.
+
+### Un score cherché sans la date du match : la série MLB réglée sur un autre jour, la relance du ledger sur une revanche (2026-12-13)
+
+Symptôme : aucun relevé — aucune ligne fausse n'a été recherchée en base
+(NON MESURÉ ; le baseball est hors saison). Le même défaut à trois
+endroits : un score accepté sur les NOMS seuls, sans vérifier qu'il s'agit
+du match du signal.
+
+1. MLB. `score_sources.result_from_mlb` lisait [jour, lendemain, veille] et
+   rendait au PREMIER jour qui portait un candidat, sans garder `gameDate`.
+   Une série oppose les deux mêmes équipes plusieurs jours de suite : un
+   signal réglé en retard prenait le match du lendemain, un match reporté
+   se réglait sur la veille. Et quand statsapi connaissait le match sans
+   score final, la chaîne continuait : ESPN (fenêtre de 3 jours) ou
+   TheSportsDB réglaient sur un autre match de la série.
+2. Relance des expirés. Le ledger ne porte pas le coup d'envoi ;
+   `relance_expires.relancer` cherchait donc ses lignes SANS date — ESPN
+   lisait les derniers jours, TheSportsDB le dernier résultat de l'équipe.
+   Une revanche récente, ou le match rejoué après un report, pouvait régler
+   un pari vieux de trois mois.
+3. Rattrapage manuel. `scripts/backfill_expired_results.py` appliquait un
+   score de fichier à l'affiche, sans comparer le jour.
+
+MESURÉ pendant l'audit des 12 et 13/12, en base, lecture seule : 33 lignes
+du ledger en `closed`. 26 (du 08-09 au 09-01 : baseball, basket, football)
+n'ont aucune date retrouvable ; les 7 autres en ont une.
+
+Fait :
+- `result_from_mlb` garde `gameDate` et `gamePk`, lit les trois jours EN
+  ENTIER, ne retient que le match au coup d'envoi du signal à 12 h près
+  (`_MLB_ECART_MAX_H` ; sans heure : même jour UTC), exige un candidat
+  unique. S'il connaît le match sans score réglable (reporté, en cours,
+  doubleheader) il rend `{"completed": False}` et `fetch_score` s'ARRÊTE
+  pour le baseball ; `match_time` est transmis par `fetch_score`,
+  `fetch_match_result` et `settle_signal` ;
+- `relance_expires.coups_d_envoi(sb, ids)` relit `match_time` par
+  `signal_id` dans `signals` puis `signals_archive` ; sans date retrouvée
+  la ligne n'est PAS cherchée, et le log de l'audit porte un compteur
+  « sans date ». Les 26 lignes ne seront plus cherchées ; les 7 autres le
+  sont sur leur vraie date ;
+- le rattrapage manuel exige que la date du fichier soit le jour UTC du
+  coup d'envoi ; sinon la ligne est sautée, motif affiché (`autre_date`,
+  `sans_date`).
+
+Ce que ça change : un match MLB reporté ou un doubleheader ne se règle plus
+du tout, ni par statsapi ni par les étages derrière. La lecture MLB passe à
+3 requêtes par date (en cache), sous le budget de 80 par jour.
+
+NON fait, et pourquoi : pas de garde de date sur ESPN ni LiveScore pour les
+autres sports. L'heure du tennis est un « pas avant », avec des reports au
+lendemain : un contrôle par date n'y est pas sûr sans mesure. Deux risques
+restent ouverts — un match d'une autre ligue reporté avec un voisin terminé
+dans la fenêtre de 3 jours ; une ligne MLB que statsapi n'apparie pas par
+le nom et qui tombe sur ESPN.
+
+⛔ Sans date, on ne cherche pas. Un WIN/LOSS faux est définitif, une ligne
+`closed` ne l'est pas.
+⚠️ `{"completed": False}` de statsapi n'est pas « introuvable » : c'est
+« connu, non réglable », et il arrête la chaîne. Ne pas le traiter comme
+`None`.
+
+Gardiens : `tests/test_audit_1212_reglement.py::TestMLBDateDuMatch`,
+`tests/test_audit_1212_reglement.py::TestRelanceDatee`,
+`tests/test_audit_1212_reglement.py::TestRattrapageManuelDate`.
+
+### Une issue UNKNOWN était écrite comme réglée : la ligne ne repassait plus jamais (2026-12-13)
+
+Symptôme : aucun en base — relevé pendant l'audit des 12 et 13/12 : aucune
+ligne UNKNOWN aujourd'hui. Le défaut est ce que la prochaine aurait subi.
+
+Cause : `settlement.settle_signal` écrivait l'issue rendue par
+`determine_outcome` telle quelle. UNKNOWN (camp illisible, total de tennis
+sans décompte des jeux, ligne en quart, libellé sans nombre) partait donc
+en `settled`, signal et ledger. Or `fetch_pending` ne lit que `active` et
+la relance que `expired`/`closed` : une issue « je ne sais pas » devenait
+TERMINALE, contre ce que ce fichier écrit depuis le 2026-09-17 (« il
+restera UNKNOWN puis expirera, au lieu d'être faux »).
+
+Fait : sur UNKNOWN, `settle_signal` rend False sans rien écrire — log
+« SETTLE SKIP | … issue indécidable … ligne laissée en l'état ». La ligne
+reste `active`, puis `expired`/`closed`, et la relance la reprend, au besoin
+avec une autre source.
+
+Même lot — une ligne malade tuait l'audit entier : une exception dans
+`audit_one` (un `xbet_odd` NULL divisé dans la ligne de log) sautait la
+relance, l'apprentissage, Telegram et le contrat de fin, et la ligne restée
+`active` aurait fait tomber chaque audit suivant. Un `try/except` par ligne
+la compte `skipped`, avec un WARNING « AUDIT — signal … sauté » ; une ligne
+en exception interdit l'exemption « les sources ont répondu » (entrée
+« Onze audits rouges »). `xbet_odd` NULL ne lève plus : le signal se règle.
+NON MESURÉ : aucun audit tombé de cette façon n'a été recherché dans les
+logs.
+
+⛔ UNKNOWN n'est pas une issue. Ne jamais l'écrire dans `signals` ni dans le
+ledger : seuls WIN, LOSS et PUSH sont terminaux.
+
+Gardiens : `tests/test_audit_1212_reglement.py::TestUnknownNestPasEcrit`,
+`tests/test_audit_1212_reglement.py::TestUneLigneMaladeNeTuePasLAudit`.
 
 ### Le favori turc est sous-coté : correction de +0,20 logit sur le « nul remboursé » de la Süper Lig (2026-12-01)
 
@@ -5542,6 +6105,75 @@ TestFetchMatchResult::test_no_ai_layer_involved`,
 
 Cinq workflows sur six ont tourné à vide pendant une journée sans produire
 un seul log. C'est le mode de panne le plus coûteux du dépôt.
+
+### Le chien de garde comptait un run annulé comme servi, et un scan standard échoué honorait son créneau (2026-12-13)
+
+Symptôme : un audit annulé n'était pas rattrapé. Le Worker Cloudflare disait
+« audit.yml : frais » ou « créneau honoré » sur un run qui n'avait rien
+fait.
+
+Cause (`scripts/cloudflare_watchdog_worker.js`) :
+- FRAÎCHEUR : l'âge d'un workflow se lisait sur `workflow_runs[0]`, quelle
+  que soit sa conclusion. Or le verrou `concurrency` de scan.yml et
+  d'audit.yml ne garde qu'UN run en attente par groupe : un troisième
+  arrivant ANNULE le run en attente, sans qu'il ait créé un seul job. Ce
+  run annulé rendait `audit.yml` « frais » pendant 190 min ;
+- CRÉNEAUX : tout run nommé « Scan standard » créé après l'heure due
+  honorait le créneau — échoué ou annulé compris. Un scan standard tombé
+  n'était pas rattrapé.
+
+Relevé consigné dans l'en-tête du Worker : audit du 2026-12-08 21:10
+annulé à 21:12 par un cron de scan.yml, audit suivant 356 min plus tard
+(l'écart n'a pas été recalculé pour cette entrée). MESURÉ le 2026-12-13 sur
+30 jours : 1 run d'audit annulé, celui du 12-08 21:10 (run 48162083462),
+pour 241 succès et 11 échecs. Le nombre de scans standard
+échoués non rattrapés n'a pas été mesuré (scan.yml : 857/857 sur la même
+période).
+
+Fait :
+- `compte(run)` : un run `cancelled` ne compte nulle part. La fraîcheur lit
+  `per_page=10` et prend le dernier run qui compte (`.find(compte)`), à la
+  lecture comme à la relecture ;
+- `sertLeCreneau` : seul un run en cours ou RÉUSSI honore un créneau ;
+- deux garde-fous de dépense. RÉSERVE de 20 min (`RECLAMATION_MIN`, égal à
+  `SLOT_CLAIM_TTL_MIN` de `scripts/ci_scan_mode.py`) : un standard terminé
+  sans succès réserve son créneau 20 min après sa fin — sans elle, un
+  rattrapage parti pendant la réclamation se dégraderait en `reprice`
+  gratuit, toujours nommé « Scan standard », et honorerait le créneau sans
+  l'avoir servi. BORNE de 2 essais échoués par créneau (`ECHECS_MAX`) : un
+  moteur cassé n'est pas relancé en scan payant toutes les 30 min jusqu'au
+  créneau suivant ;
+- le commentaire de scan.yml qui promettait « on met en file » est corrigé.
+
+Vérifié hors production : `node --check`, puis le Worker exécuté sous Node
+contre une fausse API GitHub, 8 scénarios conformes ; le Worker de HEAD
+échoue au même harnais.
+
+⚠️ NON DÉPLOYÉ au moment d'écrire : tant que l'opérateur n'a pas lancé
+`python scripts/deploy_watchdog_worker.py` (contrôle : `python
+scripts/ops.py watchdog`), la production tourne sur l'ancien Worker.
+Une fois déployé : un Scan standard échoué ou annulé est rattrapé en
+STANDARD — donc en scan payant — une seule fois, 20 à 30 min après son
+échec ; un audit, un reprice ou une clôture annulés le sont au passage
+suivant.
+
+NON fait, à dessein : un run ÉCHOUÉ compte toujours pour la fraîcheur — un
+audit stérile ne doit pas boucler. Laissés à l'opérateur : `stale_min` de
+l'audit (190, soit un audit toutes les 3 h 12 qui dérivent), le filet de
+l'hebdo (`reports.yml` n'a ni run-name ni créneau), la séparation de l'audit
+et des scans dans le verrou `predator-signals-write`. Risque résiduel : un
+audit et un standard redispatchés peuvent s'annuler l'un l'autre tant qu'un
+long scan tient le verrou — borné par la durée du scan (moins de 10 min).
+
+⛔ `RECLAMATION_MIN` (Worker) et `SLOT_CLAIM_TTL_MIN` (ci_scan_mode.py) sont
+la MÊME durée, tenue en deux langages : changer l'une sans l'autre rouvre
+le créneau honoré sans être servi.
+⚠️ Ne pas relever `ECHECS_MAX` pour « insister » : chaque essai est un scan
+payant.
+
+Gardiens : `tests/test_audit_1212_ci.py::TestRunsQuiNeComptentPas`,
+`tests/test_audit_1212_ci.py::test_le_worker_execute_contre_une_api_simulee`
+(sauté quand node est absent).
 
 ### Le cache pip évincé : tous les jobs en rouge, travail fait (2026-11-01)
 

@@ -10,8 +10,21 @@ avec la sienne, et rien ne les donnait d'un coup d'œil.
 
 La liste est DÉRIVÉE du code (règle 6 : jamais tenue à la main). Une date
 compte quand elle suit de près un mot de revue sur la même ligne :
-« revue », « REVUE_LE = », « ou au », « relire le ». Une date sans année, ou
-loin de son mot, n'est pas vue : écrire « REVUE le AAAA-MM-JJ ».
+« revue », « REVUE_LE = », « ou au », « relire le », « relever le »,
+« retrait le », « échéance ». Une date sans année, ou loin de son mot (ou à
+la ligne suivante), n'est pas vue : écrire « REVUE le AAAA-MM-JJ ».
+
+2026-12-12 — DEUX DÉFAUTS de la première version, trouvés à l'audit général.
+  1. Les critères de retrait de la règle 13 s'écrivent « à relever le … » et
+     « retrait le … » : aucun n'était vu. La revue LiveScore tennis/hockey du
+     2026-12-10 est passée sans que la commande la montre, comme celles du
+     2026-10-27 (NFL par odds-api.io), du 2026-10-24 (seconde page NFL) et du
+     2026-10-13 (outsider) ; le retrait en lot des ligues en essai
+     (2026-12-31) n'apparaissait pas non plus.
+  2. Une revue FAITE restait affichée « dépassée » à vie (quatre le 12-12),
+     et une liste d'alertes toujours rouge n'est plus lue. Une revue faite
+     s'écrit « REVUE DU <échéance>, faite le <date> » : l'échéance sort alors
+     de la liste — le résultat et la prochaine date suivent dans le texte.
 
 Lecture seule, aucun réseau. `python scripts/ops.py revues`.
 """
@@ -23,7 +36,10 @@ from datetime import date
 from pathlib import Path
 
 # Un mot de revue, puis au plus 40 caractères sans chiffre, puis la date.
-_MOTIF = re.compile(r"(?i)(revue|relire\s+le|ou\s+au)[^0-9\n]{0,40}?(20\d\d-\d\d-\d\d)")
+_MOTIF = re.compile(r"(?i)(revue|relire\s+le|relever\s+le|retrait\s+le|échéance|ou\s+au)"
+                    r"[^0-9\n]{0,40}?(20\d\d-\d\d-\d\d)")
+# « REVUE DU 2026-10-19, faite le 2026-12-01 » : l'échéance du 10-19 est close.
+_FAITE = re.compile(r"(?i)revue\s+du\s+(20\d\d-\d\d-\d\d)\s*,\s*faite\s+le")
 
 
 def dates_de_revue(texte: str) -> list[tuple[date, int, str]]:
@@ -37,6 +53,18 @@ def dates_de_revue(texte: str) -> list[tuple[date, int, str]]:
             except ValueError:
                 continue
             out.append((d, no, ligne.strip(" #\t")))
+    return out
+
+
+def revues_faites(texte: str) -> set[date]:
+    """Les échéances qu'un texte source consigne comme FAITES (« REVUE DU
+    <échéance>, faite le <date> »). Pur."""
+    out = set()
+    for m in _FAITE.finditer(texte):
+        try:
+            out.add(date.fromisoformat(m.group(1)))
+        except ValueError:
+            continue
     return out
 
 
@@ -55,7 +83,8 @@ def fichiers_du_depot(racine: Path) -> list[Path]:
 def revues_du_depot(racine: Path) -> list[dict]:
     """Toutes les dates de revue du dépôt, de la plus ancienne à la plus
     lointaine : {date, fichier, ligne, texte}. Une même date citée deux fois
-    dans un fichier ne sort qu'une fois (la première)."""
+    dans un fichier ne sort qu'une fois (la première) ; une échéance que le
+    fichier consigne comme faite (`revues_faites`) ne sort plus."""
     vues, out = set(), []
     for chemin in fichiers_du_depot(racine):
         try:
@@ -63,8 +92,9 @@ def revues_du_depot(racine: Path) -> list[dict]:
         except (OSError, UnicodeDecodeError):
             continue
         rel = str(chemin.relative_to(racine))
+        faites = revues_faites(texte)
         for d, no, ligne in dates_de_revue(texte):
-            if (rel, d) in vues:
+            if d in faites or (rel, d) in vues:
                 continue
             vues.add((rel, d))
             out.append({"date": d, "fichier": rel, "ligne": no, "texte": ligne})

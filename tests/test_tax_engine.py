@@ -193,7 +193,7 @@ class TestSuggestSystem:
 
     def test_stake_never_exceeds_the_dashboard_kelly_pct_ceiling(self):
         # Sizing-base unification (2026-07-11, operator decision: dashboard
-        # is canonical — see core/risk_manager.py's module docstring). Two
+        # is canonical — see suggest_system()'s docstring). Two
         # legs whose combined bet is comfortably tax-viable and whose
         # UNCAPPED tax-engine-optimal stake would be well above the sum of
         # their own persisted kelly_pct (each leg's dashboard-displayed

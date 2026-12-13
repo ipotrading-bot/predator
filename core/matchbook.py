@@ -3,11 +3,10 @@ core/matchbook.py — Matchbook Exchange : prix SHARP, sans clé, sans compte.
 
 CE QUE ÇA RÉSOUT
 ----------------
-Le pipeline sait trouver des prix SOFT (api-sports, LineFeed) mais le côté
-SHARP — celui qui donne la probabilité vraie par dévigorisation — ne venait
-que d'OddsAPI/Pinnacle, de Betfair, ou d'une estimation par IA. Résultat :
-OddsAPI à sec = plus aucun signal, quelle que soit l'abondance des prix soft
-(incident du 10→20 août 2026, dix jours à zéro).
+Sans exchange, le côté SHARP — celui qui donne la probabilité vraie par
+dévigorisation — ne vient que d'OddsAPI/Pinnacle et de titan007 (football) :
+OddsAPI à sec = plus aucun signal ailleurs, quelle que soit l'abondance des
+prix soft (incident du 10→20 août 2026, dix jours à zéro).
 
 Matchbook est un EXCHANGE : le back et le lay encadrent la probabilité vraie,
 et le milieu des deux donne une marge d'environ 0,1 % — meilleur que Pinnacle
@@ -92,7 +91,7 @@ _WINNER_MARKETS = ("one_x_two", "match_odds", "money_line", "moneyline")
 
 
 def norm_key(home: str, away: str) -> str:
-    """Clé de rapprochement — identique à celle de fetch_betfair_prices()."""
+    """Clé de rapprochement — la même pour tous les exchanges (Smarkets)."""
     return f"{home.lower().strip()}_{away.lower().strip()}"
 
 
@@ -387,8 +386,8 @@ def fetch_matchbook_prices(sports: list | None = None, hours_ahead: int = 24) ->
     Prix sharp d'exchange pour les matchs à venir.
 
     Returns {norm_key: {"match","home","away","1","X","2","_source"}} —
-    même forme que core/harvester.py::fetch_betfair_prices(), pour se
-    brancher sur le même chemin d'enrichissement dans run_engine.py.
+    la forme commune des exchanges (Smarkets la partage), lue par le chemin
+    d'enrichissement de run_engine.py.
     Rend {} sur toute panne : cette source est un bonus, jamais un point
     de défaillance.
     """
@@ -420,8 +419,8 @@ def fetch_matchbook_prices(sports: list | None = None, hours_ahead: int = 24) ->
             log.warning("Matchbook injoignable (%s) — source ignorée", e)
             break
         if r.status_code in (401, 403, 451):
-            # Le cas redouté : géoblocage depuis un runner US (Betfair fait
-            # pareil). À constater ici plutôt qu'à deviner.
+            # Le cas redouté : géoblocage depuis un runner US. À constater
+            # ici plutôt qu'à deviner.
             log.warning("Matchbook: HTTP %d — probable géoblocage depuis cette IP "
                         "(les runners GitHub sont en zone US)", r.status_code)
             return {}
@@ -433,7 +432,11 @@ def fetch_matchbook_prices(sports: list | None = None, hours_ahead: int = 24) ->
         except Exception as e:
             log.warning("Matchbook: réponse illisible (%s)", e)
             break
-        batch = body.get("events") or []
+        if not isinstance(body, dict):
+            log.warning("Matchbook: réponse inattendue (%s au lieu d'un objet) — page %d "
+                        "ignorée", type(body).__name__, page + 1)
+            break
+        batch = [e for e in (body.get("events") or []) if isinstance(e, dict)]
         events.extend(batch)
         try:
             total = int(body.get("total", 0))

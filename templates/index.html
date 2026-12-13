@@ -44,7 +44,7 @@
      de carte : compter aussi les VALUE affichait « 2 top » au-dessus d'une
      seule carte TOP VALEUR (2026-09-09). #}
   {% set elites = signals | selectattr('risk_flag', 'equalto', 'HIGH_VALUE') | list %}
-  {% set edges  = signals | map(attribute='edge_pct') | list %}
+  {% set edges  = signals | map(attribute='edge_pct') | select('number') | list %}
   <div class="nav-mid">
     <span class="ns" title="Matchs affichés"><b class="b">{{ groups|length }}</b> matchs</span>
     <span class="nd">·</span>
@@ -179,9 +179,10 @@
           {% endif %}
         </div>
         <div class="leg-l2">
-          <span class="sig-odd">@ {{ "%.2f"|format(s.xbet_odd) }}{% if s.soft_book %} <span class="sig-book" title="Book qui cote ce prix{% if s.hors_ref %} — pas jouable chez {{ execution_book }} (ligne absente ou prix insuffisant){% elif s.soft_book != execution_book %} — meilleur prix, le match existe chez {{ execution_book }}{% endif %}">{{ s.soft_book }}{% if s.hors_ref %}<i class="ic ic-warn sig-hors"></i>{% endif %}</span>{% endif %}{% if s.bande_cote %}<i class="ic ic-cible sig-bande" role="img" aria-label="Tranche de cote 1,50-1,75" title="Tranche de cote 1,50-1,75 : proposée même sous T-2h (décision du 27/09), non démontrée"></i>{% endif %}{% if s.wiz %}<span class="wz-dot wz-{{ s.wiz }}" role="img" aria-label="Wiz {{ s.wiz }}" title="Wiz {{ s.wiz }}{% if s.wiz_titre %} · {{ s.wiz_titre }}{% endif %}"></span>{% endif %}</span>
-          <span class="sig-edge {% if is_suspect %}e-sus{% elif s.edge_pct >= 5 %}e-high{% elif s.edge_pct >= 2.5 %}e-mid{% else %}e-low{% endif %}">
-            +{{ "%.1f"|format(s.edge_pct) }}%
+          <span class="sig-odd">@ {% if s.xbet_odd is not none %}{{ "%.2f"|format(s.xbet_odd) }}{% else %}—{% endif %}{% if s.soft_book %} <span class="sig-book" title="Book qui cote ce prix{% if s.hors_ref %} — pas jouable chez {{ execution_book }} (ligne absente ou prix insuffisant){% elif s.soft_book != execution_book %} — meilleur prix, le match existe chez {{ execution_book }}{% endif %}">{{ s.soft_book }}{% if s.hors_ref %}<i class="ic ic-warn sig-hors"></i>{% endif %}</span>{% endif %}{% if s.bande_cote %}<i class="ic ic-cible sig-bande" role="img" aria-label="Tranche de cote 1,50-1,75" title="Tranche de cote 1,50-1,75 : proposée même sous T-2h (décision du 27/09), non démontrée"></i>{% endif %}{% if s.wiz %}<span class="wz-dot wz-{{ s.wiz }}" role="img" aria-label="Wiz {{ s.wiz }}" title="Wiz {{ s.wiz }}{% if s.wiz_titre %} · {{ s.wiz_titre }}{% endif %}"></span>{% endif %}</span>
+          {% set edge = s.edge_pct %}
+          <span class="sig-edge {% if is_suspect %}e-sus{% elif edge is none %}e-low{% elif edge >= 5 %}e-high{% elif edge >= 2.5 %}e-mid{% else %}e-low{% endif %}">
+            {% if edge is not none %}+{{ "%.1f"|format(edge) }}%{% else %}—{% endif %}
           </span>
           <span class="sig-cta"><i class="ic ic-chev"></i></span>
         </div>
@@ -270,9 +271,7 @@
     <span class="m-sources-lbl">Sources sharps</span>
     <span class="sig-srcs" id="m-srcs-dots">
       <span class="src-dot" data-s="pinnacle" title="Pinnacle">P</span>
-      <span class="src-dot" data-s="circa" title="Circa">C</span>
-      <span class="src-dot" data-s="cris" title="CRIS">R</span>
-      <span class="src-dot" data-s="isn" title="ISN">I</span>
+      <span class="src-dot" data-s="exchange" title="Exchange (Matchbook, Smarkets)">E</span>
     </span>
     <span class="cscore" id="m-cscore" title="Consensus Score : accord entre bookmakers sharps (0-100)"></span>
   </div>
@@ -366,7 +365,7 @@ function _sigDay(iso){
 
 function _buildSportChips(){
   const sports = [...new Set(SIGNALS.map(s=>s.sport).filter(Boolean))];
-  sports.sort((a,b)=>(_SPORT_ORDER[a]??15)-(_SPORT_ORDER[b]??15));
+  sports.sort((a,b)=>(_SPORT_ORDER[a]??99)-(_SPORT_ORDER[b]??99));
   const container=document.getElementById('sport-chips');
   container.innerHTML='';
   sports.forEach(sp=>{
@@ -455,7 +454,6 @@ function applyFilters(){
     // Un signal sans match_time reste visible — même règle qu'au serveur : on
     // ne peut pas prouver qu'il est hors fenêtre, on ne le cache donc pas.
     if(_day==='24h') return !ts || new Date(ts) <= now + _WINDOW_H*3600*1000;
-    if(_day!=='all' && _sigDay(ts)!==_day) return false;
     return true;
   });
 
@@ -467,15 +465,13 @@ function applyFilters(){
   }).length : 0;
 
   // Sort
-  if(_sort==='edge'){
-    visible.sort((a,b)=>parseFloat(b.dataset.edge)-parseFloat(a.dataset.edge));
-  } else if(_sort==='time'){
+  if(_sort==='time'){
     visible.sort((a,b)=>(a.dataset.matchtime||'9999').localeCompare(b.dataset.matchtime||'9999'));
   } else if(_sort==='quality'){
     visible.sort((a,b)=>parseInt(a.dataset.quality)-parseInt(b.dataset.quality)||parseFloat(b.dataset.edge)-parseFloat(a.dataset.edge));
   } else { // sport
     visible.sort((a,b)=>{
-      const sa=_SPORT_ORDER[a.dataset.sport]??15, sb=_SPORT_ORDER[b.dataset.sport]??15;
+      const sa=_SPORT_ORDER[a.dataset.sport]??99, sb=_SPORT_ORDER[b.dataset.sport]??99;
       return sa!==sb ? sa-sb : parseFloat(b.dataset.edge)-parseFloat(a.dataset.edge);
     });
   }
@@ -569,26 +565,31 @@ if(document.getElementById('signals-list')){
 }
 
 
-function _mkt(m,sp){
-  if(!m) return 'Handicap / Total';
-  if(m.includes('AH'))  return 'Asian Handicap → 0 (Draw No Bet)';
-  if(m.includes('ML'))  return 'Résultat → Moneyline';
-  if(m.includes('Over'))  return 'Totaux → Over';
-  if(m.includes('Under')) return 'Totaux → Under';
-  if(m.includes('PS'))    return 'Handicap → Point Spread';
-  return m;
-}
-
-function _exp(m,sp){
-  if(!m) return '';
-  if(m.includes('AH'))    return 'AH 0.0 : victoire → gagné · nul → remboursé';
-  if(sp==='basketball')   return 'Moneyline : victoire directe de l\'équipe';
-  if(sp==='tennis')       return 'Moneyline : victoire directe du joueur';
-  if(m.includes('Over'))  return 'Over : total dépasse la ligne';
-  if(m.includes('Under')) return 'Under : total inférieur à la ligne';
-  if(m.includes('PS'))    return 'Spread : victoire avec marge de handicap';
+// Type de marché décidé sur `market_key` (h2h / totals_* / spreads_*), comme
+// les cartes : le libellé trompait (« TEN Over 22.5 » expliqué en Moneyline,
+// « MLB » contient « ML »). Sans clé, le libellé lu mot à mot.
+function _kind(s){
+  const k=s.market_key||'', m=s.market||'';
+  const under=/\bUnder\b/.test(m+' '+(s.selection_name||''))||k.endsWith('_under');
+  if(k==='h2h') return s.sport==='soccer'?'dnb':'ml';
+  if(k.startsWith('totals')) return under?'under':'over';
+  if(k.startsWith('spreads')) return 'spread';
+  if(k) return '';
+  if(/\bAH\b/.test(m))    return 'dnb';
+  if(/\bOver\b/.test(m))  return 'over';
+  if(/\bUnder\b/.test(m)) return 'under';
+  if(/\bPS\b/.test(m))    return 'spread';
+  if(/\bML$/.test(m))      return 'ml';
   return '';
 }
+const _KIND_MKT={dnb:'Asian Handicap → 0 (Draw No Bet)',ml:'Résultat → Moneyline',
+  over:'Totaux → Over',under:'Totaux → Under',spread:'Handicap → Point Spread'};
+const _KIND_EXP={dnb:'AH 0.0 : victoire → gagné · nul → remboursé',
+  ml:'Moneyline : victoire directe, sans handicap',
+  over:'Over : total dépasse la ligne',under:'Under : total inférieur à la ligne',
+  spread:'Spread : victoire avec marge de handicap'};
+function _mkt(s){ return _KIND_MKT[_kind(s)]||s.market||'—'; }
+function _exp(s){ return _KIND_EXP[_kind(s)]||''; }
 
 function openModal(idx){
   const s=SIGNALS[idx]; if(!s) return;
@@ -618,7 +619,7 @@ function openModal(idx){
   document.getElementById('m-cd').textContent    = cd?'· dans '+cd:'';
   document.getElementById('m-team').textContent  = team;
   document.getElementById('m-mkt').textContent   = (s.market||'—')+'  ·  @ '+(s.xbet_odd||0).toFixed(2);
-  document.getElementById('m-exp').textContent   = _exp(s.market,s.sport);
+  document.getElementById('m-exp').textContent   = _exp(s);
 
   const ss=s.sharp_sources||{};
   const hasCS = s.consensus_score!==null && s.consensus_score!==undefined && s.consensus_score!=='';
@@ -633,7 +634,7 @@ function openModal(idx){
   } else { csEl.style.display='none'; }
 
   document.getElementById('s-match').textContent  = s.match;
-  document.getElementById('s-market').textContent = _mkt(s.market,s.sport);
+  document.getElementById('s-market').textContent = _mkt(s);
   document.getElementById('s-team').textContent   = team;
   document.getElementById('s-cote').textContent   = (s.xbet_odd||0).toFixed(2);
   document.getElementById('s-pin').textContent    = s.pinnacle_price?s.pinnacle_price.toFixed(2):'—';
@@ -742,10 +743,10 @@ async function triggerScan(){
     const data=await r.json().catch(()=>({}));
     if(r.ok){
       unlock(btn); unlock(fab);
-      showToast('✓ Scan demandé — résultats sous 30 min max','ok',6000);
+      showToast('✓ Scan demandé — résultats sous 1 h','ok',6000);
     } else {
       unlock(btn); unlock(fab);
-      const msg=data.error||'Erreur '+r.status;
+      const msg=data.error||data.message||'Erreur '+r.status;
       showToast('✗ '+msg,'err',6000);
     }
   } catch(e){

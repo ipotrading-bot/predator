@@ -25,6 +25,15 @@ on:
       - 'requirements.txt'
       - 'requirements-dev.txt'
       - 'vercel.json'
+      # Fichier de DÉPLOIEMENT (règle 4) : sa retouche doit repasser la suite
+      # et redéployer.
+      - '.python-version'
+      # Gardés par des tests sans être du Python : le Worker
+      # (tests/test_watchdog_worker.py), la configuration Claude et le pont
+      # MCP (tests/test_claude_config.py).
+      - 'scripts/cloudflare_watchdog_worker.js'
+      - '.claude/**'
+      - '.mcp.json'
       # La CI se teste elle-même : tests/test_ci_env lit scan.yml pour
       # vérifier que chaque cron a sa ligne dans CRON_MODES, et
       # tests/test_workflow_secrets lit workflows ET actions. Sans ce

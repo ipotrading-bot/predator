@@ -37,6 +37,28 @@ class TestLecture:
                  "# mesuré le 2026-09-21, revue le 2026-10-19\n")
         assert [d.isoformat() for d, _, _ in revues.dates_de_revue(texte)] == ["2026-10-19"]
 
+    def test_les_criteres_de_retrait_de_la_regle_13_sont_lus(self):
+        """2026-12-12 : « à relever le », « retrait le » et « échéance »
+        n'étaient pas des mots de revue. La revue LiveScore du 12-10 est
+        passée sans que la commande la montre."""
+        texte = "\n".join([
+            "CRITÈRE DE RETRAIT (règle 13) — à relever le 2026-09-22",           # 1
+            '"2026-09-22, ~5.4 créd/j — retrait le 2026-12-31 si < 20 %"',        # 2
+            "cartes (échéance 2026-10-13) : part des lignes",                     # 3
+            "Lecture : `ops.py candidats`. Échéance : 2026-10-30",                # 4
+            "# relevé le 2026-09-08, sans authentification",                      # un constat, pas une échéance
+        ])
+        vus = [(d.isoformat(), no) for d, no, _ in revues.dates_de_revue(texte)]
+        assert vus == [("2026-09-22", 1), ("2026-12-31", 2), ("2026-10-13", 3), ("2026-10-30", 4)]
+
+    def test_une_revue_faite_sort_de_la_liste(self):
+        texte = ("# CRITÈRE DE RETRAIT DATÉ — revue le 2026-10-19\n"
+                 "# REVUE DU 2026-10-19, faite le 2026-12-01 — RESTE.\n"
+                 "# Prochaine revue le 2027-03-01, même critère.\n")
+        assert revues.revues_faites(texte) == {date(2026, 10, 19)}
+        # la date d'exécution (12-01) n'est ni une échéance ni une revue faite
+        assert date(2026, 12, 1) not in {d for d, _, _ in revues.dates_de_revue(texte)}
+
     def test_une_date_illisible_est_ignoree(self):
         assert revues.dates_de_revue("# REVUE le 2026-13-40") == []
 
@@ -58,6 +80,22 @@ class TestLeDepot:
                         ("core/constants.py", "2026-12-22"), ("core/marche_ligues.py", "2027-01-31")):
             assert attendu in vues, attendu
         assert liste == sorted(liste, key=lambda r: (r["date"], r["fichier"], r["ligne"]))
+
+    def test_le_retrait_en_lot_des_ligues_en_essai_est_liste(self):
+        """Le 2026-12-31 des ligues en essai n'existe que sous la forme
+        « retrait le » : invisible jusqu'au 2026-12-12."""
+        from core.odds_api import LIGUES_EN_ESSAI
+        echeances = {r["date"].isoformat() for r in revues.revues_du_depot(RACINE)
+                     if r["fichier"] == "core/odds_api.py"}
+        for cle, fiche in LIGUES_EN_ESSAI.items():
+            m = revues._MOTIF.search(fiche)
+            assert m and m.group(2) in echeances, cle
+
+    def test_une_revue_consignee_faite_nest_plus_listee(self):
+        """`run_engine.py` porte l'échéance du 2026-10-19 ET sa consignation
+        (« REVUE DU 2026-10-19, faite le 2026-12-01 ») : elle ne sort plus."""
+        liste = revues.revues_du_depot(RACINE)
+        assert ("run_engine.py", "2026-10-19") not in {(r["fichier"], r["date"].isoformat()) for r in liste}
 
     def test_les_tests_ne_sont_pas_lus(self):
         assert not any(r["fichier"].startswith("tests/") for r in revues.revues_du_depot(RACINE))

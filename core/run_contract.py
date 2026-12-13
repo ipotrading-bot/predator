@@ -49,7 +49,8 @@ def verdict_de_fin(*,
                    signaux_emis: int = 0,
                    signaux_persistes: int = 0,
                    settlement_eligible: int = 0,
-                   settlement_regles: int = 0) -> str | None:
+                   settlement_regles: int = 0,
+                   settlement_sources_ont_repondu: bool = False) -> str | None:
     """
     Le motif d'échec du run, ou None s'il est légitimement vert.
 
@@ -61,6 +62,12 @@ def verdict_de_fin(*,
     seul ne prouve rien (un créneau creux existe) ; « 0 match ALORS QUE des
     sources ont répondu » prouve que le pipeline a perdu ce qu'on lui a donné.
     De même « 0 signal » est normal, « 0 PERSISTÉ sur N émis » ne l'est pas.
+
+    `settlement_sources_ont_repondu` : PREUVE, posée par l'audit, que les
+    sources de scores ont toutes répondu pendant le run (au moins une
+    réponse, zéro échec). « 0 réglé » n'est alors pas une panne mais des
+    lignes non réglables (nom ambigu, match pas terminé) : pas d'échec. Par
+    défaut False — dans le doute, la troisième condition s'applique.
     """
     if sources_joignables and matches_vus == 0:
         return ("des sources ont répondu mais AUCUN match n'en est sorti — "
@@ -68,7 +75,8 @@ def verdict_de_fin(*,
     if signaux_emis >= 1 and signaux_persistes == 0:
         return (f"{signaux_emis} signal(s) émis, AUCUN persisté — "
                 f"ils n'existeront pour aucun règlement ni apprentissage")
-    if settlement_eligible >= 1 and settlement_regles == 0:
+    if (settlement_eligible >= 1 and settlement_regles == 0
+            and not settlement_sources_ont_repondu):
         return (f"{settlement_eligible} règlement(s) éligible(s), AUCUN abouti — "
                 f"l'échantillon ne grandit pas et les signaux vont expirer")
     return None

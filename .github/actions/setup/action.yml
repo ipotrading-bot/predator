@@ -4,7 +4,7 @@ description: >-
   hash des deux fichiers de dépendances : pip n'est relancé que quand l'un
   d'eux change), puis préflight
   des secrets du pool via scripts/ci_env.py — l'unique source de vérité des
-  clés par job, dérivée du registre IA. Le checkout reste dans l'appelant :
+  clés par job. Le checkout reste dans l'appelant :
   une action locale ne peut pas tourner avant que le dépôt soit présent.
 
   Le step appelant DOIT poser le bloc `env:` d'AMORÇAGE de son pool (Supabase
@@ -19,7 +19,7 @@ inputs:
   pool:
     description: >-
       Pool de secrets à vérifier — scan | closing | settlement | reprice |
-      readonly | backfill | wiz (voir scripts/ci_env.py). 'none' → pas de préflight
+      readonly | wiz (voir scripts/ci_env.py). 'none' → pas de préflight
       (CI de tests, aucun secret).
     default: 'none'
   fast-install:
@@ -69,10 +69,10 @@ runs:
 
     # PRÉFLIGHT D'AMORÇAGE SEULEMENT (C5, 2026-08-27). Ce step ne reçoit plus
     # que les clés Supabase : `pip install` ci-dessus exécute le code de
-    # dizaines de paquets tiers, et il n'a rien à faire avec les clés IA, de
-    # cotes, de Telegram dans son environnement. Le préflight
-    # COMPLET — empreinte Groq, pool Groq, sources de repli — tourne dans le
-    # step qui travaille, seul à porter le pool entier.
+    # dizaines de paquets tiers, et il n'a rien à faire avec les clés de
+    # cotes ou de Telegram dans son environnement. Le préflight COMPLET
+    # (sources de repli) tourne dans le step qui travaille, seul à porter le
+    # pool entier.
     - name: Préflight d'amorçage (pool ${{ inputs.pool }})
       if: inputs.pool != 'none'
       shell: bash

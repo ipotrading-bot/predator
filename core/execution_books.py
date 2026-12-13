@@ -257,9 +257,16 @@ def retirer_temps_reglementaire(bloc: dict | None, marche: str,
 # totaux Bet365 08/09→23/10 = 26–17, +5,51 u, CLV +4,2 % (+6,8 % sur les
 # Over depuis le 27/09) — le meilleur CLV du système. Les handicaps gardent
 # la référence d'abord : Bet365 hors totaux = 24–23, −3,80 u.
-# CRITÈRE DE RETRAIT, daté : au 2026-12-15, ou dès 30 totaux Bet365 réglés
-# émis APRÈS le 2026-10-23, un CLV moyen négatif sur ces lignes ramène les
+# CRITÈRE DE RETRAIT — REVUE le 2026-12-15 (ou avant, dès 30 lignes).
+# Lignes : `ai_learning_ledger`, soft_book = 'bet365', market_key LIKE
+# 'totals%', réglées, émises APRÈS le 2026-10-23, CLV observé seul
+# (`clv_pct_real` non NULL — règle 14). Un CLV moyen négatif ramène les
 # totaux à la référence d'abord (retirer "totals" de cet ensemble).
+# ⚠ Bet365 n'est plus servi depuis le 2026-10-27 (dernier signal le 10-26,
+# slot absent du compte odds-api.io ; avertissement « BOOKS | » de
+# core/harvester à chaque scan) : moins de 30 lignes à la date = critère non
+# mesurable. L'opérateur tranche alors : reposer le slot
+# (scripts/odds_api_io_books.py) et repousser la revue, ou acter.
 # Gardien : tests/test_book_prefere.py.
 MEILLEUR_PRIX_MARCHES = frozenset({"totals"})
 

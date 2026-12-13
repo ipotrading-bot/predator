@@ -2,9 +2,10 @@
 api/index.py — dashboard PREDATOR (Flask, déployé sur Vercel, LECTURE SEULE).
 
 Pages   : /            signaux actifs encore jouables
-          /ledger      bilan CLV
-          /audit       distribution d'alpha par sport
+          /ledger      bilan CLV (hors menus)
+          /audit       distribution d'alpha par sport (hors menus)
           /performance WIN/LOSS/PUSH (ai_learning_ledger)
+          /wiz         avis indépendant de Wiz (lecture de wiz_avis)
           /system      calculateur de paris système
 API     : /api/signals /api/health
 Écriture: /api/scan       met une demande de scan dans meta (cooldown 120 s)
@@ -83,7 +84,9 @@ app = Flask(__name__, template_folder=_template_dir, static_folder=_static_dir, 
 # par pari sur l'accueil, page /wiz, quatre entrees de nav (Accueil, Sys,
 # Wiz, Perf). Bump obligatoire : la pastille reutilise `.sig-book`, la page
 # ses propres styles, et le menu change sur les cinq gabarits.
-DASHBOARD_VERSION = "10.12"
+# 10.13 (2026-12-13) : relecture du 12-12 — fiche de pari par type de marché,
+# hauteur de la fiche sur mobile (CSS), /ledger et /audit sans tables recopiées.
+DASHBOARD_VERSION = "10.13"
 
 
 # Instants de tir des scans pour le compte à rebours « prochain scan » du
@@ -138,7 +141,7 @@ _STATIC_MAX_AGE = 600
 _CDN_MAX_AGE = 31536000
 
 # Servis hors de /static/ mais tout aussi figés : `/manifest.json` et
-# `/favicon.ico` sont liés par les CINQ gabarits. Ils partaient en
+# `/favicon.ico` sont liés par chaque gabarit. Ils partaient en
 # `no-store`, donc deux invocations de la fonction par navigation, pour deux
 # fichiers qui ne changent qu'au déploiement.
 _CHEMINS_FIGES = ("/manifest.json", "/favicon.ico")
@@ -169,9 +172,21 @@ def _politique_de_cache(chemin: str) -> dict:
             "Pragma": "no-cache", "Expires": "0"}
 
 
+# En-têtes de sécurité posés sur TOUTE réponse : pas de type deviné par le
+# navigateur, aucune page encadrable par un site tiers (le bouton Scanner est
+# public), pas d'URL complète envoyée aux sites liés. Pas de CSP : les
+# gabarits ont des scripts en ligne et chargent Google Fonts.
+_EN_TETES_DE_SECURITE = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
+
 @app.after_request
 def no_cache(response):
-    """Pas de cache sur les PAGES de données, cache sur ce qui est figé.
+    """Pas de cache sur les PAGES de données, cache sur ce qui est figé ;
+    en-têtes de sécurité partout (`_EN_TETES_DE_SECURITE`).
 
     Le no-store s'appliquait indistinctement : les donnees doivent en effet
     etre fraiches a chaque chargement (un signal perime affiche comme actif
@@ -182,6 +197,7 @@ def no_cache(response):
     """
     chemin = request.path if response.status_code < 400 else ""
     response.headers.update(_politique_de_cache(chemin))
+    response.headers.update(_EN_TETES_DE_SECURITE)
     return response
 
 
@@ -258,13 +274,6 @@ def _get_meta(sb, key: str) -> dict | None:
 
 # ── Dashboard ────────────────────────────────────────────────────────
 
-_DASH_SPORT_ORDER = {
-    "basketball": 0, "hockey": 1, "americanfootball": 2, "baseball": 3,
-    "esports": 4, "rugby": 5, "tennis": 6, "mma": 7, "euroleague_basketball": 0,
-    "volleyball": 8, "tabletennis": 9, "handball": 10,
-    "boxing": 11, "darts": 12, "cricket": 13, "soccer": 14,
-}
-
 _HIGH_QUALITY = {"HIGH_VALUE", "VALUE", "LOW_VALUE", "SUSPECT_DATA"}
 
 
@@ -307,14 +316,20 @@ def _is_playable(s: dict, now) -> bool:
     return not s.get("match_time") or mt is None or mt > now
 
 
-def _mk_dash_sort(s: dict, now) -> tuple:
-    """Urgence d'abord (< 4h → tier 0 par heure ASC), sinon par sport+edge."""
-    mt = _parse_match_time(s.get("match_time") or "")
-    if mt:
-        secs = (mt - now).total_seconds()
-        if 0 < secs <= 14400:
-            return (0, s.get("match_time") or "9999", 0, -(s.get("edge_pct") or 0))
-    return (1, "0", _DASH_SPORT_ORDER.get(s.get("sport", ""), 9), -(s.get("edge_pct") or 0))
+# Rang d'un sport absent de `_SPORT_ORDER` : en fin de liste, jamais masqué.
+# Même valeur que le repli du JS de templates/index.html.
+_SPORT_ORDER_REPLI = 99
+
+
+def _rang_sport(sport: str) -> tuple:
+    """Clé de tri d'un sport : son rang dans `_SPORT_ORDER`, puis son nom."""
+    return (_SPORT_ORDER.get(sport or "", _SPORT_ORDER_REPLI), sport or "")
+
+
+def _cle_tri_accueil(s: dict) -> tuple:
+    """Ordre de l'accueil sans JS : sport (`_SPORT_ORDER`, l'ordre que le JS
+    réapplique au chargement), puis edge décroissant."""
+    return (_rang_sport(s.get("sport")), -(s.get("edge_pct") or 0))
 
 
 # Même barème que le data-quality du template : 0 = meilleur.
@@ -421,13 +436,13 @@ def dashboard():
             # affiché — on ne peut pas prouver qu'il a commencé.
             filtered = [s for s in seen.values()
                         if s.get("risk_flag") in _HIGH_QUALITY and _is_playable(s, _now)]
-            signals = sorted(filtered, key=lambda s: _mk_dash_sort(s, _now))
+            signals = sorted(filtered, key=_cle_tri_accueil)
 
             # (Supprimé 2026-07-22) Le fallback « moins de 3 signaux actifs →
             # compléter avec les matchs récemment settlés » remplissait le
             # dashboard de matchs déjà joués. Le filtre ci-dessus n'accepte
             # plus rien après le coup d'envoi : ces lignes étaient de toute
-            # façon masquées côté client. L'historique reste sur /bilan.
+            # façon masquées côté client. L'historique est sur /performance.
 
             _sans_mise(signals)
 
@@ -533,8 +548,9 @@ _SPORT_LABEL_SHORT = {
     "tabletennis": "PING", "handball": "HAND",
 }
 
-# Ordre d'affichage des groupes de sport. Un sport absent passe en fin de
-# liste (valeur de repli côté JS), il n'est jamais masqué.
+# Ordre d'affichage des groupes de sport, le SEUL du dashboard (accueil,
+# /audit). Un sport absent passe en fin de liste (`_SPORT_ORDER_REPLI`), il
+# n'est jamais masqué.
 _SPORT_ORDER = {
     "basketball": 0, "euroleague_basketball": 1, "hockey": 2,
     "americanfootball": 3, "college_football": 4, "baseball": 5,
@@ -648,10 +664,11 @@ def ledger():
     except Exception as e:
         log.error("Ledger: %s", e)
 
-    return render_template("ledger.html", signals=signals, stats=stats)
+    return render_template("ledger.html", signals=signals, stats=stats,
+                           sport_emoji=_SPORT_EMOJI, sport_label=_SPORT_LABEL)
 
 
-# ── JSON API ─────────────────────────────────────────────────────────
+# ── Audit ────────────────────────────────────────────────────────────
 
 @app.route("/audit")
 def audit():
@@ -748,14 +765,21 @@ def audit():
     except Exception as e:
         log.error("Audit: %s", e)
 
+    # Une carte par sport présent, dans l'ordre du dashboard : la liste de
+    # douze sports recopiée dans le gabarit laissait des sports actifs sans
+    # carte. Les seuils ne gardent que les clés qui sont des sports.
     return render_template("audit.html",
                            audit_data=audit_data,
+                           audit_sports=sorted(audit_data, key=_rang_sport),
                            thresholds=thresholds,
+                           threshold_sports=sorted((k for k in thresholds if k in _SPORT_LABEL),
+                                                   key=_rang_sport),
                            recent_signals=recent_signals,
-                           global_stats=global_stats)
+                           global_stats=global_stats,
+                           sport_emoji=_SPORT_EMOJI, sport_label=_SPORT_LABEL)
 
 
-# ── JSON API ─────────────────────────────────────────────────────────
+# ── Performance ──────────────────────────────────────────────────────
 
 
 # Une ligue entre dans le tableau PAR LIGUE à partir de ce nombre de paris
@@ -856,15 +880,15 @@ def performance():
     rows: list      = []
     history: list   = []   # paris réglés (WIN|LOSS) du MOIS SÉLECTIONNÉ
     monthly: list   = []   # une carte par mois affiché (core/perf_view.monthly_summary)
-    leagues: list   = []   # ventilation par ligue du mois sélectionné, perdantes d'abord
+    leagues: list   = []   # ventilation par ligue du mois sélectionné, meilleure réussite d'abord
     leagues_hidden  = 0    # ligues sous _LEAGUE_MIN_N paris, non listées
-    markets: list   = []   # ventilation par marché du mois sélectionné, perdants d'abord
+    markets: list   = []   # ventilation par marché du mois sélectionné, même ordre
     global_s: dict  = {}
     une: dict       = {}   # carte À LA UNE : le mois choisi (perf_view.une_du_mois)
     # Mois sélectionné par le menu déroulant `?mois=YYYY-MM` (ou « tout »).
     # Validé contre la fenêtre affichée : une valeur hors fenêtre — faute de
-    # frappe, mois archivé, juillet — retombe sur le mois courant. Le menu est
-    # la seule porte vers août, et il ne propose que `shown_months()`.
+    # frappe, mois archivé, juillet — retombe sur le mois courant. Le menu ne
+    # propose que `shown_months()` et « tous les mois ».
     months = _perf_shown_months()
     mois = _pick_month(request.args.get("mois"), months)
     # CUMUL depuis l'époque zéro (août), mois en cours compris, jour après
@@ -1047,6 +1071,10 @@ def performance():
 
     except Exception as e:
         log.error("Performance: %s", e)
+        # État vide ENTIER : un calcul interrompu laissait `global_s` rempli
+        # et `une` vide, et le gabarit tombait en 500 sur `une.win_rate`.
+        rows, history, monthly, leagues, markets = [], [], [], [], []
+        leagues_hidden, global_s, une = 0, {}, {}
 
     return render_template("performance.html", rows=rows, history=history,
                            global_s=global_s, monthly=monthly,
@@ -1245,7 +1273,9 @@ def _admin_autorise() -> bool:
                     "est journalisée par Vercel, le proxy, le shell et le "
                     "navigateur. Utiliser l'en-tête X-Predator-Token.")
     fourni = request.headers.get("X-Predator-Token") or ""
-    return hmac.compare_digest(fourni, attendu)
+    # En OCTETS : sur deux `str`, compare_digest lève TypeError dès qu'un
+    # caractère n'est pas ASCII — un en-tête « é » rendait 500 au lieu de 401.
+    return hmac.compare_digest(fourni.encode("utf-8"), attendu.encode("utf-8"))
 
 
 @app.route("/api/audit/run", methods=["POST"])
@@ -1261,8 +1291,8 @@ def trigger_audit():
     INCIDENTS.md rappelle ce que coûte un quota épuisé : dix jours sans
     signal (incident du 10→20 août 2026).
 
-    Le cron de `audit.yml` (toutes les 6 h) et le `workflow_dispatch` depuis
-    l'interface GitHub restent les chemins normaux ; cette route n'est qu'un
+    Le cron de `audit.yml` (cadence : `core.constants.AUDIT_INTERVAL_H`) et
+    le `workflow_dispatch` depuis l'interface GitHub restent les chemins normaux ; cette route n'est qu'un
     raccourci d'opérateur. Elle refuse donc tant que
     `DASHBOARD_ADMIN_TOKEN` n'est pas configuré sur le déploiement.
     """
@@ -1319,10 +1349,9 @@ def health():
     honnêtes : le processus Flask répond, et les credentials nécessaires
     sont-ils présents dans cet environnement.
 
-    Le champ `source` a été supprimé : il annonçait « harvester+ai_search »,
-    figé depuis des mois, alors que la collecte passe aujourd'hui par
-    OddsAPI + Matchbook + api-sports + les sources gratuites. Un champ
-    d'information qui ne se met pas à jour est pire qu'absent.
+    Pas de champ `source` : une liste de fournisseurs écrite ici se périme
+    sans que rien ne le signale. Un champ d'information qui ne se met pas à
+    jour est pire qu'absent.
     """
     return jsonify({
         "status":     "ok",
@@ -1391,9 +1420,9 @@ def _scan_rate_limited(ip: str, maintenant: float | None = None) -> bool:
     n'arrête PAS un flot distribué, ni un attaquant qui fabrique son
     `x-forwarded-for`.
 
-    Elle a malgré tout un effet réel et immédiat : elle refuse AVANT de créer
-    un client service_role et AVANT de lire `meta`. Chaque requête abusive
-    coûtait jusque-là une lecture Supabase ; elle ne coûte plus rien.
+    Elle a malgré tout un effet réel et immédiat : elle refuse AVANT d'ouvrir
+    un client Supabase et AVANT d'appeler `demander_scan()`. Une requête
+    abusive refusée ici ne coûte rien à la base.
 
     La vraie limite, partagée entre instances et non falsifiable, est l'objet
     de C3 — comptée dans Postgres, du côté où l'état est commun.

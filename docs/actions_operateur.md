@@ -1,15 +1,9 @@
 # Actions opérateur — ce que le code ne peut pas faire à ta place
 
-> ⛔ **GEL DES CHANGEMENTS du 2026-09-10 au 2026-09-17** (décision opérateur,
-> audit du 10/09). Aucune nouvelle source, aucun nouveau book, aucune page,
-> aucun seuil, aucun sport. Seulement des correctifs qui répondent à une
-> MESURE, chacun suivi d'un scan de contrôle depuis les runners (`gh
-> workflow run scan.yml -f mode=standard -f force=true`, puis lire la ligne
-> `PÉRIMÈTRE` et le nombre de 403 dans le journal). Motif : 107 commits en
-> 10 jours, 13 retraits ; chaque changement non mesuré a produit la panne
-> du lendemain (bankroll, Betfair, proxy, relais).
+> Journal de gestes DATÉS : chaque section dit l'état du jour qu'elle nomme.
+> Les sections marquées RETIRÉ ou CLOS sont conservées comme historique.
 
-> **Rien d'ouvert au 2026-09-09 (soir).** Le proxy Webshare répondait
+> **État au 2026-09-09 (soir), non tenu à jour depuis.** Le proxy Webshare répondait
 > « 402 Payment Required » depuis ~15:10 UTC (quota du plan gratuit épuisé),
 > ce qui faisait passer les sources de scores pour muettes et écartait 36 à
 > 45 matchs par scan. Réglé sans compte à renouveler : le secret
@@ -69,12 +63,17 @@ Europe. C'est tout l'objet de l'opération : les IP US sont refusées par
 gh secret set FREE_SOURCES_PROXY --body 'http://user:pass@hote-eu:8080'
 ```
 
-`FREE_SOURCES_PROXY` couvre **toutes** les sources gratuites. Pour n'en cibler
-qu'une :
+`FREE_SOURCES_PROXY` couvre **toutes** les sources gratuites ; c'est le seul
+proxy que `scripts/ci_env.py` transmet aux jobs (`RELAYS`). Pour n'en cibler
+qu'une, poser la variable par source dans `app_secrets` — un secret GitHub
+de ce nom n'atteindrait aucun job :
 
 ```bash
-gh secret set ESPN_PROXY --body 'http://user:pass@hote-eu:8080'
+python scripts/ops.py supabase secrets set ESPN_PROXY 'http://user:pass@hote-eu:8080'
 ```
+
+`core/net.py` lit `<SOURCE>_PROXY` dans `app_secrets` d'abord, puis dans
+l'environnement.
 
 (`ODDS500_PROXY`/`SEVENM_PROXY` ne sont plus transmis par `scripts/ci_env.py`
 depuis le 2026-09-03 ; les secrets GitHub homonymes, s'ils existent encore,
@@ -89,18 +88,18 @@ Codespace ne prouve rien : ici, ça marche déjà sans proxy.
 ```bash
 gh workflow run scan.yml -f mode=standard
 gh run list --workflow=scan.yml --limit 1        # récupérer l'id
-gh run view <id> --log | grep -i odds500
+gh run view <id> --log | grep -i <source>        # ex. espn
 ```
 
 | ce que tu lis | ce que ça veut dire |
 |---|---|
-| `odds500: N matchs dans les 24h` avec N > 0 | ✅ débloqué |
+| des lignes de la source avec des matchs (N > 0) | ✅ débloqué |
 | `403` | le proxy est emprunté mais la source refuse AUSSI son IP → il faut une autre sortie |
 | `Connection refused` / timeout | le proxy lui-même ne répond pas |
 
-⚠️ Même débloquée, odds500 **n'émettra aucun signal tout de suite** : elle
-démarre en mode ombre et rend `[]` tant qu'elle n'a pas 100 matchs appariés à
-≤ 2 points de divergence. C'est voulu, ce n'est pas une panne.
+(Exemple d'origine, odds500, retiré : la source démarrait en mode ombre et
+rendait `[]` tant qu'elle n'avait pas 100 matchs appariés à ≤ 2 points de
+divergence.)
 
 ---
 
@@ -262,8 +261,8 @@ tests `test_betfair_*`. Les clés `meta.betfair_suspendu` et
 peuvent rester ou être vidées, sans effet.
 
 Ne PAS réintroduire Betfair : le proxy fait sortir le compte d'un territoire
-autorisé (interdit par Betfair), et Matchbook + Smarkets tiennent le Tier 1.5
-et la closing line depuis juillet.
+autorisé (interdit par Betfair), et Matchbook (depuis juillet) puis Smarkets
+(depuis le 2026-09-08) tiennent le Tier 1.5 et la closing line.
 
 ## 3. Cloudflare — Smart Placement ⚠️ ESSAYÉ, INSUFFISANT — RETIRÉ le 2026-09-10
 
@@ -312,8 +311,8 @@ gh secret set THESPORTSDB_API_KEY   # et/ou app_secrets via ops.py
 
 Le premier `audit.yml` après le déploiement doit régler les signaux en
 attente sans une seule ligne « compound-mini » ni « Tavily » dans son log —
-chercher à la place `SETTLE api-sports`, `SETTLE mlb_statsapi`,
-`SETTLE thesportsdb`. ⚠️ Si le log montre des erreurs réseau sur
+chercher à la place les lignes `SETTLE` des sources de scores structurées
+(api-sports, citée ici le 2026-09-02, a été retirée le lendemain). ⚠️ Si le log montre des erreurs réseau sur
 statsapi.mlb.com/thesportsdb.com depuis les runners (leçon ESPN : filtrage
 par IP possible), router par `FREE_SOURCES_PROXY` — la plomberie de
 `core/net.py` existe déjà.
@@ -339,8 +338,8 @@ log et plus de `RUN STÉRILE`.
 
 ⚠️ **2026-09-03 : ce second compte a été SUSPENDU en moins de 24 h**, à
 moins de 100 requêtes par API et par jour — donc pas pour le quota, pour la
-règle « un compte gratuit par personne » (INCIDENTS.md « api-sports, deux
-comptes suspendus »). Ne PAS refaire un troisième compte gratuit : il
+règle « un compte gratuit par personne » (INCIDENTS.md, fin de la section
+« Un budget de requêtes ne se sert pas « premier arrivé » »). Ne PAS refaire un troisième compte gratuit : il
 retombera. **Décision prise le 2026-09-03 : vivre sans.** `core/api_sports.py`
 est supprimé, `API_SPORTS_KEY` retirée d'`app_secrets`, les pools de secrets
 ne transmettent plus aucune clé api-sports. titan007 + Matchbook portent le
@@ -420,10 +419,11 @@ python scripts/ops.py supabase sql "select count(*) from team_aliases"
 
 ## Ce qu'aucun de ces gestes ne règle
 
-- **Le tennis** n'a de source sharp que par OddsAPI (clés dynamiques
-  `tennis_*`). 81 des 141 refus « Échec prix Sharp » mesurés le 2026-08-27
-  (Tier 1 éteint) étaient du tennis. Tier 1 rallumé le 2026-09-01 : il
-  revient tant que le pool `ODDS_API_KEYS` a du crédit — et seulement là.
+- **Le tennis**, au 2026-08-27, n'avait de source sharp que par OddsAPI
+  (clés dynamiques `tennis_*`) : 81 des 141 refus « Échec prix Sharp »
+  mesurés ce jour-là (Tier 1 éteint) étaient du tennis. Depuis : Tier 1
+  rallumé le 2026-09-01, Matchbook cote aussi le tennis
+  (`core/matchbook.SPORT_IDS`), et odds-api.io le sert côté soft.
 - **7M** est parti avec odds500 le 2026-09-03 : un dictionnaire de noms sans
   source à traduire.
 - **Kalshi/Polymarket** ne sont pas un gisement mais un garde-fou : ils
@@ -434,15 +434,17 @@ python scripts/ops.py supabase sql "select count(*) from team_aliases"
 
 ## Claude Code — le serveur MCP Supabase est ÉPINGLÉ et en lecture seule
 
-`.mcp.json` lance `@supabase/mcp-server-supabase@0.11.0` (version exacte,
-plus de `@latest`) avec le flag `--read-only`. Deux décisions, deux raisons :
+`.mcp.json` lance `./scripts/mcp_supabase.sh` avec `--read-only` et
+`--project-ref` ; c'est ce script qui épingle la version exacte du serveur
+(`npx -y @supabase/mcp-server-supabase@<version>`, plus de `@latest`).
+Deux décisions, deux raisons :
 
 - **Version épinglée** : même principe que `requirements*.txt` (verrouillé au
   `==`, transitives comprises — décision D2). `@latest` laissait npm décider
   à chaque session de ce qui tourne avec un jeton d'accès Supabase en main ;
   aucun tiers ne décide de ce qui s'exécute ici. Pour monter de version :
-  `npm view @supabase/mcp-server-supabase version`, mettre à jour `.mcp.json`
-  À LA MAIN, et relire le changelog avant.
+  `npm view @supabase/mcp-server-supabase version`, mettre à jour
+  `scripts/mcp_supabase.sh` À LA MAIN, et relire le changelog avant.
 - **`--read-only`** : une session Claude n'a aucune raison d'écrire en base
   par le MCP. Les écritures légitimes passent par le pipeline (workflows) ou
   par `scripts/ops.py supabase sql` sous contrôle opérateur. C'est la même
@@ -450,10 +452,12 @@ plus de `@latest`) avec le flag `--read-only`. Deux décisions, deux raisons :
   ne peut pas détruire n'a pas besoin qu'on lui fasse confiance.
 
 Gardien : `tests/test_claude_config.py` (refuse tout `@latest` dans
-`.mcp.json`, vérifie la validité JSON des fichiers `.claude/`).
+`.mcp.json` et dans `scripts/mcp_supabase.sh`, vérifie la validité JSON des
+fichiers `.claude/`).
 
 ### Plugins (2026-09-02) — installés en scope user, PAS dans le dépôt
 
+État de la machine au 2026-09-02, non vérifiable depuis le dépôt.
 Installés sur ce devcontainer via le CLI (`claude plugin install
 …@claude-plugins-official`) : `security-guidance`, `commit-commands`,
 `pr-review-toolkit`, `vercel`, `github`, `context7`, `pyright-lsp`. Un
@@ -463,5 +467,6 @@ scope « user » est machine-local : à refaire sur un autre poste
 Le plugin `supabase` (supabase-community) a été examiné et **écarté** : sa
 config MCP pointe le service HÉBERGÉ `https://mcp.supabase.com/mcp` — pas
 de version épinglable (le comportement change côté serveur) ni de
-`--read-only`. Le `.mcp.json` du dépôt (0.11.0 épinglé, lecture seule)
+`--read-only`. Le `.mcp.json` du dépôt (version épinglée dans
+`scripts/mcp_supabase.sh`, lecture seule)
 reste la référence ; ne pas le remplacer par ce plugin.

@@ -263,3 +263,58 @@ class TestMarkdownRefuse:
                             lambda url, json, timeout: envois.append(json) or self._R(403, "Forbidden"))
         run_engine._telegram("x")
         assert len(envois) == 1
+
+
+class TestTamponApresEnvoiAccepte:
+    """2026-12-12 (audit général). Le tampon de dédup 24 h était posé AVANT
+    l'envoi et le retour de `_telegram` ignoré : Telegram en panne, les paris
+    étaient marqués annoncés et ne repartaient jamais."""
+
+    def test_envoi_accepte_rend_vrai(self, monkeypatch):
+        monkeypatch.setattr(run_engine, "_telegram", lambda _t: True)
+        assert run_engine._telegram_signals([_sig()], NOW, matches=1, no_pin_count=0) is True
+
+    def test_envoi_refuse_rend_faux(self, monkeypatch):
+        monkeypatch.setattr(run_engine, "_telegram", lambda _t: False)
+        assert run_engine._telegram_signals([_sig()], NOW, matches=1, no_pin_count=0) is False
+
+    def test_un_seul_morceau_refuse_suffit(self, monkeypatch):
+        reponses = iter([True, False] + [True] * 50)
+        monkeypatch.setattr(run_engine, "_telegram", lambda _t: next(reponses))
+        paris = [_sig(match=f"Équipe {i} vs Autre {i}") for i in range(60)]
+        assert run_engine._telegram_signals(paris, NOW, matches=60, no_pin_count=0) is False
+
+    def test_rien_de_neuf_ne_marque_rien(self, monkeypatch):
+        monkeypatch.setattr(run_engine, "_telegram", lambda _t: True)
+        assert run_engine._telegram_signals([], NOW, matches=1, no_pin_count=0,
+                                            encore=[_sig()]) is False
+
+    def test_le_run_ne_marque_quapres_envoi(self):
+        import inspect
+        src = inspect.getsource(run_engine.run)
+        assert "if _telegram_signals(" in src and "_marquer_annonces(sb, a_annoncer)" in src
+        assert "_meta_stamp(" not in inspect.getsource(run_engine._dedup_signals_for_telegram)
+
+
+
+class TestEmpreinteStableAuZeroNegatif:
+    """Audit du 2026-12-12 : « Équipe -0.0 » devient « Équipe 0.0 ». Un pari
+    déjà annoncé sous l'ancien libellé ne doit pas repartir sur Telegram."""
+
+    def test_le_handicap_zero_exterieur_garde_son_empreinte(self):
+        avant = {"match_id": "m1", "market_key": "spreads_away",
+                 "selection_name": "Lyon -0.0"}
+        apres = dict(avant, selection_name="Lyon 0.0")
+        assert run_engine._signal_fingerprint(avant) == run_engine._signal_fingerprint(apres)
+        assert run_engine._cle_annonce(avant) == run_engine._cle_annonce(apres)
+
+    def test_les_autres_paris_ne_sont_pas_touches(self):
+        domicile = {"match_id": "m1", "market_key": "spreads_home",
+                    "selection_name": "Paris 0.0"}
+        assert run_engine._signal_fingerprint(domicile).endswith(":Paris 0.0")
+        total = {"match_id": "m1", "market_key": "totals_over",
+                 "selection_name": "Over 0.0"}
+        assert run_engine._signal_fingerprint(total).endswith(":Over 0.0")
+        ligne = {"match_id": "m1", "market_key": "spreads_away",
+                 "selection_name": "Lyon +10.0"}
+        assert run_engine._signal_fingerprint(ligne).endswith(":Lyon +10.0")

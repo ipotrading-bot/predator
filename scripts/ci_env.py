@@ -1,18 +1,17 @@
 """
-scripts/ci_env.py — L'UNIQUE liste des secrets par « pool », dérivée du registre IA.
+scripts/ci_env.py — L'UNIQUE liste des secrets par « pool » (un pool = ce
+que voit un step de workflow).
 
-POURQUOI. Chaque workflow recopiait ~60 lignes `X: ${{ secrets.X }}`, deux fois.
-Trois occurrences de « liste qui diverge » le 2026-08-22 (CLAUDE.md) venaient
-de là : un fournisseur PRODUCTION_SAFE absent d'un workflow est ignoré SANS
-ERREUR par core/ai_router.py. Ici la liste des clés IA se CALCULE depuis
-`core.ai_router.REGISTRY` — même dérivation que `scripts/ops.py::_ai_secrets`
-— et les règles d'isolation (GROQ_API_KEY_3 réservée au settlement, REPRICE
-sans aucune clé payante, rapports sans clé d'écriture) sont du code testable
-(tests/test_ci_env.py), plus des blocs YAML à comparer à la main.
+POURQUOI. Chaque workflow recopiait ~60 lignes `X: ${{ secrets.X }}`, deux fois,
+et ces copies divergeaient (CLAUDE.md, « listes qui divergent »). Ici les
+règles d'isolation (REPRICE sans aucune clé payante, rapports sans clé
+d'écriture, AUCUNE clé IA dans aucun pool depuis le 2026-09-10) sont du code
+testable (tests/test_ci_env.py), plus des blocs YAML à comparer à la main.
 
-Mesuré le 2026-08-26 : le registre porte 18 fournisseurs, les workflows n'en
-câblaient que 15 (CEREBRAS/CHUTES/SAMBANOVA/ZHIPU manquaient partout). La
-divergence était déjà là au moment d'écrire ce fichier.
+Les clés IA (`AI_KEYS`, dérivées de `core.ai_router.REGISTRY`) ne servent
+plus qu'à ce gardien : aucun job ne consomme de modèle, le registre reste
+pour `ops.py ai`. Ajouter un secret à un job = l'ajouter à son pool
+ci-dessous, puis `python scripts/ci_env.py --write`.
 
 COMMENT — ET POURQUOI PAS `toJSON(secrets)`. La première version de ce
 fichier (2026-08-26) exposait tout d'un coup :
@@ -49,14 +48,14 @@ Le préflight lit l'environnement du step, jamais un dump. Aucune valeur n'est
 imprimée, et il ne faut pas ajouter d'`echo` de debug dans ces steps.
 
 POOLS.
-    scan        moteur de scan (run_engine.py) — sources + IA du registre
-    closing     capture closing line — Supabase RW + exchange (Matchbook)
-    settlement  audit (run_audit.py) — Supabase RW + clés de RÉSULTATS
-                (api-sports…), AUCUNE clé IA : le settlement est déterministe
-                depuis le 2026-09-02 (Groq/Tavily supprimés)
+    scan        moteur de scan (run_engine.py) — Supabase RW, Telegram, clés
+                OddsAPI, proxy des sources, clé TheSportsDB ; aucune clé IA
+    closing     capture closing line — Supabase RW + proxy (Matchbook sans clé)
+    settlement  audit (run_audit.py) — Supabase RW, Telegram, clé TheSportsDB ;
+                règlement déterministe, aucune clé IA
     reprice     Matchbook vs slate soft — Supabase RW + Telegram, RIEN d'autre
     readonly    rapports, Monte Carlo — clé anon, jamais SUPABASE_SERVICE_KEY
-    backfill    backfill_ledger.py — Supabase RW seul
+    wiz         avis Wiz (run_wiz.py) — Supabase RW seul
 """
 from __future__ import annotations
 
@@ -70,11 +69,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.ai_router import PRODUCTION_SAFE, REGISTRY  # noqa: E402
+from core.ai_router import REGISTRY  # noqa: E402
 
 # ── Briques ───────────────────────────────────────────────────────────
 AI_KEYS = tuple(sorted(p.env_key for p in REGISTRY))
-PRODUCTION_KEYS = tuple(sorted(p.env_key for p in PRODUCTION_SAFE))
 # Cloudflare Workers AI : l'URL contient l'id de compte, le jeton seul donne
 # une URL malformée — panne plus obscure qu'une clé absente.
 # (Cloudflare Workers AI, seul fournisseur à compagnon — CLOUDFLARE_ACCOUNT_ID
@@ -85,8 +83,9 @@ COMPANIONS: dict[str, tuple[str, ...]] = {}
 SUPABASE_RO = ("SUPABASE_URL", "SUPABASE_KEY")
 SUPABASE_RW = SUPABASE_RO + ("SUPABASE_SERVICE_KEY",)
 TELEGRAM = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
-# ODDS_API_KEY(S) restent câblées mais ne sont plus REQUISES (OddsAPI obsolète
-# depuis le 2026-08-26) : ne jamais les remettre en garde bloquante.
+# OddsAPI est RALLUMÉ depuis le 2026-09-01 (décision opérateur), mais ses
+# clés se lisent en base (app_secrets.ODDS_API_KEYS) : celles-ci restent
+# câblées en repli, jamais REQUISES — ne pas en faire une garde bloquante.
 ODDS_SOURCES = ("ODDS_API_KEY", "ODDS_API_KEYS")
 # Clés de RÉSULTATS du settlement (2026-08-26, réduites 2026-09-03). Le score
 # final est un champ d'API structurée : MLB statsapi et ESPN (sans clé),
@@ -115,13 +114,6 @@ RELAYS = ("FREE_SOURCES_PROXY",)
 FALLBACK_SOURCES: tuple = ()
 
 
-def _companions_of(keys) -> tuple:
-    out = []
-    for k in keys:
-        out.extend(COMPANIONS.get(k, ()))
-    return tuple(out)
-
-
 def _uniq(*groups) -> tuple:
     seen, out = set(), []
     for g in groups:
@@ -131,8 +123,6 @@ def _uniq(*groups) -> tuple:
                 out.append(k)
     return tuple(out)
 
-
-AI_FULL = _uniq(AI_KEYS, _companions_of(AI_KEYS))   # plus transmis à aucun pool (2026-09-10)
 
 # ── Pools ─────────────────────────────────────────────────────────────
 # passthrough : nom d'env ← secret du même nom (vide si absent, comme
@@ -170,9 +160,6 @@ POOLS: dict[str, dict] = {
     "readonly": dict(
         passthrough=_uniq(SUPABASE_RO, TELEGRAM),
         required=SUPABASE_RO),
-    "backfill": dict(
-        passthrough=SUPABASE_RW,
-        required=SUPABASE_RW, service_role=True),
     "wiz": dict(
         # Wiz (2026-12-04) : Supabase SEUL. Ses sources sont sans clé (ESPN,
         # 365scores, LiveScore) et la clé BSD se lit en base (`app_secrets`,
@@ -360,8 +347,8 @@ def check(pool: str, secrets: dict, amorcage: bool = False) -> list[tuple[str, s
                                  "la clé 'service_role' dans ce secret GitHub."))
 
     if amorcage:
-        # Le reste (empreinte Groq, pool Groq, sources de repli) porte sur des
-        # secrets que ce step ne reçoit PAS. Le préflight complet tourne dans
+        # Le reste (sources de repli) porte sur des secrets que ce step ne
+        # reçoit PAS. Le préflight complet tourne dans
         # le step qui travaille — voir `--check` sans `--amorcage`.
         return out
 

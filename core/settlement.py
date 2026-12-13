@@ -32,17 +32,19 @@ _SETTLEMENT_OPTIONAL = frozenset({"outcome", "settled_at"})
 
 
 def fetch_match_result(match_name: str, sport: str, match_date: str = "",
-                       tsdb_ok: bool = True) -> dict | None:
+                       tsdb_ok: bool = True, match_time: str = "") -> dict | None:
     """
     Score final d'un match terminé — chaîne déterministe de core/score_sources
-    (MLB statsapi, ESPN, TheSportsDB).
+    (MLB statsapi, ESPN, LiveScore, 365scores, TheSportsDB).
     Returns {"home_score": int, "away_score": int, "completed": True} or None.
     None veut dire « pas trouvé aujourd'hui », jamais un état terminal.
 
     `tsdb_ok=False` coupe le repli TheSportsDB, dont le budget journalier est
-    étroit — voir core.score_sources.fetch_score.
+    étroit — voir core.score_sources.fetch_score. `match_time` (coup
+    d'envoi ISO) date le match chez MLB statsapi.
     """
-    return fetch_score(match_name, sport, match_date, tsdb_ok=tsdb_ok)
+    return fetch_score(match_name, sport, match_date, tsdb_ok=tsdb_ok,
+                       match_time=match_time)
 
 
 def _paire_comptable(sport: str, home_score: int, away_score: int,
@@ -183,7 +185,8 @@ def settle_signal(sb, sig: dict, now_iso: str, tsdb_ok: bool = True) -> bool:
     match   = sig["match"]
     sport   = sig.get("sport", "soccer")
 
-    # Use match_time date for Gemini search accuracy (not scanned_at)
+    # Le jour du COUP D'ENVOI ancre la recherche ; scanned_at en repli pour
+    # une ligne sans match_time.
     match_date = (sig.get("match_time") or sig.get("scanned_at") or "")[:10]
 
     # Le nom cherché porte l'étage que la LIGUE connaît et que la source a
@@ -192,7 +195,8 @@ def settle_signal(sb, sig: dict, now_iso: str, tsdb_ok: bool = True) -> bool:
     # le pari des jeunes (mesuré le 2026-09-08). Idempotent sur un nom déjà
     # qualifié, neutre sur une ligue senior.
     cherche = nom_avec_etage(match, sig.get("league") or "")
-    result = fetch_match_result(cherche, sport, match_date, tsdb_ok=tsdb_ok)
+    result = fetch_match_result(cherche, sport, match_date, tsdb_ok=tsdb_ok,
+                                match_time=sig.get("match_time") or "")
     if not result or not result.get("completed"):
         return False
 
@@ -208,15 +212,24 @@ def settle_signal(sb, sig: dict, now_iso: str, tsdb_ok: bool = True) -> bool:
         sig.get("selection_name", ""),
         home, away, hs, as_, decompte,
     )
+    # UNKNOWN n'est pas une issue : écrire `settled` le rendrait TERMINAL
+    # (`fetch_pending` ne lit que `active`, la relance qu'`expired`/`closed`).
+    # La ligne reste où elle est et repassera, au besoin avec une autre source.
+    if outcome == "UNKNOWN":
+        log.info("SETTLE SKIP | %s %d-%d | issue indécidable (marché %s, sélection %r) "
+                 "— ligne laissée en l'état", match, hs, as_,
+                 sig.get("market_key", "h2h"), sig.get("selection_name", ""))
+        return False
 
     orig_pin = sig.get("pinnacle_price") or 0.0
+    cote = sig.get("xbet_odd") or 0.0
     # NOT real CLV: xbet_odd/pinnacle_price are the exact same two values
     # already used to compute edge_pct at scan time (see paim_engine.compute_alpha),
     # so this is a re-derivation de l'edge d'entrée, pas une comparaison à la
     # clôture — il est déjà stocké honnêtement en `initial_edge` dans le
     # ledger (core/db.py:log_to_ledger). Gardé UNIQUEMENT pour la ligne de
     # log ci-dessous : depuis le 2026-09-09 il n'est plus ÉCRIT nulle part.
-    entry_edge_pct = round((sig["xbet_odd"] / orig_pin - 1) * 100, 2) if orig_pin > 1.01 else 0.0
+    entry_edge_pct = round((cote / orig_pin - 1) * 100, 2) if orig_pin > 1.01 and cote else 0.0
 
     # UPDATE en place. C'était un DELETE + INSERT jusqu'au 2026-08-27, justifié
     # par un « RLS blocks UPDATE outright » devenu faux — la policy

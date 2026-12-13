@@ -5,7 +5,7 @@ scripts/rotate_odds_key.py — pose une nouvelle clé OddsAPI en une commande.
     python scripts/rotate_odds_key.py --add <cle>   # AJOUTE au pool ODDS_API_KEYS (recommandé)
     python scripts/rotate_odds_key.py <nouvelle_cle> # REMPLACE la clé unique ODDS_API_KEY
     python scripts/rotate_odds_key.py --show         # état de chaque clé du pool, sans écrire
-    python scripts/rotate_odds_key.py --prune        # retire du pool les clés mortes
+    python scripts/rotate_odds_key.py --prune        # retire du pool les clés REFUSÉES (401/403)
 
 Depuis v10.3 le moteur lit un POOL (core/odds_api.py::candidate_keys) :
 ODDS_API_KEYS (plusieurs clés) puis ODDS_API_KEY. Une clé à 0 crédit est
@@ -58,8 +58,34 @@ def probe(key: str) -> tuple[bool, str]:
     return True, f"HTTP 200 — restantes={remaining} utilisées={used}"
 
 
+def a_retirer(status: int | None, corps: str) -> bool:
+    """La clé est-elle refusée DÉFINITIVEMENT (révoquée, invalide) ? Pur.
+
+    Seul un 401/403 qui ne parle pas de crédits épuisés retire une clé. Une
+    clé à sec revient seule à la recharge du 1er du mois (core/odds_api.py,
+    « Pool de clés ») : la retirer coûterait 500 crédits par mois. Une erreur
+    réseau, un 5xx ou un 429 ne disent rien de la clé."""
+    if status not in (401, 403):
+        return False
+    texte = (corps or "").upper()
+    return not any(m in texte for m in ("OUT_OF_USAGE_CREDITS", "QUOTA", "USAGE"))
+
+
+def _statut(key: str) -> tuple[int | None, str]:
+    """(code HTTP, corps) de GET /v4/sports — 0 crédit ; (None, motif) si injoignable."""
+    try:
+        r = requests.get(SPORTS_URL, params={"apiKey": key}, timeout=15)
+    except Exception as e:
+        return None, str(e)
+    return r.status_code, (r.text or "")[:300]
+
+
 def _write_pool(keys: list[str]) -> int:
-    """Écrit la liste dans app_secrets.ODDS_API_KEYS (source unique du pool)."""
+    """Écrit la liste dans app_secrets.ODDS_API_KEYS (source unique du pool).
+    Refuse d'écrire un pool VIDE : ce serait couper le scan payant."""
+    if not keys:
+        print("Refus : le pool serait vide — rien n'est écrit.")
+        return 1
     try:
         sb = get_db(write=True)
     except MissingCredentialsError as e:
@@ -97,15 +123,27 @@ def main() -> int:
         if not keys:
             print("Aucune clé résolue (ni app_secrets, ni environnement).")
             return 1
-        live = []
+        live, gardees, retirees = [], [], []
         for i, key in enumerate(keys, 1):
             ok, desc = probe_key(key)
             print(f"#{i} …{key[-6:]} → {'OK  ' if ok else 'MORTE'} {desc}")
             if ok:
                 live.append(key)
+                gardees.append(key)
+                continue
+            # Épuisée ou injoignable : gardée. Seul un refus définitif sort.
+            status, corps = _statut(key) if args[0] == "--prune" else (None, "")
+            if a_retirer(status, corps):
+                retirees.append(key)
+                print(f"   refus définitif (HTTP {status}) — à retirer")
+            else:
+                gardees.append(key)
         print(f"{len(live)}/{len(keys)} clé(s) vivante(s).")
         if args[0] == "--prune":
-            return _write_pool(live)
+            if not retirees:
+                print("Aucune clé refusée définitivement — pool inchangé, rien n'est écrit.")
+                return 0
+            return _write_pool(gardees)
         return 0 if live else 1
 
     if args[0] == "--add":

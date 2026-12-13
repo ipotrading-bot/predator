@@ -1,23 +1,24 @@
 name: Predator Closing Line
 
-# Capture du VRAI prix de clôture Pinnacle pour les signaux dont le coup
-# d'envoi approche — indépendante de la cadence 6 h du settlement/CLV.
+# Capture du VRAI prix de clôture (exchange, colonne closing_pinnacle_price)
+# pour les signaux dont le coup d'envoi approche — indépendante de la cadence
+# 3 h de l'audit (core.constants.AUDIT_INTERVAL_H).
 #
-# LA FENÊTRE N'EST PAS DE 5 MIN (l'en-tête historique était périmé) :
-# core/constants.py — CLOSING_LINE_WINDOW_MIN = 240 (première capture),
-# CLOSING_LINE_TIGHTEN_MIN = 90 (on ne re-price qu'à moins de 90 min),
-# CLOSING_LINE_REFRESH_MIN = 20 (et jamais plus souvent que toutes les 20 min).
-# Un tick plus fréquent que 20 min est donc, par construction, un no-op pour
-# un signal DÉJÀ tarifé (~1 min de runner pour rien).
+# LA FENÊTRE N'EST PAS DE 5 MIN : core/constants.py —
+# CLOSING_LINE_WINDOW_MIN = 240 (la capture commence 4 h avant le coup
+# d'envoi et chaque passe réécrit le dernier prix vu). CLOSING_LINE_REFRESH_MIN
+# = 20 n'est appliqué par aucun code de capture : c'est la cadence visée de ce
+# workflow, comparée au cron par tests/test_ci_env.py.
 #
 # ⚠️ NUANCE MESURÉE, à lire avant de remonter ou redescendre cette cadence :
 # GitHub ne livre pas les ticks demandés. Mesuré le 2026-08-01 : 0,48
 # exécution/h pour un cron horaire. L'ancien `4-59/10` demandait 6 ticks/h
 # pour en faire atterrir ~2,9, soit un espacement réel proche des 20 min de
 # REFRESH_MIN — ce n'était pas du gaspillage pur. À 3 ticks/h demandés on en
-# livre ~1,4, espacement médian ~40 min. Ce qui compense : une passe à la fin
-# de CHAQUE scan (scan.yml, 36/j), soit 108 passes/jour contre 144 ticks
-# avant. Elles sont agglutinées sur les minutes de scan et non réparties :
+# livre ~1,4, espacement médian ~40 min. Ce qui compense : le chien de garde
+# Cloudflare (stale_min 15, un tick toutes les 20 min) et une passe à la fin
+# de chaque scan standard (scan.yml, 8/j). Ces passes-là sont agglutinées sur
+# les minutes de scan et non réparties :
 # surveiller `count_missed_closing_lines` (loggé par run_closing_line.py) —
 # s'il monte, le retour arrière tient en une ligne.
 #
@@ -30,7 +31,7 @@ name: Predator Closing Line
 # Mais elle ne peut que les SUPPRIMER, et Postgres sérialise déjà cette course
 # ligne par ligne : au pire une écriture est perdue sur une ligne que la purge
 # condamnait de toute façon. Le verrou n'achetait pas de correction — il
-# achetait de l'attente derrière un deep scan de 25 min.
+# achetait de l'attente derrière un scan standard (jusqu'à ~10 min).
 
 on:
   schedule:

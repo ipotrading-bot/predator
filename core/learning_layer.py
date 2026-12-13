@@ -1,8 +1,9 @@
 """
 core/learning_layer.py — PAIM v9.5 — Adaptive Thresholds (Bayesian Learning)
-Lit les 120 dernières lignes de ledger par sport, n'en garde que la ZONE
-JOUABLE (playable_rows : 2-24h avant le coup d'envoi, la seule que le système
-recommande encore), et ajuste les planchers MIN_EDGE sur le win-rate RÉEL
+Lit, par sport, toutes les lignes de ledger réglées depuis CALIBRATION_EPOCH
+(lire_par_pages), n'en garde que la ZONE JOUABLE (playable_rows : 2-24h avant
+le coup d'envoi) et les signaux postérieurs à l'époque
+(post_correction_rows), et ajuste les planchers MIN_EDGE sur le win-rate RÉEL
 (colonne `outcome`, WIN/LOSS issus de settle_signal()) — jamais sur clv_final.
 clv_final, pour les lignes produites par settle_signal(), est une
 re-dérivation de l'edge d'entrée à partir des mêmes prix de scan que
@@ -40,56 +41,35 @@ log = logging.getLogger("LEARN")
 _SUMMARY_KEY = "learning_summary"
 
 
-# Marqueur d'ANOMALIE dans le résumé (2026-09-18, demande opérateur : « le
-# message learning une fois par jour, par contre signaler erreurs et anomalies
-# dès que ça survient »). Une ligne qui le porte est une erreur PROBABLE du
-# pipeline — pas un mouvement de seuil de routine : elle part tout de suite
-# par le digest (run_rapport.py), le reste attend le message du matin
-# (run_engine.py, premier créneau `standard` du jour).
-# Le marqueur est posé À LA SOURCE, là où la ligne est écrite ; personne ne
-# reclasse le texte après coup (règle n°6 : dériver, jamais redire ailleurs).
-# Gardé par tests/test_learning_layer.py::TestAnomalies.
+# Marqueur d'ANOMALIE dans le résumé : une ligne qui le porte est une erreur
+# PROBABLE du pipeline (bande d'edge perdante, retrait proposé), pas un
+# mouvement de seuil de routine. Posé À LA SOURCE, là où la ligne est écrite
+# (règle n°6). Le résumé (`meta.learning_summary`) n'est lu par aucun envoi
+# ni aucune page : il n'est vu qu'en base et dans le log de l'audit.
 ANOMALIE_MARQUEUR = "⚠️"
 
 
-def lignes_anomalies(summary: list[str]) -> list[str]:
-    """Les seules lignes du résumé qui valent une alerte immédiate."""
-    return [l for l in summary if ANOMALIE_MARQUEUR in l]
-
-
-def load_learning_summary_at(sb) -> tuple[list[str], str | None]:
-    """(lignes, date de calcul ISO) — la date dit de quel CYCLE d'audit vient
-    le résumé, donc si ses anomalies sont neuves. `None` si illisible."""
+def load_learning_summary(sb) -> list[str]:
+    """Les lignes du résumé du dernier compute_and_save() qui a CHANGÉ quelque
+    chose (seuils, segments, plafonds, bandes d'edge, verdicts). Liste vide si
+    absent ou illisible. Seul lecteur : _persister_resume, pour ne réécrire
+    qu'un résumé changé."""
     try:
         res = (sb.table("meta").select("value,updated_at")
                .eq("key", _SUMMARY_KEY).limit(1).execute())
         if res.data:
-            return json.loads(res.data[0]["value"]), res.data[0].get("updated_at")
+            return json.loads(res.data[0]["value"])
     except Exception as e:
         log.warning("load_learning_summary: %s", e)
-    return [], None
+    return []
 
-
-def load_learning_summary(sb) -> list[str]:
-    """
-    Human-readable lines describing what the last compute_and_save() run
-    changed and why (threshold moves, segment moves, edge-band warnings) —
-    persisted once per run so Telegram (run_engine.py's morning message) and
-    the dashboard (api/index.py) can both show the same explanation without
-    recomputing it themselves. Empty list if nothing notable happened last
-    run, or the learning layer hasn't run yet.
-    """
-    return load_learning_summary_at(sb)[0]
 
 def _persister_resume(sb, lignes: list[str], now: str) -> bool:
     """Écrit le résumé, et seulement s'il a CHANGÉ. Rend True s'il a été écrit.
 
     `updated_at` est la date du dernier CHANGEMENT, pas du dernier calcul :
-    l'audit tourne toutes les 3 h et réécrivait le même résumé à chaque
-    passage, sa date restait donc éternellement fraîche — et le digest, qui
-    n'a que cette fraîcheur pour mémoire (clé anon, il ne peut rien marquer en
-    base), a répété la même anomalie baseball toutes les 2 h les 19 et
-    20/09/2026. La prochaine alerte attend désormais une vraie nouveauté.
+    l'audit tourne toutes les 3 h et réécrirait sinon le même résumé à chaque
+    passage, avec une date toujours fraîche.
     """
     nouveau = json.dumps(lignes[:20])
     if nouveau == json.dumps(load_learning_summary(sb)):
@@ -107,11 +87,12 @@ def _persister_resume(sb, lignes: list[str], now: str) -> bool:
     return True
 
 
-# Per-sport baseline — uniquement les sports actifs, seuil relevé à 2.0 % minimum.
-# Objectif : moins de signaux, mais plus fiables (gagner ou ne pas jouer).
+# Seuil d'edge par défaut de chaque sport, tant qu'aucun verdict prouvé n'en
+# pose un autre en meta. EV_EDGE_FLOOR (1,5) borne au chargement
+# (run_engine._segment_min_edge) : un défaut plus bas n'a pas d'effet.
 SPORT_DEFAULTS: dict[str, float] = {
-    "soccer":      1.2,   # WC + Copa Lib + MLS + Brasileirão + Amicaux — abaissé pour capturer plus de signaux
-    "basketball":  1.5,   # NBA Finals — abaissé ; prob gate 0.65 bloquait tous les signaux
+    "soccer":      1.2,   # sous EV_EDGE_FLOOR : vaut 1,5 au scan
+    "basketball":  1.5,
     # Hockey à 1,5 % — DÉCISION OPÉRATEUR du 2026-12-12 (« ok appliquer 1,5 »,
     # après « je n'ai pas beaucoup les signaux de nfl et hockey ainsi que
     # tennis »). Mesuré sur 247 scans standard (11-18 → 12-12) : 439 paris
@@ -168,7 +149,10 @@ SPORT_DEFAULTS: dict[str, float] = {
     # (run_engine._segment_min_edge). Perte prouvée → 6,0.
     "tennis":                1.5,
 }
-_THRESHOLD_MIN = 1.0   # Floor soccer — permet de capter amicaux et WC avec petit edge
+# Plancher d'un seuil abaissé sur gain prouvé. Sous EV_EDGE_FLOOR (1,5), qui
+# borne au chargement : un gain prouvé est donc sans effet pour tout sport
+# dont le défaut est ≤ 2,0 (défaut − _DETENTE ≤ 1,5).
+_THRESHOLD_MIN = 1.0
 _THRESHOLD_MAX = 6.0   # Hard cap — et seuil posé sur une PERTE PROUVÉE (voir _cible_seuil)
 
 # ── Décision de seuil SANS MÉMOIRE (2026-10-29) ─────────────────────────
@@ -873,6 +857,11 @@ def _derive_excedent(rows: list[dict], reference: float | None) -> dict:
 _EDGE_BUCKETS = [(0.0, 2.0), (2.0, 4.0), (4.0, 8.0), (8.0, 100.0)]
 
 
+def _libelle_bande(lo: float, hi: float) -> str:
+    """« 2-4% », ou « ≥8% » pour la bande ouverte (borne 100 = sans borne)."""
+    return f"≥{lo:.0f}%" if hi >= 100 else f"{lo:.0f}-{hi:.0f}%"
+
+
 _CEILING_MIN = 4.0   # % — jamais de plafond en dessous : sous 4% la bande
                      # haute n'est plus « suspecte », c'est le cœur du signal.
 _CEILING_MIN_N = 10  # résultats minimum sous le plafond (voir _top_band_verdict) :
@@ -1029,8 +1018,8 @@ def _edge_band_diagnostic(sport: str, rows: list[dict]) -> str | None:
     inflating the apparent edge rather than a real market inefficiency.
 
     Returns the warning line (also logged) if the top bucket underperforms,
-    else None — the caller folds a non-None return into the operator-facing
-    learning summary (see load_learning_summary).
+    else None — the caller folds a non-None return into meta.learning_summary
+    (read by no message nor page: see ANOMALIE_MARQUEUR).
     """
     decisive = [r for r in rows
                 if r.get("outcome") in _DECISIVE_OUTCOMES and r.get("initial_edge") is not None]
@@ -1051,7 +1040,7 @@ def _edge_band_diagnostic(sport: str, rows: list[dict]) -> str | None:
         return None
 
     log.info("[%s] Bandes d'edge : %s", sport, " | ".join(
-        f"{lo:.0f}-{hi:.0f}%: {_lecture_bande(w, n, be)}" for lo, hi, n, w, be, _m in bandes))
+        f"{_libelle_bande(lo, hi)}: {_lecture_bande(w, n, be)}" for lo, hi, n, w, be, _m in bandes))
 
     # Alerte seulement si la bande haute PERD (sous son point mort) ET fait
     # pire que la meilleure des autres — comparées en MARGE, chaque bande a sa
@@ -1061,9 +1050,10 @@ def _edge_band_diagnostic(sport: str, rows: list[dict]) -> str | None:
     top, autres = bandes[-1], bandes[:-1]
     meilleure = max(autres, key=lambda b: b[5])
     if top[5] < 0 and top[5] < meilleure[5]:
-        msg = (f"{ANOMALIE_MARQUEUR} [{sport}] Edge {top[0]:.0f}-{top[1]:.0f}%+ sous son point mort : "
+        msg = (f"{ANOMALIE_MARQUEUR} [{sport}] Edge {_libelle_bande(top[0], top[1])} "
+               f"(bande haute) sous son point mort : "
                f"{_lecture_bande(top[3], top[2], top[4])} — meilleure tranche "
-               f"{meilleure[0]:.0f}-{meilleure[1]:.0f}% : "
+               f"{_libelle_bande(meilleure[0], meilleure[1])} : "
                f"{_lecture_bande(meilleure[3], meilleure[2], meilleure[4])} — "
                f"possible erreur de données/matching gonflant l'edge")
         log.warning(msg)
@@ -1247,6 +1237,33 @@ _LEDGER_SELECT = ("signal_id, outcome, kelly_pct, odds, market_type, initial_edg
 _LEDGER_SELECT_OUVERTURE = _LEDGER_SELECT + ", ouverture_sharp_prob"
 _LECTURE_MAX = 5000   # garde-fou de volume de compute_and_save, pas une fenêtre
 
+# PostgREST rend 1 000 lignes au plus par réponse : un `.limit()` plus grand
+# tronque sans le dire. Mesuré le 2026-12-12 : l'audit lisait 1 000 lignes de
+# football sur 1 494 depuis l'époque. Même procédé que
+# api/index._ledger_par_pages.
+_PAGE_LEDGER = 1000
+
+
+def lire_par_pages(requete, pages_max: int) -> tuple[list[dict], bool]:
+    """(lignes, complète) — les lignes de `requete()`, de la plus récente à la
+    plus ancienne, page après page.
+
+    `requete` rend une requête NEUVE à chaque appel (un constructeur PostgREST
+    réutilisé empile ses bornes). Tri `created_at` décroissant puis `id` : deux
+    lignes au même horodatage ne passent ni deux fois ni zéro fois d'une page à
+    l'autre. `complète` vaut False quand `pages_max` pages pleines ont été
+    lues : la lecture est TRONQUÉE, à l'appelant de le dire. Une panne remonte
+    à l'appelant."""
+    lignes: list[dict] = []
+    for page in range(pages_max):
+        debut = page * _PAGE_LEDGER
+        lot = (requete().order("created_at", desc=True).order("id")
+               .range(debut, debut + _PAGE_LEDGER - 1).execute().data or [])
+        lignes.extend(lot)
+        if len(lot) < _PAGE_LEDGER:
+            return lignes, True
+    return lignes, False
+
 
 def lire_motifs_exclus(sb) -> tuple[str, ...]:
     """Motifs de ligues exclus par l'opérateur (`meta.perimetre_ligues_exclues`),
@@ -1274,6 +1291,9 @@ def lignes_du_perimetre(rows: list[dict], motifs) -> list[dict]:
     sont mesurés en fantôme depuis le même jour : c'est eux qui le jugeront."""
     return [r for r in rows
             if not hors_perimetre_vivant(r.get("sport"), r.get("league"), motifs)]
+
+
+_DATATION_LOT = 400   # identifiants par requête de datation (~3 ko d'URL)
 
 
 def _dater_par_signal(sb, rows: list[dict]) -> list[dict]:
@@ -1304,12 +1324,17 @@ def _dater_par_signal(sb, rows: list[dict]) -> list[dict]:
         if not manquants:
             break
         try:
-            res = sb.table(table).select("id,created_at,shadow_reason").in_("id", manquants).execute()
-            for s in (res.data or []):
-                if s.get("created_at"):
-                    dates[s["id"]] = s["created_at"]
-                if s.get("shadow_reason") in RAISONS_REFUS_DE_JUSTESSE:
-                    refus.add(s["id"])
+            # Par lots : PostgREST rend 1 000 lignes au plus, et la liste
+            # voyage dans l'URL.
+            for k in range(0, len(manquants), _DATATION_LOT):
+                lot = manquants[k:k + _DATATION_LOT]
+                res = (sb.table(table).select("id,created_at,shadow_reason")
+                       .in_("id", lot).execute())
+                for s in (res.data or []):
+                    if s.get("created_at"):
+                        dates[s["id"]] = s["created_at"]
+                    if s.get("shadow_reason") in RAISONS_REFUS_DE_JUSTESSE:
+                        refus.add(s["id"])
         except Exception as e:
             log.warning("datation par signal (%s) : %s — les lignes non datées sont "
                         "ÉCARTÉES des mesures appliquées", table, e)
@@ -1438,7 +1463,8 @@ _BASES_KEY = "learning_bases_v2"
 
 def _empreinte(rows: list[dict]) -> str:
     """Empreinte de l'ÉCHANTILLON sur lequel un seuil a bougé : (signal,
-    issue, CLV réel) de chaque ligne. Même empreinte = rien de neuf appris."""
+    issue, CLV réel) de chaque ligne. Seul le compte (avant « : ») est relu,
+    par _mouvement_permis ; le hash n'est comparé nulle part."""
     items = sorted(f"{r.get('signal_id')}:{r.get('outcome')}:{r.get('clv_pct_real')}"
                    for r in rows)
     return f"{len(items)}:" + hashlib.sha1("|".join(items).encode()).hexdigest()[:16]
@@ -1547,29 +1573,30 @@ def compute_and_save(sb) -> dict[str, float]:
     lus: dict[str, list[dict]] = {}
     for sport in SPORT_DEFAULTS:
         try:
-            # TOUTE l'époque, plus une fenêtre des N dernières lignes
-            # (2026-09-27). La fenêtre de 120 comptait les FANTÔMES : le
-            # football était jugé sur 65 paris réglés en zone, alors que 130
-            # existaient depuis A6 — la moitié des preuves jetée, des
-            # intervalles 1,4 fois trop larges. `created_at` du ledger est la
+            # TOUTE l'époque, lue par pages (lire_par_pages) : une requête
+            # unique s'arrêtait à 1 000 lignes. `created_at` du ledger est la
             # date de RÈGLEMENT, sur-ensemble de la date de signal :
-            # post_correction_rows refiltre ensuite par signal. La borne
-            # _LECTURE_MAX n'est qu'un garde-fou de volume.
+            # post_correction_rows refiltre ensuite par signal. Les fantômes
+            # et les expirés sont lus aussi ; playable_rows et
+            # post_correction_rows trient ensuite. _LECTURE_MAX borne le
+            # volume ; atteinte, elle est dite en ERROR.
             def _lire(colonnes: str):
-                return (sb.table("ai_learning_ledger")
-                        .select(colonnes)
-                        .eq("sport", sport)
-                        .gte("created_at", CALIBRATION_EPOCH)
-                        .order("created_at", desc=True)
-                        .limit(_LECTURE_MAX)
-                        .execute())
+                return lire_par_pages(
+                    lambda: (sb.table("ai_learning_ledger")
+                             .select(colonnes)
+                             .eq("sport", sport)
+                             .gte("created_at", CALIBRATION_EPOCH)),
+                    _LECTURE_MAX // _PAGE_LEDGER)
             try:
-                res = _lire(_LEDGER_SELECT_OUVERTURE)
+                lignes_lues, complete = _lire(_LEDGER_SELECT_OUVERTURE)
             except Exception as e:
                 log.warning("[%s] ledger sans prix d'ouverture (migration v10_21 ?) : %s",
                             sport, str(e)[:80])
-                res = _lire(_LEDGER_SELECT)
-            lus[sport] = _dater_par_signal(sb, res.data or [])
+                lignes_lues, complete = _lire(_LEDGER_SELECT)
+            if not complete:
+                log.error("[%s] lecture du ledger TRONQUÉE à %d lignes — relever "
+                          "_LECTURE_MAX", sport, len(lignes_lues))
+            lus[sport] = _dater_par_signal(sb, lignes_lues)
         except Exception as e:
             log.error("learning_layer [%s] lecture : %s", sport, e)
     toutes = [r for lignes in lus.values() for r in post_correction_rows(lignes)]
@@ -1596,7 +1623,7 @@ def compute_and_save(sb) -> dict[str, float]:
 
             # Verdicts et classement : lignes POSTÉRIEURES à la correction
             # seulement (2026-09-10). Ils ne sont jamais appliqués, mais ils
-            # sont MONTRÉS (learning_summary → Telegram, rapport hebdo) : un
+            # sont MONTRÉS (rapport hebdo, log du scan) : un
             # basket « n=26 » venu d'août, sans une ligne recommandée depuis
             # le 27/08, classait un moteur qui n'existe plus (règle 10).
             appliquables = post_correction_rows(rows)
@@ -1639,8 +1666,9 @@ def compute_and_save(sb) -> dict[str, float]:
             # jusqu'au 2026-08-28. Tout ce qui est appliqué ne se calcule
             # que sur des lignes postérieures à CALIBRATION_EPOCH — et depuis
             # le 2026-09-10 les verdicts et le classement aussi (ci-dessus) ;
-            # seuls les diagnostics de bandes et la calibration lisent encore
-            # le ledger entier.
+            # seuls le diagnostic de bandes et l'instantané de calibration
+            # prennent les lignes RÉGLÉES depuis l'époque sans les refiltrer
+            # par date de signal.
             top_fake, ceiling, band_n, _meilleure = _top_band_verdict(appliquables)
             if top_fake and ceiling is not None:
                 log.warning("[%s] Plafond d'edge %.1f%% — la bande haute perd plus "
@@ -1833,7 +1861,8 @@ _RANKING_KEY = "sport_ranking"
 
 def _save_sport_ranking(sb, stats_by_sport: dict[str, dict], now: str) -> None:
     """Persiste l'ordre des sports par réussite réelle, pour arbitrer les
-    ressources rares côté scan (budget oracle, ordre du rapport).
+    ressources rares. Le scan le lit et l'imprime dans son log
+    (run_engine) ; aucun arbitrage ne s'en sert aujourd'hui.
 
     Trié sur `wilson_lower` et non sur `hit_rate` : le taux brut est du bruit
     aux volumes observés — un sport à 5 gagnés sur 5 affiche 100% et ne prouve
@@ -1865,7 +1894,7 @@ def _save_sport_ranking(sb, stats_by_sport: dict[str, dict], now: str) -> None:
                      _MIN_SAMPLES, " > ".join(order))
         else:
             log.info("Classement sports : aucun sport n'atteint %d résultats "
-                     "décisifs — ordre laissé vide, run_engine garde son défaut.",
+                     "décisifs — ordre laissé vide.",
                      _MIN_SAMPLES)
     except Exception as e:
         log.warning("_save_sport_ranking: %s", e)

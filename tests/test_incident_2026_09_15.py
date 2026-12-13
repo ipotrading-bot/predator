@@ -189,6 +189,11 @@ class _Ledger:
     def limit(self, *_a, **_k):
         return self
 
+    def range(self, *_a, **_k):
+        # Lecture par pages (lire_par_pages) : moins de 1 000 lignes de
+        # test, la première page est la dernière.
+        return self
+
     def execute(self):
         return _Res(list(self.rows_by_sport.get(self.sport, [])))
 

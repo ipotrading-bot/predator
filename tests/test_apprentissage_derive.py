@@ -118,6 +118,17 @@ class TestEspnProlongation:
     def test_prolongation_us_non_concernee(self):
         """Au basket ou au hockey US, la prolongation compte pour le pari."""
         assert _espn_candidat(_ev("STATUS_FINAL_OT"), "Lyon", "Nice")[:2] == (2, 1)
+        assert _espn_candidat(_ev("STATUS_FINAL_OT"), "Lyon", "Nice",
+                              "basketball")[:2] == (2, 1)
+
+    def test_prolongation_refusee_au_football_quel_que_soit_son_nom(self):
+        """Relevé du 2026-12-13 : `soccer/all` rend aussi `STATUS_FINAL_OT` et
+        `STATUS_FINAL_2OT` (football nord-américain). Le pari se règle à
+        90 minutes : même refus que `_AET`."""
+        for nom in ("STATUS_FINAL_OT", "STATUS_FINAL_2OT", "STATUS_FINAL_AET"):
+            assert _espn_candidat(_ev(nom), "Lyon", "Nice", "soccer") is None
+        assert _espn_candidat(_ev("STATUS_FULL_TIME"), "Lyon", "Nice",
+                              "soccer")[:2] == (2, 1)
 
 
 class TestLigneDuLibelle:

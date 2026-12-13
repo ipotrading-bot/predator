@@ -3,9 +3,9 @@ core/daily_quota.py — compteur de requêtes par jour, partagé entre les runs.
 
 POURQUOI
 --------
-Les sources gratuites se comptent en requêtes PAR JOUR (odds-api.io : 500 par jour, TheSportsDB, ESPN ; api-sports — retirée — faisait 100 par
-sport ; odds-api.io : 500), alors que ce pipeline lance ~40 scans quotidiens
-depuis des processus séparés. Aucun d'eux ne sait ce que les autres ont
+Les sources gratuites se comptent en requêtes PAR JOUR (odds-api.io,
+titan007, Smarkets, TheSportsDB, ESPN…), alors que ce pipeline lance ses
+scans depuis des processus séparés. Aucun d'eux ne sait ce que les autres ont
 dépensé : un garde-fou local à un run ne protège rien.
 
 Le compte du projet chez api-sports a été trouvé SUSPENDU le 2026-08-20,
@@ -18,7 +18,10 @@ DÉGRADATION
 -----------
 Sans Supabase (tests, sandbox, panne réseau), le compteur rend 0 et n'écrit
 rien : la source reste utilisable et on perd seulement le partage entre runs.
-Une source de cotes ne doit jamais tomber parce que son compteur est muet.
+Une source de cotes ne doit jamais tomber parce que son compteur est muet —
+mais une PANNE du compteur se dit en WARNING : tous les budgets sont alors
+ouverts, et rien d'autre ne le montrerait. Seule l'absence de credentials
+(tests, sandbox) reste en DEBUG.
 """
 import logging
 from datetime import datetime, timezone
@@ -34,10 +37,17 @@ def _db():
     """Client privilégié, ou None. `write=True` donne le service_role —
     la table `meta` est protégée par RLS (voir core/secret_store.py)."""
     try:
-        from core.db import get_db
+        from core.db import MissingCredentialsError, get_db
+    except Exception as e:                                        # noqa: BLE001
+        log.warning("quota: core.db inimportable (%s) — budgets non partagés", e)
+        return None
+    try:
         return get_db(write=True)
-    except Exception as e:                       # credentials absentes incluses
+    except MissingCredentialsError as e:         # tests, sandbox : attendu
         log.debug("quota: pas de base (%s)", e)
+        return None
+    except Exception as e:                                        # noqa: BLE001
+        log.warning("quota: base injoignable (%s) — budgets non partagés", e)
         return None
 
 
@@ -50,7 +60,7 @@ def spent(bucket: str) -> int:
         row = sb.table("meta").select("value").eq("key", _key(bucket)).maybe_single().execute()
         return int((row.data or {}).get("value") or 0) if row and row.data else 0
     except Exception as e:
-        log.debug("quota[%s]: lecture impossible (%s)", bucket, e)
+        log.warning("quota[%s]: lecture impossible (%s) — compté 0, budget ouvert", bucket, e)
         return 0
 
 
@@ -67,7 +77,7 @@ def add(bucket: str, n: int) -> None:
              "updated_at": datetime.now(timezone.utc).isoformat()},
             on_conflict="key").execute()
     except Exception as e:
-        log.debug("quota[%s]: écriture impossible (%s)", bucket, e)
+        log.warning("quota[%s]: écriture impossible (%s) — requête non comptée", bucket, e)
 
 
 def remaining(bucket: str, budget: int) -> int:

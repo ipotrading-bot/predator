@@ -17,9 +17,13 @@ def wilson_ci(wins: int, n: int, z: float = Z_95) -> tuple[float, float]:
     normal approximation (p_hat ± z*sqrt(p_hat*(1-p_hat)/n)), which can
     overshoot past [0, 1] and is overconfident exactly when n is small,
     i.e. exactly when this matters most. Returns (lower, upper) in [0, 1].
+
+    `wins` est borné à [0, n] : des gains comptés hors de l'échantillon
+    (wins > n, ou négatifs) faisaient lever `math.sqrt` sur un nombre négatif.
     """
     if n <= 0:
         return (0.0, 1.0)
+    wins = min(max(wins, 0), n)
     p_hat = wins / n
     denom = 1 + z ** 2 / n
     center = p_hat + z ** 2 / (2 * n)
@@ -64,17 +68,13 @@ def p_breakeven(avg_odds: float, tax_rate: float = 0.20) -> float:
     gate d'émission (le juge réel reste core/tax_engine.py, par signal et
     avec sa probabilité propre).
 
-    WARNING — this module is generic statistics with no business-config
-    dependency (no import of core.constants) on purpose: the tax_rate=0.20
-    default is NOT guaranteed to match the operator's configured rate. It
-    happens to match it since 2026-08-27 (core.constants.TAX_RATE was
-    restored to 0.20 that day, after having been 0.0 from 2026-07-08 — see
-    that module's docstring), and that coincidence is exactly what makes a
-    bare call dangerous: it works today and lies silently the day the rate
-    moves. Every caller that gates a real decision (raising/lowering a
-    threshold, sizing a stake, displaying "seuil rentable") MUST pass
-    tax_rate=constants.TAX_RATE explicitly — see core/learning_layer.py's
-    _sport_stats and api/index.py's /performance route for the pattern.
+    ⚠️ LE DÉFAUT tax_rate=0.20 NE VAUT PAS LE TAUX CONFIGURÉ : ce module
+    n'importe pas core.constants, et `core.constants.TAX_RATE` vaut 0.0
+    depuis le 2026-09-01 (décision opérateur). Un appel nu rend donc un point
+    mort FAUX — p_breakeven(2.0) = 0,5556 au lieu de 0,5. Tout appelant passe
+    tax_rate=constants.TAX_RATE explicitement (core/learning_layer.py,
+    core/perf_view.py, api/index.py…) ; seuls des tests s'appuient encore sur
+    le défaut.
     """
     if avg_odds <= 1.0:
         return 1.0

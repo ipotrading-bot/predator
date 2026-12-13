@@ -29,7 +29,7 @@ cas neutre, via subprocess.
 | `lint_on_edit.sh` | PostToolUse `Edit\|Write`, `if: Edit/Write(**/*.py)`, async+rewake, 120 s | lint permanent | pyflakes sur le fichier → erreurs = **exit 2** (stderr) ; puis `tests/test_<basename>.py` s'il existe → résumé en `systemMessage`. `LINT_ON_EDIT_SKIP_TESTS=1` saute pytest |
 | `verify_before_stop.sh` | Stop, 180 s | suite à 0 échec, n°5 | un `.py` modifié → `pytest tests/ -q` ; rouge = **exit 2** (30 dernières lignes en stderr, l'arrêt est bloqué) ; fichier de déploiement touché → check-list règle n°5 rappelée, jamais exécutée (credentials opérateur). `stop_hook_active` → sortie immédiate, pas de boucle |
 | `session_context.sh` | SessionStart `startup\|resume`, 15 s | contexte | branche, `git log -5`, `gh run list --limit 5` (si gh authentifié), rappel INCIDENTS.md |
-| `dashboard_smoketest.sh` | PostToolUse `Edit\|Write` (api/index.py, templates), async, 30 s | garde dashboard | démarre Flask sur :5099, vérifie /, /ledger, /audit, /performance → `systemMessage` |
+| `dashboard_smoketest.sh` | PostToolUse `Edit\|Write` (api/index.py, templates), async, 30 s | garde dashboard | démarre Flask sur :5099, vérifie les pages HTML (/, /ledger, /audit, /performance, /wiz, /system ; liste gardée par `tests/test_audit_1212_ci.py`) → `systemMessage` |
 
 Pourquoi le blocage du Stop passe par **exit 2 + stderr** et non par un JSON
 `decision` : c'est la seule forme documentée comme NON contournable et stable

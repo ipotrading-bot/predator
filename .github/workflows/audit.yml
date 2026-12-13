@@ -31,7 +31,9 @@ on:
   workflow_dispatch:
 
 # Settlement = UPDATE sur `signals` + INSERT dans `ai_learning_ledger`, en
-# concurrence avec la purge des scans : même verrou que scan.yml.
+# concurrence avec la purge des scans : même verrou que scan.yml (un seul run
+# EN ATTENTE par groupe : un audit qui attend peut être annulé par un scan
+# qui arrive ; le chien de garde Cloudflare le rattrape, voir scan.yml).
 concurrency:
   group: predator-signals-write
   cancel-in-progress: false

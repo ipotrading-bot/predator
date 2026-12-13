@@ -5,8 +5,8 @@ Bootstraps trajectories from the REAL observed (outcome, kelly_pct, odds)
 distribution in ai_learning_ledger — not a theoretical edge assumption —
 to produce a DISTRIBUTION of outcomes (percentiles, drawdown, ruin
 probability) rather than a single optimistic number extrapolated from a
-few weeks of results. A net edge this size (2-4% post-tax, 10-15%
-fractional Kelly — see core/constants.py's KELLY_FRACTION) has modest
+few weeks of results. A net edge this size (2-4%, fractional Kelly —
+see core/constants.py's KELLY_FRACTION for the fractions) has modest
 expected growth and normal-not-alarming drawdowns of 20-40% along the
 way; this module exists to make that variance visible before a
 withdrawal decision, not to promise a number.

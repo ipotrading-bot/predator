@@ -1,7 +1,8 @@
 """
 core/harvester.py — Tier 2 : sources soft gratuites, line shopping
 Soft source : odds-api.io + titan007 ; consensus Kalshi/Polymarket (mesure seule)
-Sharp source: Pinnacle via api-sports, exchange (Matchbook/Smarkets)
+Sharp source: Pinnacle via titan007, exchange servi par odds-api.io ;
+Matchbook/Smarkets enrichissent ensuite côté moteur (run_engine)
 All timestamps : UTC/GMT.
 
 2026-09-03 : le LineFeed 1xbet/Melbet/22bet est RETIRÉ (décision opérateur :
@@ -33,15 +34,6 @@ from core.paim_engine import strict_team_match
 
 # ── UTC sub-logger (inherits handler from PREDATOR root) ─────────────
 log = logging.getLogger("PREDATOR.harvester")
-
-SPORT_IDS = {1: "soccer", 3: "tennis", 4: "basketball", 5: "mma"}
-
-def _odd(val):
-    try:
-        f = float(val)
-        return f if f > 1.01 else 0.0
-    except (TypeError, ValueError):
-        return 0.0
 
 
 def _stable_id(prefix: str, home: str, away: str, when: str = "") -> str:
@@ -75,16 +67,28 @@ def _meilleur_par_issue(cible: dict, autre: dict) -> bool:
 def _fusionner_h2h(existing: dict, cand: dict) -> bool:
     """Fusion du 1X2 d'un même match vu par deux sources.
 
-    Depuis le 2026-09-08 chaque source pose `h2h_par_book` (bloc par book
-    d'exécution, core/execution_books). Les blocs se fusionnent BOOK PAR
-    BOOK — jamais une issue de Bet365 dans un bloc 1xbet : un DNB
-    synthétique engage deux jambes chez le même book. `odds_1xbet` reste le
-    bloc du book de référence ; sans attribution des deux côtés (sources
-    d'avant, tests), on retombe sur le meilleur prix par issue."""
+    Chaque source pose `h2h_par_book` (bloc par book d'exécution,
+    core/execution_books) quand elle a un prix d'un book d'exécution. Les
+    blocs se fusionnent BOOK PAR BOOK — jamais une issue de Bet365 dans un
+    bloc 1xbet : un DNB synthétique engage deux jambes chez le même book.
+    `odds_1xbet` reste le bloc du book de référence.
+
+    Un côté SANS `h2h_par_book` n'a aucun prix de book d'exécution : son
+    `odds_1xbet` est le repli SHARP de la source (titan007 ou odds-api.io
+    sans book d'exécution — « edge nul par construction », mais seulement
+    tant qu'il reste seul). Il n'entre JAMAIS dans un bloc : fusionné par
+    issue, il versait le prix Pinnacle dans le bloc « 1xbet » de l'autre
+    source et gonflait l'EV d'environ 2 points (audit du 2026-12-12)."""
     from core.execution_books import ordre
     ex_pb, ca_pb = existing.get("h2h_par_book"), cand.get("h2h_par_book")
-    if not ex_pb or not ca_pb:
-        return _meilleur_par_issue(existing["odds_1xbet"], cand["odds_1xbet"])
+    if not ca_pb:
+        return False                 # rien d'exécutable chez le candidat
+    if not ex_pb:
+        # L'existant n'avait que son repli sharp : les blocs du candidat le
+        # remplacent, ils sont les seuls prix exécutables du match.
+        existing["h2h_par_book"] = {b: dict(bloc) for b, bloc in ca_pb.items()}
+        existing["odds_1xbet"] = existing["h2h_par_book"][min(existing["h2h_par_book"], key=ordre)]
+        return True
     improved = False
     for book, bloc in ca_pb.items():
         if book in ex_pb:
@@ -124,17 +128,13 @@ def _fetch_from_odds_api_io(sport_id: int) -> list:
 
 def _fetch_multi_book(sport_id: int) -> list:
     """
-    Task 6 — line shopping: fetch every configured soft source (odds-api.io,
-    titan007) for this sport and, for each real-world
-    match found on 2+ of them, keep
-    the BEST (highest) price per outcome across all of them — not just
-    whichever book happened to respond first. `_soft_source` on the
-    returned match records which book contributed each surviving price
-    (or a "+" joined list when outcomes came from different books), for
-    display/debugging attribution.
+    Récolte toutes les sources soft (odds-api.io, titan007) de ce sport et
+    fusionne un même match réel vu par plusieurs d'entre elles, BOOK PAR
+    BOOK (`_fusionner_h2h`) : un repli sharp n'entre jamais dans le bloc
+    d'un book d'exécution. `_soft_source` dit quelles sources ont apporté
+    un prix retenu (liste jointe par « + »).
 
-    Falls back gracefully: if only one book responds, its prices are used
-    as-is (identical behavior to the old single-book fetch).
+    Une seule source qui répond : ses matchs passent tels quels.
     """
     per_book: dict[str, list] = {}
     # (LineFeed 1xbet/Melbet/22bet et api-sports retirés le 2026-09-03 —
@@ -170,8 +170,8 @@ def _fetch_multi_book(sport_id: int) -> list:
                 cand["_soft_source"] = book
                 merged.append(cand)
                 continue
-            # Same real-world match found on another book — keep the
-            # better price per outcome (line shopping), track provenance.
+            # Même match réel vu par une autre source : fusion book par
+            # book, provenance tracée.
             sources = set(existing["_soft_source"].split("+"))
             # Champs que le line shopping ne doit PAS perdre : un prix sharp
             # ou une heure de coup d'envoi n'existent que chez certaines
@@ -214,8 +214,8 @@ def _measure_consensus(sport_id: int, merged: list) -> None:
 
 
 def fetch_matches():
-    """Fetch matches for all configured sports, line-shopping the best
-    price per outcome across every soft source (Task 6). Returns combined list.
+    """Les matchs de tous les sports servis, sources soft fusionnées book par
+    book (`_fetch_multi_book`). Rend la liste combinée.
 
     Un sport dont aucun book ne rend rien reste VIDE : le repli « demande à
     un LLM d'inventer le slate et ses cotes » a été supprimé le 2026-09-02
@@ -239,7 +239,31 @@ def fetch_matches():
             nom = _ODDS_API_IO_BY_ID.get(sport_id) or f"sport {sport_id}"
             log.exception("RÉCOLTE | %s en échec — sauté, les autres sports continuent", nom)
             _ECHECS_RECOLTE.append(f"{nom}: {type(e).__name__}: {e}")
+    absents = books_absents(all_matches)
+    if all_matches and absents:
+        # Bet365 n'a plus été servi du 2026-10-27 au 2026-12-12 sans qu'une
+        # ligne le dise (slot du compte odds-api.io). Un book d'exécution
+        # que plus aucune source ne livre est une décision opérateur à
+        # prendre (reposer le slot, ou acter), pas un silence.
+        log.warning("BOOKS | %s : absent(s) de tous les blocs reçus ce scan (%d matchs "
+                    "odds-api.io + titan007) — slots du compte odds-api.io à vérifier "
+                    "(scripts/odds_api_io_books.py)", ", ".join(absents), len(all_matches))
     return all_matches
+
+
+def books_absents(matches: list) -> list[str]:
+    """Les books d'EXECUTION_BOOKS qu'aucun bloc reçu ne porte : 1X2
+    (`h2h_par_book`) ni barreau d'un marché à ligne (`books`). Pur."""
+    from core.constants import EXECUTION_BOOKS
+    vus: set = set()
+    for m in matches:
+        vus.update((m.get("h2h_par_book") or {}).keys())
+        for marche in ("spreads_1xbet", "totals_1xbet"):
+            bloc = m.get(marche) or {}
+            for barreau in (bloc.get("ladder") or [bloc]):
+                if isinstance(barreau, dict):
+                    vus.update((barreau.get("books") or {}).values())
+    return [b for b in EXECUTION_BOOKS if b not in vus]
 
 
 # Échecs de la DERNIÈRE récolte (fetch_matches) : lus par run_engine en fin de

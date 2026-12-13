@@ -109,9 +109,9 @@ def lookup_exchange(m: dict, prices: dict) -> dict | None:
     forward, reverse = [], []
     for row in prices.values():
         rh, ra = str(row.get("home", "")).strip(), str(row.get("away", "")).strip()
-        # `strict_team_match` renvoie True dès qu'un nom est VIDE (voir
-        # core/paim_engine.py) : sans ce garde, une ligne de prix sans
-        # home/away s'apparierait à n'importe quel match. Le seuil de
+        # Une ligne de prix sans home/away ne s'apparie à aucun match :
+        # `strict_team_match` rendait True sur un nom VIDE jusqu'au
+        # 2026-12-13 (False depuis), ce garde reste la ceinture. Le seuil de
         # longueur écarte de même les fragments trop courts, qu'un simple
         # test d'inclusion ferait matcher avec tout ("a" est dans
         # "barcelona").

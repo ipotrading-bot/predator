@@ -7,7 +7,7 @@ Tout le reste (golden, deep, guerrilla) a été supprimé — voir en bas.
 
 | Mode | Ce qu'il fait | Coût |
 |---|---|---|
-| **standard** | Le VRAI scan : va chercher les cotes (OddsAPI payant + sources gratuites), calcule les edges sur 24 h, émet les signaux, les persiste, annonce les paris à jouer sur Telegram, puis capte la ligne de clôture. | Crédits OddsAPI, bornés par le rythme mensuel (`core/scan_windows.py`) |
+| **standard** | Le VRAI scan : va chercher les cotes (OddsAPI payant + sources gratuites, dont Smarkets en comblement, lu par ce mode seulement), calcule les edges sur 24 h, émet les signaux, les persiste, annonce les paris à jouer sur Telegram, puis capte la ligne de clôture. | Crédits OddsAPI, bornés par le rythme mensuel (`core/scan_windows.py`) |
 | **reprice** | Le tick horaire GRATUIT : reprend les cotes photographiées par le dernier standard (cache de 4 h), les recompare aux prix Matchbook du moment, capte la clôture d'exchange, et se tait s'il n'y a rien de neuf. Aucune clé payante dans son environnement, c'est mécanique. | Rien |
 
 ## Quand (UTC)
@@ -17,6 +17,7 @@ Tout le reste (golden, deep, guerrilla) a été supprimé — voir en bas.
 | Scan **standard** | 06:03 · 09:03 · 11:03 · 13:03 · 16:03 · 19:03 · 21:03 · 23:03 | 8 |
 | Tick **reprice** | toutes les heures à H+25 | 24 |
 | Ligne de clôture (`closing_line.yml`) | H+14 · H+34 · H+54 | 72 |
+| Wiz (`closing_line.yml`, job `wiz`, avis sans IA) | à chaque run de `closing_line.yml` | 72 |
 | Audit : règlement des paris, apprentissage (`audit.yml`) | 00:45 · 03:45 · 06:45 · 09:45 · 12:45 · 15:45 · 18:45 · 21:45 | 8 |
 | Alertes techniques (`reports.yml`, job `rapport`) | toutes les 2 h à H+35 | 12 |
 | Rapport hebdomadaire | lundi 07:00 | 1/semaine |
@@ -112,9 +113,13 @@ encore engageables à cette heure » de chaque run montre le plafond du moment.
 
 - Un match dont le prix sharp n'est qu'une copie d'une source soft, sans
   marché d'exchange derrière : **marché mort**, écarté.
-- Un match qu'aucun de nos outils de règlement ne connaît (MLB statsapi,
-  ESPN) : **non réglable**, écarté. Boxe et tennis n'ont plus de source de
-  scores et ne sortent plus ; le MMA se règle via ESPN.
+- Un match qu'aucun de nos outils de règlement ne connaît : **non
+  réglable**, écarté. Les sources de règlement, dans l'ordre : MLB statsapi
+  → ESPN (dont l'Euroleague par l'API officielle de la ligue) → LiveScore →
+  365scores → TheSportsDB (`core/score_sources.fetch_score`). Les sports
+  réglables sont ceux de `score_sources.sports_reglables()` : le tennis se
+  règle (ESPN, LiveScore), le MMA via ESPN ; la boxe n'a pas de source de
+  scores.
 - Le log de chaque scan le dit en une ligne : `PÉRIMÈTRE | n matchs → vivants → réglables`.
 
 ## Ce que tu vois
@@ -122,8 +127,13 @@ encore engageables à cette heure » de chaque run montre le plafond du moment.
 - **Dashboard, « Dernier scan »** : rafraîchi par les deux modes. Le nombre de
   matchs et de signaux vient du dernier scan complet.
 - **Dashboard, liste des paris** : uniquement les signaux RECOMMANDÉS. Un
-  signal à moins de 2 h du coup d'envoi est un « fantôme » : mesuré, réglé,
-  appris, mais jamais recommandé ni affiché (colonne `is_shadow`).
+  signal « fantôme » (colonne `is_shadow`) est mesuré, réglé, appris, mais
+  jamais recommandé ni affiché. Le cas le plus courant : un signal à moins
+  de 2 h du coup d'envoi — SAUF une cote dans la bande 1,50–1,75, qui reste
+  recommandée (`BANDE_COTE_PROPOSEE`, ta décision du 27 septembre 2026).
+  Les autres raisons (au-delà de 24 h, basket avant les effectifs, plafond
+  d'edge, NBA suspendue, refus de justesse…) sont écrites dans
+  `run_engine._raison_de_zone` et à l'émission.
 - **Telegram**, simple (tes décisions du 29 octobre 2026) :
   - les **paris à jouer**, au scan : le match, l'heure, la sélection, la cote,
     le book — puis TOUJOURS le **nombre de paris encore jouables** (déjà

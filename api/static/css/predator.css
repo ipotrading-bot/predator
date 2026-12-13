@@ -19,7 +19,7 @@
  *  - traits translucides, aplats au lieu de contours, plus de halo néon ;
  *  - icônes DESSINÉES (`.ic`), plus de glyphes de police : `▶`, `⚠`, `🎯`
  *    sortaient différemment sur chaque téléphone (même raison que `.wz-dot`) ;
- *  - aucun texte sous 10 px ; chasse fixe réservée aux CHIFFRES.
+ *  - aucun texte sous 10 px ; aucune chasse fixe.
  */
 
 /* ── Root ────────────────────────────────────── */
@@ -477,7 +477,6 @@ nav:not(.bnav) {
    s'en détacher. */
 .sig-quand { display: inline-flex; align-items: baseline; gap: 6px; margin-left: auto; white-space: nowrap; flex-shrink: 0; }
 .sig-date { font-size: var(--fs-tit); color: var(--blue); font-weight: 700; flex-shrink: 0; white-space: nowrap; font-family: var(--font-data); }
-.sig-r1-bot .sig-srcs { margin-right: 2px; }
 .sig-cd   { font-size: var(--fs-txt); color: var(--t2); flex-shrink: 0; font-family: var(--font-data); }
 .sig-cd.urgent { color: var(--orange); font-weight: 700; }
 
@@ -609,7 +608,7 @@ nav:not(.bnav) {
   border-radius: var(--r3) var(--r3) 0 0;
   border: 1px solid var(--bd2); border-bottom: none;
   animation: fiche-in .26s cubic-bezier(.2,.8,.2,1);
-  max-height: 92dvh; max-height: 92vh;
+  max-height: 92vh; max-height: 92dvh;
   overflow-y: auto; -webkit-overflow-scrolling: touch;
 }
 @media (min-width: 640px) {
@@ -858,7 +857,6 @@ td { padding: 10px 12px; vertical-align: middle; font-size: var(--fs-sub); }
 .clv-pos  { color: var(--green); font-weight: 700; font-family: var(--font-data); }
 .clv-neg  { color: var(--red);   font-weight: 700; font-family: var(--font-data); }
 .clv-nil  { color: var(--t2);   font-weight: 700; font-family: var(--font-data); }
-.clv-zero { color: var(--t2);   font-family: var(--font-data); }
 
 .beat {
   display: inline-block; padding: 2px 9px;
@@ -953,21 +951,8 @@ td { padding: 10px 12px; vertical-align: middle; font-size: var(--fs-sub); }
 .kpi-sub  { font-size: var(--fs-cap); color: var(--t2); margin-top: 2px; font-family: var(--font-data); }
 .kv-green  { color: var(--green); }
 .kv-yellow { color: var(--yellow); }
-.kv-red    { color: var(--red); }
 .kv-blue   { color: var(--blue); }
 .kv-gray   { color: var(--t2); }
-
-/* audit button */
-#auditBtn {
-  height: 30px; padding: 0 14px;
-  background: rgba(56,189,248,.06);
-  border: 1px solid rgba(56,189,248,.22); border-radius: 8px;
-  color: var(--blue); font-family: var(--font);
-  font-size: var(--fs-sub); font-weight: 600;
-  cursor: pointer; transition: background-color .15s, border-color .15s; white-space: nowrap;
-}
-#auditBtn:hover { background: rgba(56,189,248,.13); border-color: var(--blue); }
-@media (max-width: 639px) { #auditBtn { display: none; } }
 
 /* section title (audit) */
 .sec-title {
@@ -997,8 +982,6 @@ td { padding: 10px 12px; vertical-align: middle; font-size: var(--fs-sub); }
   font-size: var(--fs-cap); font-weight: 700; padding: 2px 9px; border-radius: 100px;
   letter-spacing: .3px; text-transform: uppercase;
 }
-.st-closed { color: var(--green); background: rgba(0,232,127,.13); }
-.st-other  { color: var(--t2);    background: var(--bg3); }
 
 /* ═══════════════════════════════════════════════
    TABLEAUX RESSERRÉS — /performance et /wiz
@@ -1066,7 +1049,6 @@ td { padding: 10px 12px; vertical-align: middle; font-size: var(--fs-sub); }
 }
 #toast.ok   { border-color: var(--green); color: var(--green); }
 #toast.err  { border-color: var(--red);   color: var(--red); }
-#toast.warn { border-color: var(--yellow); color: var(--yellow); }
 @media (min-width: 640px) {
   #toast { bottom: 24px; }
 }

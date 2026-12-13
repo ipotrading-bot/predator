@@ -21,7 +21,7 @@ run-name: >-
 #   standard  8×/jour aux fenêtres favorables : scan COMPLET, horizon 24 h,
 #             Tier 1 OddsAPI + Tier 2 gratuit, puis passe de closing line.
 #   reprice   toutes les heures, GRATUIT : reprend le slate soft photographié
-#             par le dernier standard, le re-tarife contre Matchbook/Betfair,
+#             par le dernier standard, le re-tarife contre Matchbook,
 #             capte la closing line d'exchange, se tait s'il n'y a rien de
 #             neuf. Son pool de secrets ne contient AUCUNE clé payante.
 #
@@ -88,8 +88,11 @@ on:
 # run_engine._save met à jour EN PLACE (select→update/insert) depuis le
 # 2026-08-2x, mais _purge_old_signals supprime encore des lignes actives que
 # le settlement d'audit.yml peut être en train de régler : scan et audit
-# restent sérialisés. cancel-in-progress: false — on met en file plutôt que
-# de tuer un run en pleine écriture.
+# restent sérialisés. cancel-in-progress: false — un run en pleine écriture
+# n'est jamais tué. Mais GitHub ne garde qu'UN run EN ATTENTE par groupe : un
+# troisième arrivant annule celui qui attend, sans qu'il ait créé un seul job
+# (audit du 2026-12-08 21:10). Le chien de garde Cloudflare ne compte pas un
+# run annulé : il le rattrape au passage suivant.
 concurrency:
   group: predator-signals-write
   cancel-in-progress: false
@@ -168,7 +171,7 @@ jobs:
 
       - name: Closing line — passe post-scan
         # Même moment logique que les signaux frais ; pool `closing` = Supabase
-        # RW + Betfair optionnel (l'exchange Matchbook n'a pas de clé). Une
+        # RW + proxy des sources (l'exchange Matchbook n'a pas de clé). Une
         # passe qui échoue n'annule pas le scan déjà persisté : avertissement.
         if: steps.mode.outputs.mode != 'reprice'
         continue-on-error: true

@@ -84,7 +84,7 @@ du moteur arrêtait Smarkets — en faisant échouer tout le scan payant.
 CRITÈRE DE RETRAIT (règle 13) — à relever le 2026-09-22
 --------------------------------------------------------
 Mesure : la ligne de log « Smarkets OK — N marchés sharp (+M nouveaux hors
-Matchbook/Betfair, total exchange T) » des scans standard du 09 au 21/09 —
+Matchbook, total exchange T) » des scans standard du 09 au 21/09 —
 M est compté par le rapprochement flou du projet (core.exchange_match),
 pas par clé brute : « Sheff Utd » et « Sheffield United » sont un match.
 Smarkets SORT si l'une des deux conditions est vraie :
@@ -94,6 +94,11 @@ Smarkets SORT si l'une des deux conditions est vraie :
 Le jour du retrait : ligne dans INCIDENTS.md, suppression du registre
 (`core.source_adapter.CALL_ORDER`) — `tests/test_smarkets.py` tombe si l'un
 bouge sans l'autre.
+REVUE DU 2026-09-22, faite le 2026-09-20 puis le 2026-10-22 — SMARKETS RESTE.
+09-20 : 86 scans standard, M/T médian 21,0 %, un seul HTTP 403 (INCIDENTS.md,
+« Smarkets — RESTE »). 10-22 : 5 scans standard du 19 au 22/10, +31 à +45
+nouveaux sur 177 à 189, médiane ≈ 22 %, aucun refus. Aucune des deux branches
+n'est atteinte ; aucune nouvelle échéance n'a été fixée depuis.
 
 Sortie : {norm_key: {"match","home","away","1","X","2","commence_time",
 "_source":"smarkets", "totals"?, "spreads"?}} — la forme exacte de
@@ -317,10 +322,17 @@ def _get(path: str, params: dict | None = None):
                     f" — {motif}" if motif else "")
         return None
     try:
-        return r.json() or {}
+        body = r.json() or {}
     except Exception as e:
         log.warning("Smarkets: réponse illisible (%s)", e)
         return None
+    if not isinstance(body, dict):
+        # Les appelants lisent `body.get(...)` : une liste ferait tomber le
+        # scan entier, pas seulement Smarkets.
+        log.warning("Smarkets: réponse inattendue (%s au lieu d'un objet) sur %s",
+                    type(body).__name__, path.split("/", 3)[1] if "/" in path else path)
+        return None
+    return body
 
 
 def _chunks(items: list, n: int):
@@ -351,7 +363,7 @@ def _events(sport: str, now: datetime, until: datetime, echeance: float = float(
         if _a_court(echeance):
             break
         body = _get("/events/", params) or {}
-        out.extend(body.get("events") or [])
+        out.extend(e for e in (body.get("events") or []) if isinstance(e, dict))
         suite = (body.get("pagination") or {}).get("next_page")
         params = dict(parse_qsl(str(suite).lstrip("?"))) if suite else None
     return out[:MAX_EVENTS]
@@ -399,6 +411,8 @@ def fetch_smarkets_prices(sports: list | None = None, hours_ahead: int = 24) -> 
                     break
                 body = _get(f"/events/{','.join(ids)}/markets/")
                 for m in (body or {}).get("markets") or []:
+                    if not isinstance(m, dict):
+                        continue
                     mtype = str((m.get("market_type") or {}).get("name", ""))
                     if mtype in _USEFUL and str(m.get("state", "open")) == "open":
                         markets[str(m.get("id"))] = m
@@ -411,6 +425,8 @@ def fetch_smarkets_prices(sports: list | None = None, hours_ahead: int = 24) -> 
                 for lot in _chunks(ids, MARKETS_PER_CONTRACTS_CALL):
                     body = _get(f"/markets/{','.join(lot)}/contracts/")
                     for c in (body or {}).get("contracts") or []:
+                        if not isinstance(c, dict):
+                            continue
                         contracts.setdefault(str(c.get("market_id")), []).append(c)
                 body = _get(f"/markets/{','.join(ids)}/quotes/")
                 for cid, q in (body or {}).items():
@@ -437,7 +453,9 @@ def fetch_smarkets_prices(sports: list | None = None, hours_ahead: int = 24) -> 
                     if row:
                         slot["spreads"].append(row)
             for eid, slot in per_event.items():
-                ev = by_id[eid]
+                ev = by_id.get(eid)
+                if not ev:
+                    continue             # marché d'un événement hors fenêtre
                 if not slot["winner"]:
                     skipped_thin += 1
                     continue

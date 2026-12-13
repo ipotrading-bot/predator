@@ -4,13 +4,16 @@ scripts/calibration_report.py — où l'argent se gagne, par bande.
 Lecture seule sur `ai_learning_ledger`. N'écrit rien, ne décide rien.
 
 Pourquoi ce rapport : la couche d'apprentissage ne dispose que d'un seuil par
-sport (plus un par famille de marché). Quand un sport perd, elle monte ce
-seuil, et au plafond (_THRESHOLD_MAX = 6%) le sport devient muet. C'est
-correct mais grossier : ça jette l'information la plus utile, à savoir que les
-pertes d'un sport ne sont presque jamais réparties uniformément. Un sport qui
-perd −13% en moyenne peut très bien perdre −40% sous 1,5% d'edge et gagner
-au-dessus de 3%. Un mur unique à 6% supprime autant les paris rentables que
-les autres.
+sport (plus un par famille de marché). Sur une perte PROUVÉE, elle le pose
+d'un coup au plafond (_THRESHOLD_MAX = 6%, voir _cible_seuil) et le sport
+devient quasi muet. C'est grossier : ça jette l'information la plus utile, à
+savoir que les pertes d'un sport ne sont presque jamais réparties
+uniformément. Un sport qui perd −13% en moyenne peut très bien perdre −40%
+sous 1,5% d'edge et gagner au-dessus de 3%. Un mur unique à 6% supprime
+autant les paris rentables que les autres.
+
+Lignes lues : toute l'époque (CALIBRATION_EPOCH, par pages), datées par
+SIGNAL, puis zone jouable, signal postérieur à l'époque et hors fantômes.
 
 Deux découpages, parce qu'ils répondent à deux questions différentes :
 
@@ -36,15 +39,29 @@ logging.basicConfig(level=logging.WARNING, format="%(levelname)s | %(message)s")
 from core.constants import TAX_RATE, roi_net_of_tax       # noqa: E402
 from core.constants import RETIRED_SPORTS  # noqa: E402
 from core.db import get_db                                # noqa: E402
-from core.learning_layer import (SPORT_DEFAULTS, _DECISIVE_OUTCOMES,  # noqa: E402
-                                 _LEDGER_SELECT)
+from core.learning_layer import (CALIBRATION_EPOCH, SPORT_DEFAULTS,  # noqa: E402
+                                 _DECISIVE_OUTCOMES, _LECTURE_MAX, _LEDGER_SELECT,
+                                 _PAGE_LEDGER, _dater_par_signal, lire_par_pages,
+                                 playable_rows, post_correction_rows)
 from core.stats_utils import p_breakeven, wilson_ci       # noqa: E402
 
-LIMIT = int(os.environ.get("RANK_LEDGER_LIMIT", "500"))
 MIN_BAND = int(os.environ.get("CALIB_MIN_BAND", "5"))   # sous ce n, on n'affiche pas
 
 EDGE_BANDS = [(0.0, 1.5), (1.5, 2.5), (2.5, 4.0), (4.0, 6.0), (6.0, 100.0)]
 ODDS_BANDS = [(1.0, 1.50), (1.50, 1.80), (1.80, 2.20), (2.20, 3.00), (3.00, 99.0)]
+
+
+def _lignes(sb, sport: str) -> list[dict]:
+    """Recommandés réglés du sport : époque entière, datés par signal, zone
+    jouable, signal post-époque, hors fantômes."""
+    lignes, complete = lire_par_pages(
+        lambda: (sb.table("ai_learning_ledger").select(_LEDGER_SELECT + ", is_shadow")
+                 .eq("sport", sport).gte("created_at", CALIBRATION_EPOCH)),
+        _LECTURE_MAX // _PAGE_LEDGER)
+    if not complete:
+        print(f"  ! {sport}: lecture TRONQUÉE à {len(lignes)} lignes", flush=True)
+    lignes = post_correction_rows(playable_rows(_dater_par_signal(sb, lignes)))
+    return [r for r in lignes if not r.get("is_shadow")]
 
 
 def _band_stats(rows: list[dict]) -> dict | None:
@@ -121,7 +138,7 @@ def main() -> int:
     all_rows: list[dict] = []
 
     print(f"\n{'=' * 78}")
-    print(f"CALIBRATION — {LIMIT} dernières lignes de ledger par sport")
+    print(f"CALIBRATION — recommandés depuis le {CALIBRATION_EPOCH}, zone jouable")
     print("réuss. = taux réel | requis = seuil de rentabilité (1/cote, "
           f"taxe={TAX_RATE:.0%})")
     print("[x-y%] = intervalle de Wilson. Tant qu'il CHEVAUCHE le seuil requis,")
@@ -132,10 +149,7 @@ def main() -> int:
         if sport in RETIRED_SPORTS:   # jamais dans les vues (Mission 2)
             continue
         try:
-            res = (sb.table("ai_learning_ledger").select(_LEDGER_SELECT)
-                   .eq("sport", sport).order("created_at", desc=True)
-                   .limit(LIMIT).execute())
-            rows = res.data or []
+            rows = _lignes(sb, sport)
         except Exception as e:
             print(f"\n{sport}: lecture impossible — {e}")
             continue

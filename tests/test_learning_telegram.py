@@ -16,8 +16,7 @@ marqueur d'anomalie posé À LA SOURCE, et le silence des sports retirés.
 """
 from datetime import datetime, timezone
 
-from core.learning_layer import (ANOMALIE_MARQUEUR, _edge_band_diagnostic,
-                                 lignes_anomalies)
+from core.learning_layer import ANOMALIE_MARQUEUR, _edge_band_diagnostic
 
 NOW = datetime(2026, 9, 18, 13, 6, tzinfo=timezone.utc)
 
@@ -26,12 +25,6 @@ ANOMALIE = f"{ANOMALIE_MARQUEUR} [baseball] Edge 4-8%+ sous son point mort — p
 
 
 class TestMarqueurALaSource:
-    def test_lignes_anomalies_ne_garde_que_les_lignes_marquees(self):
-        assert lignes_anomalies([ROUTINE, ANOMALIE]) == [ANOMALIE]
-
-    def test_un_resume_de_routine_ne_declenche_rien(self):
-        assert lignes_anomalies([ROUTINE]) == []
-
     def test_le_diagnostic_de_bande_porte_le_marqueur(self):
         # Bande haute perdante (cote 2.0, point mort 62.5% après taxe) face à
         # une bande basse largement au-dessus du sien : c'est le cas que le
@@ -40,7 +33,6 @@ class TestMarqueurALaSource:
                 + [{"outcome": "LOSS", "initial_edge": 5.0, "odds": 2.0} for _ in range(10)])
         msg = _edge_band_diagnostic("baseball", rows)
         assert msg and msg.startswith(ANOMALIE_MARQUEUR)
-        assert lignes_anomalies([msg]) == [msg]
 
     def test_le_retrait_propose_porte_le_marqueur(self):
         # L'autre ligne d'alerte du résumé (voir _save_sport_verdicts) : elle

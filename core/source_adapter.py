@@ -1,6 +1,11 @@
 """
 core/source_adapter.py — cadre commun des sources de cotes.
 
+ÉTAT (2026-12-13) : odds.500.com (core/odds500.py), 7M (core/sevenm.py) et le
+dictionnaire core/team_aliases.py sont RETIRÉS depuis le 2026-09-03. Ce qui
+suit les cite comme l'histoire des mesures qui ont fondé ce cadre ; les
+sources vivantes sont celles de `CALL_ORDER`.
+
 CE QUE ÇA RÉSOUT
 ----------------
 Chaque source branchée jusqu'ici (odds_api, odds_api_io, matchbook,
@@ -93,11 +98,11 @@ AMBIGUITY_MARGIN_PTS = float(os.environ.get("SOURCE_AMBIGUITY_MARGIN_PTS", "2.0"
 SHADOW_MIN_MATCHES     = int(os.environ.get("SOURCE_SHADOW_MIN_MATCHES", "100"))
 SHADOW_MAX_MEDIAN_PTS  = float(os.environ.get("SOURCE_SHADOW_MAX_MED_PTS", "2.0"))
 
-# Ordre d'appel par scan — la discipline de quota de la mission 1 reste la
-# règle : le gratuit vient en repli du Tier 1 payant, jamais à sa place, et la
-# recherche web (budget IA) reste le dernier recours.
+# Ordre d'appel par scan — le gratuit vient en repli du Tier 1 payant, jamais
+# à sa place. (La recherche web, ancien dernier recours, est retirée depuis
+# le 2026-09-02 : plus aucune source ne s'appelle ainsi.)
 CALL_ORDER = ("odds_api", "titan007", "matchbook", "smarkets",
-              "odds_api_io", "prediction_markets", "web_search")
+              "odds_api_io", "prediction_markets")
 
 
 @dataclass(frozen=True)

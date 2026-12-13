@@ -173,7 +173,8 @@ def _sans_cotes_lire() -> dict:
         data = json.loads((row.data or {}).get("value") or "{}") if row and row.data else {}
         return data if isinstance(data, dict) else {}
     except Exception as e:                                       # noqa: BLE001
-        log.debug("titan007: mémoire sans-cotes illisible (%s)", e)
+        log.warning("titan007: mémoire sans-cotes illisible (%s) — les sid sans cotes "
+                    "seront redemandés ce cycle", e)
         return {}
 
 
@@ -186,7 +187,7 @@ def _sans_cotes_ecrire(memo: dict) -> None:
         sb.table("meta").upsert({"key": SANS_COTES_KEY, "value": json.dumps(memo),
                                  "updated_at": now}, on_conflict="key").execute()
     except Exception as e:                                       # noqa: BLE001
-        log.debug("titan007: mémoire sans-cotes non écrite (%s)", e)
+        log.warning("titan007: mémoire sans-cotes non écrite (%s)", e)
 
 
 def _sans_cotes_frais(memo: dict, sid: str, now: datetime) -> bool:
@@ -222,10 +223,12 @@ def _kickoff_utc(row: list) -> datetime | None:
 
 def fetch_fixtures() -> list[dict]:
     """Calendrier du jour : un seul appel, aucun paramètre d'URL."""
+    # Toute requête ÉMISE compte, réponse ou non (404, timeout) : le budget
+    # de 500/j est celui de la cadence, pas celui des succès.
+    daily_quota.add(QUOTA_BUCKET, 1)
     body = _get(FIXTURES_URL)
     if not body:
         return []
-    daily_quota.add(QUOTA_BUCKET, 1)
     out = []
     for raw in re.findall(r'A\[\d+\]\s*=\s*"([^"]*)"', body):
         row = raw.split("^")
@@ -247,10 +250,10 @@ def fetch_odds(sid: str) -> dict:
     Champs par enregistrement : [2] book, [3:6] ouverture, [10:13] actuelle,
     [16] payout %. On prend l'actuelle : l'ouverture ne sert qu'au CLV.
     """
+    daily_quota.add(QUOTA_BUCKET, 1)    # émise = comptée, comme le calendrier
     body = _get(ODDS_URL.format(sid=sid))
     if not body:
         return {}
-    daily_quota.add(QUOTA_BUCKET, 1)
     block = re.search(r'var\s+game\s*=\s*Array\((.*?)\);\s*\n', body, re.S)
     if not block:
         return {}
@@ -431,8 +434,10 @@ def fetch_matches(hours_ahead: int = 24, max_matches: int | None = None) -> list
             "sport":         SPORT,
             "sport_id":      SPORT_ID,
             "commence_time": fx["kickoff"].strftime("%Y-%m-%dT%H:%M:%SZ"),
-            # Sans book soft, le sharp sert de soft : edge nul par
-            # construction, donc jamais de faux signal.
+            # Sans book d'exécution, le sharp sert de soft : edge nul par
+            # construction tant que le match reste seul. Sans `h2h_par_book`,
+            # la fusion de sources (core/harvester._fusionner_h2h) ne verse
+            # jamais ce repli dans le bloc d'un book d'exécution.
             "odds_1xbet":    soft or sharp,
             "_soft_source":  "titan007",
         }

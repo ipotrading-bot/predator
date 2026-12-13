@@ -42,6 +42,13 @@ mesure surestime donc légèrement le volume.
 Lecture : `python scripts/ops.py candidats [jours]`. Échéance : 2026-10-30
 (7 jours). Aucun book n'entre dans `EXECUTION_BOOKS` sans instruction
 opérateur (règle 11).
+REVUE DU 2026-10-30, faite le 2026-12-12 (43 jours de retard : « Échéance »
+n'était pas lu par `ops.py revues`). `ops.py candidats 30`, 1 333 matchs du
+11-13 au 12-12 : aucun book ne fait passer la porte à plus de 0,6 DNB par
+jour (SportyBet 17 en 30 jours dont 11 que la famille 1xbet n'a pas ;
+1xbet lui-même 9 ; Marathonbet 9 dont 5 ; Bet365 1). Lecture remise à
+l'opérateur — ouvrir un compte reste SA décision. La mesure tourne encore
+(une clé `meta` par jour, zéro requête) : la couper est aussi sa décision.
 """
 from core.math_engine import calc_dnb, devig_bounds, to_binary
 

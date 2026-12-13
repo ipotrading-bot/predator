@@ -1,5 +1,5 @@
 """
-run_engine.py — PREDATOR PAIM v8.8 — Hunter Multi-Sport + Portfolio Balancer
+run_engine.py — PREDATOR PAIM — Hunter Multi-Sport + Portfolio Balancer
 Markets: h2h (NBA/Tennis) | spreads (NBA/Soccer) | totals (all)
 Sharp filter: Prob. Sharp (Power devigged, see core/math_engine.py) >= threshold per market type
 Pipeline: OddsAPI → sources gratuites (odds-api.io/titan007/Matchbook) → AH0.0/ML/PS/OU → Edge → Balancer → Supabase
@@ -9,7 +9,6 @@ import hashlib
 import json
 import logging
 import os
-import random
 import re
 import time
 import signal
@@ -81,11 +80,10 @@ from core.constants import CLOSING_LINE_WINDOW_MIN as _CLOSING_LINE_WINDOW_MIN
 from core.run_contract import terminer as _terminer_run, verdict_de_fin
 from core.learning_layer import load_thresholds as _load_thresholds
 from core.learning_layer import load_segment_thresholds as _load_segment_thresholds
-from core.learning_layer import load_sport_ranking as _load_sport_ranking
 from core.learning_layer import load_edge_ceilings as _load_edge_ceilings
 from core.learning_layer import load_odds_ceilings as _load_odds_ceilings
 from core.paim_engine import (
-    compute_alpha, MIN_EDGE, strict_team_match,
+    compute_alpha, MIN_EDGE,
     market_label, SHARP_PROB_BY_MARKET, calculate_consensus_price,
     correlation_group as _correlation_group, resolve_selection_side,
 )
@@ -391,13 +389,14 @@ SPORT_EMOJI  = {
 
 # Portfolio Balancer — quotas max par sport par scan (6 sport-types actifs uniquement,
 # pas à confondre avec les 19 SPORT_KEYS d'odds_api.py — voir constants.py KELLY_FRACTION)
-# Baseball élevé : MLB+KBO+NPB = 3 ligues simultanées (~19 events/fetch)
-# Soccer élevé  : FIFA WC 2026 + Copa Lib + Brasileirão + MLS
+# Les valeurs datent de l'été 2026 (Coupe du monde, Copa Libertadores, KBO/NPB,
+# finales NBA/NHL) ; les ligues qu'elles visaient ne sont plus toutes au
+# périmètre — les quotas, eux, n'ont pas bougé.
 SPORT_QUOTA = {
-    "soccer":      20,   # WC(5)+Copa Lib(2)+Brasileirão(2)+MLS(2)
-    "baseball":    10,   # MLB(5) + KBO(3) + NPB(2)
-    "basketball":   8,   # NBA Finals
-    "hockey":       6,   # NHL Cup Finals
+    "soccer":      20,
+    "baseball":    10,
+    "basketball":   8,
+    "hockey":       6,
     "rugbyleague":  5,   # NRL
     "aussierules":  5,   # AFL
     "mma":          4,   # cartes UFC/PFL — flux OddsAPI depuis le 2026-08-22
@@ -484,8 +483,8 @@ _OUVERTURE = frozenset({"ouverture_sharp_prob", "ouverture_cote"})
 # jamais transformer une recommandation déjà envoyée en fantôme — le
 # dashboard la cacherait alors que l'opérateur l'a peut-être déjà jouée.
 # Le cas inverse n'existe que pour les raisons RÉVERSIBLES
-# (_RAISONS_PROMOUVABLES : `basket_avant_effectifs`, 2026-10-23 ;
-# `plafond_edge`, 2026-11-17) : _save les promeut par un UPDATE distinct,
+# (_RAISONS_PROMOUVABLES : `basket_avant_effectifs`, `plafond_edge`,
+# `nba_suspendue` et les refus de justesse) : _save les promeut par un UPDATE distinct,
 # filtré en base sur ces raisons — aucune autre ligne fantôme ne peut basculer.
 _FIGES_AU_RAFRAICHISSEMENT = frozenset({"is_shadow", "shadow_reason"}) | _OUVERTURE
 _RAISON_PROMOUVABLE = "basket_avant_effectifs"
@@ -645,7 +644,8 @@ def _save(sb, signal) -> bool:
 
     def _promouvoir() -> None:
         """Fantôme RÉVERSIBLE (_RAISONS_PROMOUVABLES : `basket_avant_effectifs`,
-        `plafond_edge`) revu SANS raison de fantôme → recommandé.
+        `plafond_edge`, `nba_suspendue`, refus de justesse) revu SANS raison
+        de fantôme → recommandé.
         Le filtre sur shadow_reason est en BASE : une ligne `t_minus_2h` ou
         `shadow_sport` ne matche pas, une recommandée non plus. Un échec
         laisse la ligne fantôme — le pari n'est pas envoyé deux fois, il est
@@ -666,9 +666,13 @@ def _save(sb, signal) -> bool:
     def _rafraichir_sans_contrainte() -> bool:
         """Chemin des lignes SANS identifiant, que l'index ne protège pas : on
         retombe sur l'ancien select-then-update, course comprise. Le dire vaut
-        mieux que de laisser croire que tout est couvert."""
+        mieux que de laisser croire que tout est couvert.
+
+        Mêmes champs figés que `_rafraichir` (_FIGES_AU_RAFRAICHISSEMENT) :
+        le drapeau fantôme ne bascule qu'en PROMOTION, depuis une raison
+        réversible."""
         try:
-            rows = (sb.table("signals").select("id").eq("status", "active")
+            rows = (sb.table("signals").select("id, shadow_reason").eq("status", "active")
                     .eq("match", payload["match"])
                     .eq("market", payload.get("market", ""))
                     .order("created_at", desc=True).limit(1).execute().data) or []
@@ -678,7 +682,10 @@ def _save(sb, signal) -> bool:
             return False
         if not rows:
             return False
-        champs = {k: v for k, v in payload.items() if k not in _OUVERTURE}
+        champs = {k: v for k, v in payload.items() if k not in _FIGES_AU_RAFRAICHISSEMENT}
+        if (payload.get("is_shadow") is False
+                and rows[0].get("shadow_reason") in _RAISONS_PROMOUVABLES):
+            champs.update(is_shadow=False, shadow_reason=None)     # promotion
         return update_signal_fields(sb, rows[0]["id"], champs,
                                     optional_cols=frozenset(_OPTIONAL_COLS))
 
@@ -760,7 +767,7 @@ def _get_cached(sb, key: str, ttl_hours: float, empty_ttl_hours: float = 3.0):
             log.info("Cache HIT [%s] — age %.1fh < %.0fh TTL (%d items)", key, age_h, ttl, len(data))
             return data
     except Exception as e:
-        log.debug("Cache get [%s]: %s", key, e)
+        log.warning("Cache get [%s] : lecture impossible (%s) — tenu pour vide", key, str(e)[:80])
     return None
 
 
@@ -804,13 +811,14 @@ def _trim_soft_slate(matches: list) -> list:
     """Slate soft minimal pour REPRICE — borne la taille du blob TEXT de meta.
 
     `odds_pinnacle` n'est sérialisé QUE s'il est réel et non-exchange
-    (Pinnacle extrait d'api-sports/Titan007) : un prix posé par
-    `_enrich_from_exchange` (`_exchange`) ou estimé par l'IA (`_estimated`)
-    est exclu, sinon `_enrich_from_exchange` le verrait comme valide au tick
-    suivant et SAUTERAIT le re-pricing — le sharp resterait figé 4h, l'edge
-    serait calculé contre une référence morte. `totals_pinnacle`/
+    (Pinnacle d'OddsAPI ou de Titan007) : un prix posé par
+    `_enrich_from_exchange` (`_exchange`) est exclu, sinon
+    `_enrich_from_exchange` le verrait comme valide au tick suivant et
+    SAUTERAIT le re-pricing — le sharp resterait figé 4h, l'edge serait
+    calculé contre une référence morte. `totals_pinnacle`/
     `spreads_pinnacle` et `_oracle_price` tombent pour la même raison
-    (absents de _SLATE_KEYS)."""
+    (absents de _SLATE_KEYS). `_estimated` (prix estimé par l'IA) n'a plus
+    de producteur depuis le 2026-09-02 ; sa garde reste, un test la lit."""
     out = []
     for m in matches:
         if not m.get("odds_1xbet"):
@@ -885,12 +893,12 @@ def _note_harvest_result(sb, found: list) -> None:
                 None if found else datetime.now(timezone.utc).isoformat())
 
 
-def _journaliser_alerte(key: str, text: str) -> None:
+def _journaliser_alerte(key: str, text: str) -> bool:
     """Une alerte de PROBLÈME TECHNIQUE : au journal ET sur Telegram
     (décision opérateur du 2026-10-29 : « garde les alertes de problèmes
-    techniques »)."""
+    techniques »). Rend False si Telegram a refusé l'envoi."""
     log.warning("ALERTE [%s] %s", key, text.replace("\n", " | "))
-    _telegram(text)
+    return _telegram(text)
 
 
 def _alert_once(sb, key: str, text: str, ttl_h: float = _ALERT_TTL_H) -> bool:
@@ -901,7 +909,13 @@ def _alert_once(sb, key: str, text: str, ttl_h: float = _ALERT_TTL_H) -> bool:
         if age is not None and age < ttl_h:
             log.info("Alerte [%s] déjà envoyée il y a %.1fh — silence", key, age)
             return False
-    _journaliser_alerte(key, text)
+    # Le tampon ne se pose qu'après un envoi ACCEPTÉ : posé sur un refus, il
+    # ferait taire l'alerte pendant tout le délai sans qu'elle soit partie
+    # (même défaut que le tampon des paris, audit du 2026-12-12).
+    if _journaliser_alerte(key, text) is False:
+        log.warning("Alerte [%s] NON envoyée (Telegram a refusé) — pas de tampon, "
+                    "elle repartira au prochain run", key)
+        return False
     if sb:
         _meta_stamp(sb, key, datetime.now(timezone.utc).isoformat())
     return True
@@ -971,7 +985,11 @@ def _meta_get(sb, key: str) -> str | None:
         raw = (row.data or {}).get("value") if row and row.data else None
         return None if raw in (None, "") else str(raw).strip('"')
     except Exception as e:
-        log.debug("meta get [%s]: %s", key, e)
+        # WARNING, plus DEBUG (2026-12-12) : sur une panne de lecture, le
+        # cumul OddsAPI du jour repart de 0 et les appelants prennent leur
+        # défaut — sans une ligne au journal, rien ne le disait.
+        log.warning("meta get [%s] : lecture impossible (%s) — valeur tenue pour absente",
+                    key, str(e)[:80])
         return None
 
 
@@ -1057,7 +1075,7 @@ def _build_spend_policy(sb, now):
 
     # Seuls les sports RÉGLABLES sont payés (liste dérivée de
     # core/score_sources, jamais écrite ici) : le périmètre refuserait de
-    # toute façon les matchs des autres (boxe, tennis) à l'émission.
+    # toute façon les matchs des autres (la boxe) à l'émission.
     reglables = _sports_reglables()
     log.info("RYTHME | cotes payées pour les sports réglables seulement : %s ; non payés : %s",
              " ".join(sorted(reglables & set(SPORT_KEYS.values()))),
@@ -1084,8 +1102,21 @@ _SIGNAL_ALERT_TTL_H = float(os.environ.get("SIGNAL_ALERT_TTL_H", "24"))
 
 
 def _signal_fingerprint(s: dict) -> str:
+    """Empreinte d'un PARI (match, marché, sélection) pour la dédup Telegram.
+
+    Un handicap 0 côté extérieur s'est écrit « Équipe -0.0 » jusqu'au
+    2026-12-13, puis « Équipe 0.0 » : l'empreinte garde l'ancienne forme,
+    sinon chaque pari de ce type déjà annoncé repartirait une seconde fois
+    sur Telegram au changement de libellé."""
+    selection = s.get("selection_name", "?")
+    if s.get("market_key") == "spreads_away" and str(selection).endswith(" 0.0"):
+        selection = str(selection)[:-4] + " -0.0"
     return (f"{s.get('match_id') or s.get('match', '?')}:"
-            f"{s.get('market_key', '?')}:{s.get('selection_name', '?')}")
+            f"{s.get('market_key', '?')}:{selection}")
+
+
+def _cle_annonce(s: dict) -> str:
+    return "alert_signal_" + hashlib.md5(_signal_fingerprint(s).encode()).hexdigest()[:16]
 
 
 def _dedup_signals_for_telegram(sb, signals: list) -> list:
@@ -1096,20 +1127,34 @@ def _dedup_signals_for_telegram(sb, signals: list) -> list:
     (match, marché, sélection), pas le tick. 24 h : un pari est annoncé UNE
     fois par le scan ; les rappels sont l'affaire du digest (run_rapport,
     section ⏳). Sans Supabase, tout passe (mieux vaut un doublon qu'un
-    silence)."""
+    silence).
+
+    NE POSE PLUS le tampon (2026-12-12, audit général) : il était posé ICI,
+    avant l'envoi, et `_telegram_signals` ignorait le retour de `_telegram`.
+    Telegram en panne (réseau, 429, 5xx) : les paris étaient marqués annoncés
+    et ne repartaient jamais — le défaut déjà écrit pour `_alert_once` et
+    évité pour `_demander_reactivation`. Le tampon est posé par
+    `_marquer_annonces`, APRÈS un envoi accepté."""
     if not sb or not signals:
         return signals
     fresh = []
     for s in signals:
         fp = _signal_fingerprint(s)
-        key = "alert_signal_" + hashlib.md5(fp.encode()).hexdigest()[:16]
-        age = _meta_stamp_age_h(sb, key)
+        age = _meta_stamp_age_h(sb, _cle_annonce(s))
         if age is not None and age < _SIGNAL_ALERT_TTL_H:
             log.info("Pari déjà annoncé il y a %.1fh — silence (%s)", age, fp[:60])
             continue
-        _meta_stamp(sb, key, datetime.now(timezone.utc).isoformat())
         fresh.append(s)
     return fresh
+
+
+def _marquer_annonces(sb, signals: list) -> None:
+    """Pose le tampon de dédup des paris que Telegram vient d'ACCEPTER."""
+    if not sb:
+        return
+    maintenant = datetime.now(timezone.utc).isoformat()
+    for s in signals or []:
+        _meta_stamp(sb, _cle_annonce(s), maintenant)
 
 
 def _reactivations_dues(now) -> list[tuple[str, dict]]:
@@ -1136,12 +1181,13 @@ def _demander_reactivation(sb, now) -> None:
     question sur Telegram. Rien ne se rouvre ici : la réponse est une
     instruction opérateur (règle 11).
 
-    PAS `_alert_once` : il pose son horodatage même quand Telegram refuse le
-    message (vécu les 28 et 29/10, voir _telegram). Pour une panne, le TTL de
-    6 h rattrape ; une question posée UNE fois serait perdue pour de bon, et
-    la ligue resterait suspendue sans que personne ne le sache. La clé meta
-    (datée par la revue) n'est donc posée qu'APRÈS un envoi accepté ; tant
-    qu'il échoue, chaque scan standard repose la question.
+    PAS `_alert_once` : son tampon expire au bout de _ALERT_TTL_H et l'alerte
+    repartirait toutes les 6 h. Une question se pose UNE fois : la clé meta
+    (datée par la revue, sans expiration) n'est posée qu'APRÈS un envoi
+    accepté ; tant qu'il échoue, chaque scan standard repose la question —
+    sinon la ligue resterait suspendue sans que personne ne le sache.
+    (`_alert_once` posait en plus son tampon même quand Telegram refusait le
+    message, vécu les 28 et 29/10 ; corrigé le 2026-12-13.)
     Sans Supabase, ou base muette : silence, on repasse au scan suivant."""
     if not sb:
         return
@@ -1294,9 +1340,10 @@ def _enrich_from_exchange(items: list, prices: dict, log) -> int:
 
     1. CONTRE-EXPERTISE — le rôle qui compte. Jusqu'ici cette fonction faisait
        `continue` dès qu'un prix sharp existait : Matchbook n'était consulté
-       que sur les matchs SANS Pinnacle. Or api-sports sert Pinnacle sur 100 %
-       de ses matchs foot, et 100 % des signaux sont du foot — l'exchange
-       était donc écarté PRÉCISÉMENT sur les matchs qui portent les signaux.
+       que sur les matchs SANS Pinnacle. Or api-sports (retiré le 2026-09-03)
+       servait alors Pinnacle sur 100 % de ses matchs foot, et 100 % des
+       signaux étaient du foot — l'exchange était donc écarté PRÉCISÉMENT sur
+       les matchs qui portaient les signaux.
        Câblé en bouche-trou, il ne pouvait pas faire le seul travail qui
        compte : repérer un Pinnacle PÉRIMÉ, qui est la fabrique à faux edge.
        Un prix sharp périmé produit un edge qui n'existe pas, et rien en aval
@@ -1310,14 +1357,15 @@ def _enrich_from_exchange(items: list, prices: dict, log) -> int:
          · sinon → l'exchange entre au CONSENSUS (`odds_exchange`) sans jamais
            écraser Pinnacle, qui reste la référence.
 
-    2. BOUCHE-TROU — inchangé. Sans prix sharp (ou avec un prix seulement
-       ESTIMÉ par l'IA), l'exchange le pose : c'est ce qui rend un edge
+    2. BOUCHE-TROU — inchangé. Sans prix sharp (ou avec un prix marqué
+       `_estimated`, sans producteur depuis le 2026-09-02 mais gardé par
+       deux tests), l'exchange le pose : c'est ce qui rend un edge
        calculable sur les matchs d'odds-api.io.
 
     Appelée DEUX fois par scan, et c'est le point important : une seule fois
     ne suffit pas. Le Tier 1.5 s'exécute avant le Tier 2, donc les matchs
-    ramenés par odds-api.io/api-sports n'existaient pas encore au moment du
-    premier passage — ils repartaient sans prix sharp, donc sans edge
+    ramenés par odds-api.io/titan007 n'existent pas encore au moment du
+    premier passage — avec un seul appel ils repartaient sans prix sharp, donc sans edge
     calculable, donc sans signal (constaté sur le run Golden Hour du
     2026-08-20 19:07 : 10 marchés Matchbook chargés, 0 match à enrichir).
 
@@ -1396,7 +1444,6 @@ def _enrich_from_exchange(items: list, prices: dict, log) -> int:
         src = bf.get("_source", "exchange")
         m["odds_pinnacle"] = {"1": bf["1"], "X": bf.get("X", 0.0), "2": bf["2"]}
         m["_exchange"] = src
-        m["_exchange_hit"] = True         # servi par un exchange (lu en aval)
         m.pop("_estimated", None)
         _poser_lignes_sharp(m, bf, log)
         enriched += 1
@@ -1510,7 +1557,7 @@ def _heartbeat(sb, scan_time: datetime, matches: int | None, signals: int | None
 
 def _archive_before_purge(sb, signals: list):
     """Archive les signaux actifs dans ai_learning_ledger avant purge
-    (CLV proxy, outcome=expired).
+    (outcome=expired, CLV nul : voir la règle 14 plus bas).
 
     Passe par core.db.log_to_ledger — l'insert manuel qu'il remplace
     OMETTAIT clv_pct_real, kelly_pct, sharp_prob et les closing_* : tous les
@@ -1522,10 +1569,14 @@ def _archive_before_purge(sb, signals: list):
     jamais sans trace » reste tenu."""
     if not signals:
         return
+    # RÈGLE 14 (2026-12-12, audit général) : ce chemin passait encore
+    # `xbet_odd / pinnacle_price − 1` — l'edge d'ENTRÉE re-dérivé — comme CLV,
+    # écrit dans `clv_final` et `was_clv_positive`. L'incident du 2026-09-09
+    # l'avait retiré des trois autres écritures ; celle-ci était oubliée
+    # (0 ligne `expired` au ledger à ce jour : rien n'a été écrit faux).
+    # Sans prix postérieur observé, la colonne reste NULLE.
     for sig in signals:
-        orig_pin = sig.get("pinnacle_price") or 0.0
-        clv = round((sig["xbet_odd"] / orig_pin - 1) * 100, 2) if orig_pin > 1.01 else 0.0
-        _log_to_ledger(sb, sig, float(clv), "expired")
+        _log_to_ledger(sb, sig, None, "expired")
     log.info("Archived %d signals to ledger before purge", len(signals))
 
 
@@ -1636,7 +1687,7 @@ def _purge_old_signals(sb):
                      .lt("created_at", cutoff_48h)
                      .execute()).data or []
     except Exception as e:
-        log.debug("fetch stale for archive: %s", e)
+        log.warning("PURGE | lecture des périmés impossible (%s) — rien archivé ni purgé", str(e)[:80])
         candidats = []
     perimes = [s for s in candidats if _perime(s, maintenant, _heures_purge)]
     if perimes:
@@ -1652,7 +1703,7 @@ def _purge_old_signals(sb):
                          "%d sans date émis > %dh", n, dates, _heures_purge,
                          len(perimes) - dates, _PURGE_AGE_SANS_DATE_H)
         except Exception as e:
-            log.debug("Supabase purge (périmés, active only): %s", str(e)[:60])
+            log.warning("PURGE | suppression des périmés refusée (%s) — archivés, restés actifs", str(e)[:80])
     gardes = len(candidats) - len(perimes)
     if gardes:
         log.info("PURGE | %d signal(s) émis depuis plus de %dh GARDÉS actifs — coup d'envoi "
@@ -1710,7 +1761,7 @@ def _purge_old_signals(sb):
             elif DEBUG_MODE:
                 log.debug("Purged: %s (0 ligne)", label)
         except Exception as e:
-            log.debug("Supabase purge (%s): %s", label, str(e)[:60])
+            log.warning("PURGE | règle « %s » en échec : %s", label, str(e)[:80])
 
     # SUSPECT_DATA purge, scoped to match _emit()'s creation-time suspect_cap
     # exactly (h2h: 10%, totals/spreads: 15% — the >15% hard cap above already
@@ -1727,7 +1778,7 @@ def _purge_old_signals(sb):
          .gt("edge_pct", _SUSPECT_EDGE)
          .execute())
     except Exception as e:
-        log.debug("Supabase purge (h2h SUSPECT): %s", str(e)[:60])
+        log.warning("PURGE | règle h2h SUSPECT en échec : %s", str(e)[:80])
 
     # ── Legacy market_key cleanup ──────────────────────────────────────
     # Scopé `status='active'` comme toute purge (2026-09-29) : ces deux
@@ -1741,7 +1792,7 @@ def _purge_old_signals(sb):
             if DEBUG_MODE:
                 log.debug("Purged legacy market_key='%s'", legacy_key)
         except Exception as e:
-            log.debug("Supabase purge (legacy %s): %s", legacy_key, str(e)[:60])
+            log.warning("PURGE | market_key hérité « %s » en échec : %s", legacy_key, str(e)[:80])
     try:
         sb.table("signals").delete().eq("status", "active").eq("sport", "soccer").eq("market", "Moneyline").execute()
     except Exception as e:
@@ -1759,9 +1810,7 @@ def _purge_old_signals(sb):
         if n:
             log.info("PURGE | %d tampon(s) alert_signal_* de plus de 7 jours retirés de meta", n)
     except Exception as e:
-        log.debug("Supabase purge (alert_signal_*): %s", str(e)[:60])
-    # sport-specific past-match purges removed — already covered by global
-    # "delete where status=active AND match_time < now" above
+        log.warning("PURGE | tampons alert_signal_* en échec : %s", str(e)[:80])
 
 
 def _noter_refus(raison: str, seuil: float, ecart: float, log, sb, now, name, sport, league,
@@ -1894,11 +1943,13 @@ def _emit(signals, sb, now, log, name, sport, league, mkt_key, mkt_label,
                     emoji, name, mkt_label, executable_odd, odds_cap)
         return
 
-    # J+72h filter: signaux très éloignés doivent être HIGH_VALUE (≥ 6%) pour justifier immobilisation capital
-    # Fenêtre portée 36h→72h : capture WC + Copa Lib 2 jours avant match (meilleure liquidité pré-tournoi)
+    # Filtre J+72h : un signal à plus de 72 h du coup d'envoi n'est gardé
+    # qu'avec un edge ≥ 2 × ELITE_EDGE.
     if match_time:
         try:
             mt_dt = datetime.fromisoformat(match_time.replace("Z", "+00:00"))
+            if mt_dt.tzinfo is None:          # sans fuseau : UTC, comme _kickoff
+                mt_dt = mt_dt.replace(tzinfo=timezone.utc)
             hours_ahead_mt = (mt_dt - now).total_seconds() / 3600
             # Match DÉJÀ COMMENCÉ — refus sec, aucune exception d'edge.
             #
@@ -1925,8 +1976,8 @@ def _emit(signals, sb, now, log, name, sport, league, mkt_key, mkt_label,
                             emoji, name, mkt_label, -hours_ahead_mt, match_time)
                 return
             if hours_ahead_mt > 72 and edge < _ELITE_EDGE * 2:
-                log.info("J+3 FILTER | %s %s | %s — edge %.2f%% < 6%% (T+%.0fh)",
-                         emoji, name, mkt_label, edge, hours_ahead_mt)
+                log.info("J+3 FILTER | %s %s | %s — edge %.2f%% < %.1f%% (T+%.0fh)",
+                         emoji, name, mkt_label, edge, _ELITE_EDGE * 2, hours_ahead_mt)
                 return
             # MLB Totals lineup filter: starters confirmed ~1h before first pitch.
             # Signals generated >6h before game time are pre-lineup — ERA/matchup
@@ -1935,7 +1986,7 @@ def _emit(signals, sb, now, log, name, sport, league, mkt_key, mkt_label,
                 log.info("MLB LINEUP FILTER | %s | %s — T+%.0fh > 6h (lineup unconfirmed)",
                          name, mkt_label, hours_ahead_mt)
                 return
-        except (ValueError, OverflowError):
+        except (TypeError, ValueError, OverflowError):
             pass
 
     # Seuil VALUE sport-spécifique — évite LOW_VALUE invisible sur le dashboard
@@ -1955,7 +2006,7 @@ def _emit(signals, sb, now, log, name, sport, league, mkt_key, mkt_label,
     # pas d'émettre à mise nulle : 37 signaux sur 91 sont partis avec
     # kelly_pct=0, c'est-à-dire refusés par la couche de mise et publiés
     # quand même (constaté le 2026-08-22, concentrés sur les cotes 1,08-1,30).
-    kelly_fraction = _KELLY_FRACTION.get(sport, 0.12)   # fraction ≤ 0,15 = réponse standard à l'erreur d'estimation
+    kelly_fraction = _KELLY_FRACTION.get(sport, 0.12)   # fraction de Kelly par sport (core.constants)
     kelly_pct = round(_optimal_stake_fraction(sharp_prob, executable_odd,
                                               tax_rate=_TAX_RATE,
                                               kelly_multiplier=kelly_fraction) * 100, 2)
@@ -2066,7 +2117,14 @@ def _mesurer_outsider(par_book: dict, sport: str, name: str, emoji: str,
     devig binaire que le moteur. Lecture prévue après deux week-ends de
     cartes (échéance 2026-10-13) : part des lignes « OUTSIDER » à EV ≥
     seuil du sport, par sport. Élargir l'évaluation aux deux côtés est une
-    décision OPÉRATEUR (périmètre : des cotes > 2,0 jamais proposées)."""
+    décision OPÉRATEUR (périmètre : des cotes > 2,0 jamais proposées).
+
+    REVUE DU 2026-10-13, faite le 2026-10-22 — PAS DE GISEMENT. 132 scans
+    standard du 11 au 22/10, dernière mesure par match, outsider à EV ≥
+    seuil du sport : tennis 0/112 (EV médian −7,25 %), hockey 0/91, MMA 1/19,
+    NFL 4/29, basket 4/34. Les rares EV > +20 % ressemblent à des côtés
+    inversés ou à des prix périmés. Rien n'a été élargi ; la ligne de log
+    reste pour une relecture, sans échéance."""
     meilleur, book_retenu = 0.0, None
     for book, bloc in (par_book or {}).items():
         prix = _prix_executable(bloc or {}, sport, cle)
@@ -2197,8 +2255,6 @@ def _process_h2h(m, name, sport, league, home, away, emoji, signals, sb, now, lo
             return
     if par_book:
         soft_book, bloc_h2h, executable_price, soft_fav = choisir_bloc_h2h(par_book, sport, home, away)
-        if not bloc_h2h:
-            bloc_h2h = m["odds_1xbet"]
     else:
         bloc_h2h, soft_book = m["odds_1xbet"], None
         executable_price, _, soft_fav = to_binary(bloc_h2h, sport, home, away)
@@ -2284,12 +2340,9 @@ def _process_h2h(m, name, sport, league, home, away, emoji, signals, sb, now, lo
                           home if soft_fav != home else away,
                           opp_key, 1 - sharp_prob, log)
 
-    pin_fav = soft_fav  # Same outcome guaranteed — no cross-book mismatch possible
-
+    # Le prix sharp est lu à la position du favori soft (fav_key) : même
+    # issue par construction, aucune comparaison de noms à refaire ici.
     if executable_price <= 1.01 or pin_price <= 1.01:
-        return
-    if not strict_team_match(soft_fav, pin_fav):
-        log.info("SPLIT   | %s %s — %s=%s Sharp=%s", emoji, name, soft_book or "book?", soft_fav, pin_fav)
         return
     if sharp_prob < prob_min:
         # MESURE SEULE (2026-10-11) : l'EV du favori que le plancher arrête.
@@ -2297,7 +2350,8 @@ def _process_h2h(m, name, sport, league, home, away, emoji, signals, sb, now, lo
         # le log dise ce qu'ils auraient valu — « le plancher retient-il des
         # paris ? » n'avait qu'une déduction pour réponse. Même calcul que
         # `_mesurer_outsider`, zéro crédit, aucune émission ; abaisser
-        # SHARP_PROB_MIN reste une décision OPÉRATEUR (règles 10 et 11).
+        # le plancher (SHARP_PROB_BY_MARKET) reste une décision OPÉRATEUR
+        # (règles 10 et 11).
         log.info("LOWPROB | %s %s h2h — Prob.Sharp=%.0f%% < %.0f%% · %s @ %.2f (%s) · "
                  "EV %+.2f%% — mesuré, jamais émis",
                  emoji, name, sharp_prob * 100, prob_min * 100, soft_fav,
@@ -2710,9 +2764,9 @@ def _process_totals(m, name, sport, league, emoji, signals, sb, now, log, min_ed
 
     sides: list = []
     for side, other in [("over", "under"), ("under", "over")]:
-        x_odd = float(xt.get(side, 0))
-        p_odd = float(pt.get(side, 0))
-        p_lay = float(pt.get(other, 0))
+        x_odd = float(xt.get(side) or 0)       # une jambe à None = non cotée
+        p_odd = float(pt.get(side) or 0)
+        p_lay = float(pt.get(other) or 0)
         if x_odd <= 1.01 or p_odd <= 1.01:
             # debug : une jambe non cotée est l'état normal d'un carnet, pas
             # un filtre — le niveau info est réservé aux gates qui décident.
@@ -2741,8 +2795,8 @@ def _process_totals(m, name, sport, league, emoji, signals, sb, now, log, min_ed
             p_lay = con_other
 
         sharp_prob, sharp_cons = devig_bounds(p_odd, p_lay)
-        # Push-adjusted probability: P(win | no push) = P(win) / (1 - P(push))
-        # This mechanically lowers EV on round lines vs half-lines, as intended.
+        # Probabilité de gain sur ligne ronde : P(gain) × (1 − P(push)) —
+        # abaisse mécaniquement l'EV des lignes rondes face aux demi-lignes.
         if is_round_line:
             sharp_prob = round(sharp_prob * (1 - _PUSH_PROB_ROUND_LINE), 4)
             sharp_cons = round(sharp_cons * (1 - _PUSH_PROB_ROUND_LINE), 4)
@@ -2785,16 +2839,18 @@ def _process_spreads(m, name, sport, league, home, away, emoji, signals, sb, now
     home_point = _meme_ligne(xs, ps, "spreads", name, emoji, log)
     if home_point is None:
         return
-    away_point = -home_point
+    # `x or 0.0` : jamais « Équipe -0.0 » dans la sélection (str(-0.0)).
+    home_point = home_point or 0.0
+    away_point = -home_point or 0.0
 
     circa_s = m.get("spreads_circa") or {}
     cris_s  = m.get("spreads_cris")  or {}
 
     sides: list = []
     for side, team, pt in [("home", home, home_point), ("away", away, away_point)]:
-        x_odd = float(xs.get(side, 0))
-        p_odd = float(ps.get(side, 0))
-        p_lay = float(ps.get("away" if side == "home" else "home", 0))
+        x_odd = float(xs.get(side) or 0)       # une jambe à None = non cotée
+        p_odd = float(ps.get(side) or 0)
+        p_lay = float(ps.get("away" if side == "home" else "home") or 0)
         if x_odd <= 1.01 or p_odd <= 1.01:
             log.debug("NOPRICE | %s %s spreads %s — x=%.2f p=%.2f",
                       emoji, name, side, x_odd, p_odd)
@@ -2965,8 +3021,26 @@ def _nba_hors_saison(m: dict, fixtures_par_sport: dict) -> str | None:
 
 
 def _ligues_exclues(sb) -> tuple[str, ...]:
-    """Motifs opérateur, vides sans base ou sans clé."""
-    return _motifs_ligues(_meta_get(sb, LIGUES_EXCLUES_META_KEY) if sb else None)
+    """Motifs opérateur, vides sans base ou sans clé.
+
+    UNE RELANCE sur lecture impossible (2026-12-12) : `_meta_get` rend None
+    pour « clé absente » comme pour « base muette », et une erreur passagère
+    remettait Argentine, WNBA, NCAA et Brésil au périmètre le temps d'un scan
+    (décisions opérateur, règle 11), sans trace. Deux échecs de suite : le
+    scan continue sans les motifs, et le DIT en ERROR."""
+    if not sb:
+        return ()
+    for essai in (1, 2):
+        try:
+            row = (sb.table("meta").select("value")
+                   .eq("key", LIGUES_EXCLUES_META_KEY).maybe_single().execute())
+            brut = (row.data or {}).get("value") if row and row.data else None
+            return _motifs_ligues(None if brut in (None, "") else str(brut).strip('"'))
+        except Exception as e:                                    # noqa: BLE001
+            if essai == 2:
+                log.error("PÉRIMÈTRE | ligues exclues ILLISIBLES (%s) — les exclusions "
+                          "opérateur ne sont PAS appliquées à ce scan", str(e)[:80])
+    return ()
 
 
 # ── Alerte sur le CONTENU d'un scan (2026-09-10) ──────────────────────
@@ -3192,7 +3266,7 @@ def _filtrer_perimetre(matches: list, log, ligues_exclues: tuple = (), sb=None) 
              len(matches), len(vivants), len(gardes))
     if ls_admis:
         log.info("PÉRIMÈTRE | %d match(s) admis GRÂCE à LiveScore (élargissement du "
-                 "2026-09-21, revue le 2026-10-19) — sans eux : %d réglables",
+                 "2026-09-21, prochaine revue le 2027-03-01) — sans eux : %d réglables",
                  ls_admis, len(gardes) - ls_admis)
     non_couverts = motifs.get(_RAISON_NON_COUVERTE, 0)
     if non_couverts:
@@ -3220,6 +3294,13 @@ def _minutes_avant_coup_denvoi(s: dict) -> float | None:
     try:
         a = datetime.fromisoformat(str(mt).replace("Z", "+00:00"))
         b = datetime.fromisoformat(str(sc).replace("Z", "+00:00"))
+        # Sans fuseau : UTC, la MÊME lecture que _emit. Sinon la soustraction
+        # levait, le délai devenait « inconnu » et un pari à T-30 min sortait
+        # recommandé — _emit, lui, l'avait laissé passer.
+        if a.tzinfo is None:
+            a = a.replace(tzinfo=timezone.utc)
+        if b.tzinfo is None:
+            b = b.replace(tzinfo=timezone.utc)
         return (a - b).total_seconds() / 60
     except (TypeError, ValueError):
         return None
@@ -3430,9 +3511,6 @@ def _portfolio_balance(candidates: list) -> list:
     return result
 
 
-_RISK_DOT = {"HIGH_VALUE": "🟢", "VALUE": "🟡", "LOW_VALUE": "⚪", "SUSPECT_DATA": "🔴"}
-
-
 def _urgency_sort(s: dict, now) -> tuple:
     """Sort key: signaux < 4h d'abord (par heure ASC), puis par edge DESC."""
     mt = s.get("match_time") or ""
@@ -3441,9 +3519,11 @@ def _urgency_sort(s: dict, now) -> tuple:
         mins  = (mt_dt - now).total_seconds() / 60
         if 0 < mins <= 240:
             return (0, mins, -(s.get("edge_pct") or 0))
-    except (ValueError, OverflowError):
+    except (TypeError, ValueError, OverflowError):
         pass
     return (1, 9999.0, -(s.get("edge_pct") or 0))
+
+
 def _kickoff(leg: dict, now) -> str:
     """' · 21:00 UTC' for a match today, ' · 22/07 21:00 UTC' otherwise.
     Empty string when match_time is unusable — never a fabricated hour."""
@@ -3461,8 +3541,8 @@ def _kickoff(leg: dict, now) -> str:
 
 
 def _signal_block(s: dict, now) -> str:
-    """Un pari, format opérateur (2026-07-21) : événement, favori, sélection,
-    cote, coup d'envoi, valeur — rien d'autre, aucune mise."""
+    """Un pari, format opérateur (2026-10-29) : événement, coup d'envoi,
+    sélection, cote, book — rien d'autre, aucune mise."""
     emoji = SPORT_EMOJI.get(s.get("sport", "?"), "🎯")
     sel   = s.get("selection_name") or s.get("match", "?")
     lines = [f"{emoji} *{s.get('match', '?')}*{_kickoff(s, now)}\n"]
@@ -3480,17 +3560,20 @@ def _signal_block(s: dict, now) -> str:
 
 
 def _telegram_signals(signals: list, now, matches: int, no_pin_count: int,
-                      shadowed: list | None = None, encore: list | None = None):
+                      shadowed: list | None = None, encore: list | None = None) -> bool:
     """Envoie CHAQUE pari recommandé, en simple — décision opérateur du
     2026-09-03 : « oublie les combinés, affiche ce qui est disponible ».
     Jusqu'ici Telegram ne recevait qu'un combiné viable après taxe par
     fenêtre horaire (core/tax_engine.suggest_system) : des journées entières
     de paris persistés, mesurés, jamais annoncés. Les paris sont classés par
-    urgence (coup d'envoi < 4 h d'abord, puis par valeur).
+    urgence (coup d'envoi < 4 h d'abord, puis par edge).
 
-    Format (demande opérateur 2026-07-21, « simple lisible et
-    compréhensible ») : événement, favori, sélection, cote, heure, valeur —
-    aucune mise ni bankroll. Sans libellé de session (jargon).
+    Format : `_signal_block` — aucune mise ni bankroll. Sans libellé de
+    session (jargon). `no_pin_count` et `shadowed` ne sont plus lus.
+
+    Rend True seulement si des paris ont été envoyés et que Telegram a
+    accepté CHAQUE message : l'appelant ne pose le tampon de dédup qu'alors
+    (un envoi partiel repartira en entier — un doublon plutôt qu'un silence).
     """
     # TELEGRAM SIMPLE (décisions opérateur du 2026-10-29) : les paris à jouer,
     # puis TOUJOURS le NOMBRE de paris encore jouables (`encore`, déjà
@@ -3500,10 +3583,10 @@ def _telegram_signals(signals: list, now, matches: int, no_pin_count: int,
     jouables = section_encore_jouables(encore or [])
     if not signals and not jouables:
         log.info("Telegram : rien à jouer — silence (%d matchs analysés)", matches)
-        return
+        return False
     if not signals:
         _telegram(f"📡 *PREDATOR* · {now.strftime('%H:%M')} UTC — aucun nouveau pari\n\n{jouables}")
-        return
+        return False
     header = f"📡 *PREDATOR* · {now.strftime('%H:%M')} UTC — {len(signals)} pari(s) à jouer\n"
     blocks = ["\n" + _signal_block(s, now) for s in sorted(signals, key=lambda s: _urgency_sort(s, now))]
     if jouables:
@@ -3513,18 +3596,18 @@ def _telegram_signals(signals: list, now, matches: int, no_pin_count: int,
     # jamais au milieu d'une entité Markdown.
     full = header + "".join(blocks)
     if len(full) <= 4000:
-        _telegram(full)
-        return
-    _telegram(header)
+        return _telegram(full)
+    acceptes = [_telegram(header)]
     chunk = ""
     for part in blocks:
         if len(chunk) + len(part) > 3800:
-            _telegram(chunk)
+            acceptes.append(_telegram(chunk))
             chunk = part
         else:
             chunk += part
     if chunk.strip():
-        _telegram(chunk)
+        acceptes.append(_telegram(chunk))
+    return all(acceptes)
 
 
 def _segment_min_edge(dyn_thresholds: dict, dyn_segment_thresholds: dict,
@@ -3557,7 +3640,7 @@ def run():
     session = _market_session(now.hour)
     log.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     mode = "REPRICE 💹 Matchbook vs slate soft" if REPRICE else "STANDARD 24h"
-    log.info("PAIM v8.8 — %s | Multi-Sport + Portfolio Balancer | Session: %s | "
+    log.info("PAIM — %s | Multi-Sport + Portfolio Balancer | Session: %s | "
              "budget %ds", mode, session, budget)
     log.info("Scan start: %s | max_events=%d | quotas=%s",
              now.strftime("%Y-%m-%d %H:%M:%S UTC"), MAX_MATCHES,
@@ -3585,7 +3668,6 @@ def run():
     # Load sport-specific MIN_EDGE thresholds from learning layer
     dyn_thresholds: dict[str, float] = {}
     dyn_segment_thresholds: dict[str, float] = {}
-    sport_ranking: list[str] = []   # meilleur d'abord ; [] = pas d'historique
     if sb:
         try:
             dyn_thresholds = _load_thresholds(sb)
@@ -3612,13 +3694,6 @@ def run():
                          " | ".join(f"{k}<={v:.2f}" for k, v in _ODDS_CEILINGS.items()))
         except Exception as e:
             log.warning("load_edge_ceilings: %s — bornes globales seules", e)
-        try:
-            sport_ranking = _load_sport_ranking(sb)
-            if sport_ranking:
-                log.info("Classement sports (réussite ledger) : %s",
-                         " > ".join(sport_ranking))
-        except Exception as e:
-            log.warning("load_sport_ranking: %s — ordre par défaut", e)
 
     # ══ SOURCE PIPELINE — 2 NIVEAUX ══════════════════════════════════
     # Tier 1: The Odds API  → real 1XBet + Pinnacle, même event (idéal)
@@ -3630,10 +3705,8 @@ def run():
     # sans prix sharp RÉEL est écarté.
 
     matches        = []
-    xbet_matches   = []   # declared here so Tier 3 can reuse Tier 2's result safely
+    xbet_matches   = []   # matchs du Tier 2 (odds-api.io, titan007)
     no_pin_count   = 0
-    sharp_source   = "?"
-    tier1_ok       = False  # OddsAPI a-t-il rendu quelque chose ? Voir le Tier 2.
     tier2_avec_sharp: list = []   # matchs du Tier 2 à prix sharp — plafonnés APRÈS le périmètre
 
     # ── Tier 1: The Odds API ──────────────────────────────────────────
@@ -3698,8 +3771,6 @@ def run():
             _alert_oddsapi_pool_if_dead(sb)
         if oddsapi_events:
             matches      = oddsapi_events[:MAX_MATCHES]
-            tier1_ok     = True
-            sharp_source = "OddsAPI/Pinnacle"
             sports_found = set(e.get("sport","?") for e in matches)
             log.info("✅ Tier 1 OK — %d/%d events | sports: %s",
                      len(matches), len(oddsapi_events), " ".join(sorted(sports_found)))
@@ -3707,9 +3778,8 @@ def run():
             # ── Closing line — free ride on the payload we just paid for ──
             # Runs on the FULL event list, before MAX_MATCHES truncation and
             # before the portfolio balancer: pricing bets already placed is
-            # unrelated to how many new ones this scan may emit. Golden Hour's
-            # T-120min window means these scans sit squarely inside the
-            # closing-line neighbourhood, and unlike run_closing_line.py's
+            # unrelated to how many new ones this scan may emit. Unlike
+            # run_closing_line.py's
             # oracle this prices totals/spreads too — the markets that were
             # structurally unmeasurable until now (see core/closing_line.py).
             if sb:
@@ -3729,6 +3799,7 @@ def run():
             log.info("💹 REPRICE — cache_soft_slate vide/expiré → exit (rien à repricer)")
             if sb:
                 _heartbeat(sb, now, None, None)
+            _persister_causes_closing(sb, now)
             if credentials_failed:
                 raise SystemExit(1)
             return
@@ -3791,9 +3862,7 @@ def run():
     # les mêmes motifs que _filtrer_perimetre, posés avant l'achat.
     _declarer_ligues_exclues(_ligues_exclues(sb))
     if exchange_prices:
-        if _enrich_from_exchange(matches, exchange_prices, log) and \
-                sharp_source in ("AI/Estimateur", "Aucune"):
-            sharp_source = "Exchange+AI"
+        _enrich_from_exchange(matches, exchange_prices, log)
 
         # ── Closing line — free ride on the sharp prices we just loaded ────
         # Depuis l'obsolescence d'OddsAPI (2026-08-26) la voie gratuite et
@@ -3804,10 +3873,10 @@ def run():
         #
         # On passe le dict de prix BRUT, pas `matches` enrichis : voir la
         # docstring de capture_from_exchange. _enrich_from_exchange n'écrase
-        # `odds_pinnacle` que sur les matchs SANS prix sharp, or api-sports
-        # sert Pinnacle sur 100 % de ses matchs foot — lire le match enrichi
-        # stockerait le prix d'ENTRÉE comme prix de clôture, avec un CLV
-        # nul, une exécution verte et aucune trace.
+        # `odds_pinnacle` que sur les matchs SANS prix sharp : sur un match
+        # qui a déjà son Pinnacle, lire le match enrichi stockerait le prix
+        # d'ENTRÉE comme prix de clôture, avec un CLV nul, une exécution
+        # verte et aucune trace.
         if sb:
             try:
                 capture_from_exchange(sb, matches, exchange_prices, now)
@@ -3819,7 +3888,7 @@ def run():
     # ── Un Tier 1 vide descend au Tier 2, toujours ──────────────────────
     # Jusqu'au 2026-09-01 un tick dont le Tier 1 rendait 0 event sortait ici
     # (« lignes stables »). Ce raisonnement datait d'un Tier 2 fait de
-    # recherche web (lente, rate-limitée). Depuis, le Tier 2 c'est api-sports,
+    # recherche web (lente, rate-limitée). Depuis, le Tier 2 c'est
     # odds-api.io, titan007 et Matchbook — les sources qui portent TOUT le
     # volume. Une sortie anticipée les rendrait muettes dès que le pool est
     # vide ou hors fenêtre (no-op constaté en prod, run 32965494280).
@@ -3840,10 +3909,10 @@ def run():
             log.info("💹 REPRICE — 0 match repricé par l'exchange → exit")
             if sb:
                 _heartbeat(sb, now, None, None)
+            _persister_causes_closing(sb, now)
             if credentials_failed:
                 raise SystemExit(1)
             return
-        sharp_source = "Matchbook/Reprice"
 
     # ── Tier 2 : sources réelles gratuites — TOUS les ticks sauf REPRICE ──
     # Ce bloc a été gardé successivement sur `matches` puis sur `tier1_ok`,
@@ -3864,21 +3933,21 @@ def run():
         # Coupe-circuit : une tentative vide il y a < HARVEST_EMPTY_TTL_H ne
         # se rejoue pas — voir le bloc « Horodatages meta » plus haut. Depuis
         # le retrait du LineFeed (2026-09-03), le harvest COMPLET ne diffère
-        # du chemin direct que par le line shopping, odds500 (relais) et la
-        # mesure de consensus : c'est ce que le coupe-circuit épargne.
+        # du chemin direct que par le line shopping et la mesure de
+        # consensus : c'est ce que le coupe-circuit épargne.
         skipped_age = _harvest_recently_empty(sb)
         if skipped_age is not None:
             # odds-api.io et titan007 sont authentifiés par clé / tolérés,
             # gratuits, avec un quota PROPRE par sport : les sauter ne
             # protège rien et prive le scan de ses sources réelles. Constaté
             # en production le 2026-08-20 (run 18:30) — le coupe-circuit posé
-            # le matin même court-circuitait api-sports par ricochet.
+            # le matin même court-circuitait api-sports (retiré depuis) par ricochet.
             log.warning("📡 Tier 2 — harvest complet SAUTÉ (line shopping, "
                         "consensus) : dernière tentative vide il y a %.1fh (< %.0fh) — "
                         "odds-api.io et titan007 restent interrogés en direct",
                         skipped_age, _HARVEST_EMPTY_TTL_H)
             # Titan007 fait partie du chemin économique pour la même raison
-            # qu'api-sports/odds-api.io : budget journalier propre. L'oublier
+            # qu'odds-api.io : budget journalier propre. L'oublier
             # ici reproduit le bug corrigé par a0767c8 (source saine
             # court-circuitée par ricochet).
             xbet_matches = (_odds_api_io_all(hours_ahead=hours_ahead)
@@ -3914,15 +3983,7 @@ def run():
             _alert_once(sb, "alert_no_matches", msg)
             if sb:
                 _heartbeat(sb, now, 0, 0)
-                # Vidange des causes de non-capture AUSSI sur cette sortie :
-                # capture_from_scan et capture_from_exchange ont pu tourner
-                # avant d'arriver ici, et leur décompte serait perdu. La
-                # fonction est idempotente (elle remet à zéro après écriture),
-                # donc l'appeler aux deux sorties ne double jamais le total.
-                try:
-                    _persister_causes_closing(sb, now)
-                except Exception as e:
-                    log.warning("closing causes: %s", e)
+            _persister_causes_closing(sb, now)
             # CONTRAT DE FIN (B5). Zéro match n'est un échec que si des sources
             # ont RÉPONDU : un créneau réellement creux reste vert. Matchbook
             # sert de témoin — gratuit, illimité, il rend 141 à 202 marchés
@@ -4022,9 +4083,6 @@ def run():
         matches.extend(avec_sharp)
 
         if matches:
-            # Étiquette honnête : avec un Tier 1 vivant, les matchs viennent
-            # des deux tiers (dédupliqués ci-dessus), pas du seul Tier 2.
-            sharp_source = "OddsAPI+Tier2" if tier1_ok else "Tier2/Sharp"
             log.info("✅ Tier 1+2 — %d matchs avec prix Sharp", len(matches))
 
     # L'ancien Tier 3 « estimateur IA » (cotes de mémoire d'entraînement,
@@ -4032,9 +4090,15 @@ def run():
     # l'oracle : le moteur ne compare plus jamais un prix soft réel à un prix
     # sharp inventé.
     if not matches:
-        _journaliser_alerte("sources_epuisees", "⚠️ PREDATOR : 0 match — toutes les sources de cotes sont épuisées.")
+        # Ici le Tier 2 a rendu des matchs (sinon la sortie « 0 matchs »
+        # plus haut) : aucun n'est au périmètre avec un prix sharp réel.
+        # Une fois par _ALERT_TTL_H, comme les autres alertes de panne.
+        _alert_once(sb, "alert_sources_epuisees",
+                    f"⚠️ PREDATOR : 0 match exploitable — {len(xbet_matches)} match(s) "
+                    f"récolté(s), aucun au périmètre avec un prix sharp réel.")
         if sb:
             _heartbeat(sb, now, 0, 0)
+        _persister_causes_closing(sb, now)
         _echouer_si_recolte_partielle()
         if credentials_failed:
             raise SystemExit(1)
@@ -4049,6 +4113,7 @@ def run():
         log.warning("PÉRIMÈTRE | aucun match ne passe les gardes (marché vivant + réglable)")
         if sb:
             _heartbeat(sb, now, 0, 0)
+        _persister_causes_closing(sb, now)
         _echouer_si_recolte_partielle()
         if credentials_failed:
             raise SystemExit(1)
@@ -4148,13 +4213,9 @@ def run():
         except Exception as e:                                    # noqa: BLE001
             log.warning("JUSTESSE | mesure abandonnée ce scan : %s", str(e)[:120])
 
-    # ── C. Telegram — combo-only, tax-viable systems (PAIM v9.5, Task 2) ──
-    # Individual signals are still persisted to Supabase above for
-    # settlement/learning regardless of what gets announced here — Telegram
-    # itself now only ever recommends one tax-viable accumulator per time
-    # window (or nothing for that window), instead of alerting every signal
-    # as an independent bet. Shadow Layer: execution jitter (1.5–4.0s).
-    time.sleep(random.uniform(1.5, 4.0))
+    # ── C. Telegram — chaque pari recommandé, en simple (2026-09-03) ──
+    # Tous les signaux sont déjà persistés ci-dessus pour le règlement et
+    # l'apprentissage, quoi qu'il parte ici.
 
     # Task 7 — circuit breaker: a rolling drawdown blowup pauses emission
     # entirely until a human clears it (core.risk_manager.resume_emission).
@@ -4162,7 +4223,7 @@ def run():
     # running as normal — only the outward Telegram recommendation stops.
     if sb and _risk_manager.check_circuit_breaker(sb):
         log.critical("Circuit breaker active — system emission paused, manual resume required")
-        _journaliser_alerte("disjoncteur",
+        _alert_once(sb, "alert_disjoncteur",
             f"🔴 PREDATOR : PAUSE AUTOMATIQUE — drawdown roulant > "
             f"{_risk_manager.DRAWDOWN_LIMIT_PCT*100:.0f}% sur les "
             f"{_risk_manager.DRAWDOWN_WINDOW_N} derniers paris réglés. "
@@ -4182,7 +4243,10 @@ def run():
                 emit_signals = [s for s in recommandes if s.get("sport") not in paused_sports]
                 log.warning("Sport circuit breaker active for %s — excluded from Telegram",
                            ", ".join(sorted(paused_sports)))
-                _journaliser_alerte("disjoncteur_sport",
+                # Clé PAR ensemble de sports : un sport qui s'ajoute à la
+                # pause repart tout de suite, le même ensemble une fois par
+                # _ALERT_TTL_H (collant jusqu'à reprise manuelle).
+                _alert_once(sb, "alert_disjoncteur_sport_" + "_".join(sorted(paused_sports)),
                     f"🟠 PREDATOR : PAUSE de {', '.join(sorted(paused_sports))} — drawdown "
                     f"roulant > {_risk_manager.DRAWDOWN_LIMIT_PCT*100:.0f}%. Autres sports "
                     f"non affectés — reprise manuelle uniquement.")
@@ -4199,18 +4263,21 @@ def run():
             log.info("💹 REPRICE — rien de neuf à annoncer (%d déjà signalé(s), %d fantôme(s))",
                      already_announced, len(shadowed))
         else:
-            # Un scan STANDARD parle toujours, même intégralement fantôme :
-            # « 13 matchs analysés · 1 écarté (< 2 h) » est le bilan honnête
-            # du run — jusqu'au 2026-09-03 il se taisait, et l'opérateur ne
-            # savait pas si le scan avait tourné.
+            # Un scan STANDARD envoie ses nouveaux paris, sinon le NOMBRE
+            # d'encore jouables ; sans l'un ni l'autre il se tait
+            # (_telegram_signals, décisions opérateur du 2026-10-29).
             deja = {(s.get("match"), s.get("market_key"), s.get("selection_name"))
                     for s in a_annoncer}
-            _telegram_signals(a_annoncer, now, len(matches), no_pin_count, shadowed,
-                              encore=_lire_encore_jouables(sb, now, deja))
+            if _telegram_signals(a_annoncer, now, len(matches), no_pin_count, shadowed,
+                                 encore=_lire_encore_jouables(sb, now, deja)):
+                _marquer_annonces(sb, a_annoncer)
+            elif a_annoncer:
+                log.warning("Telegram : %d pari(s) NON annoncé(s) (envoi refusé) — pas de "
+                            "tampon, ils repartiront au prochain scan", len(a_annoncer))
 
     # Le résumé quotidien de la couche d'apprentissage ne part plus sur
     # Telegram (décision opérateur du 2026-10-29) : il reste dans
-    # meta.learning_summary et le rapport hebdo imprimé.
+    # meta.learning_summary, que plus aucun message ni aucune page ne lit.
 
     elite = [s for s in signals if s["edge_pct"] >= ELITE_EDGE]
     log.info("Done. %d candidates | %d balanced | %d elite.",
@@ -4226,14 +4293,13 @@ def run():
     # n'entre PAS dans le contrat de fin (un compteur en panne ne doit pas
     # rendre un run rouge, ni un compteur qui écrit rendre vert un run
     # stérile). Le rapport hebdo lit ces clés journalières.
-    if sb:
-        try:
-            total = _persister_causes_closing(sb, now)
-            if total:
-                log.info("CLOSING CAUSES (cumul du jour) | %s",
-                         " ".join(f"{c}={n}" for c, n in sorted(total.items())))
-        except Exception as e:
-            log.warning("closing causes: %s", e)
+    # Vidée aussi à CHAQUE sortie anticipée (capture_from_scan /
+    # capture_from_exchange ont pu compter avant) ; idempotente, et ne lève
+    # jamais (core.closing_line.persister_causes).
+    total = _persister_causes_closing(sb, now)
+    if total:
+        log.info("CLOSING CAUSES (cumul du jour) | %s",
+                 " ".join(f"{c}={n}" for c, n in sorted(total.items())))
 
     # CONTRAT DE FIN (B5). `saved_count` ne vaut 0 avec `signals` non vide que
     # si CHAQUE écriture a échoué — c'est l'incident du 2026-07-07, ~17 h de

@@ -281,10 +281,11 @@ def capture_from_exchange(sb, matches: list[dict], exchange_prices: dict,
 
         if pin["1"] > 1.01 and pin["2"] > 1.01 and not m["_estimated"]: continue
 
-    api-sports serves Pinnacle on 100% of its football fixtures, and 100% of
-    this repo's signals are football — so on precisely the matches that carry
-    signals, `odds_pinnacle` is still the api-sports Pinnacle and `_exchange`
-    is never set. Reading the enriched match would therefore store the ENTRY
+    When this was written (August 2026) api-sports served Pinnacle on every
+    football fixture (source removed on 2026-09-03) — so on precisely the
+    matches that carried signals, `odds_pinnacle` was still the entry
+    Pinnacle price and `_exchange` was never set. The same holds today for
+    any match whose sharp price came with the harvest. Reading the enriched match would therefore store the ENTRY
     price as the closing price: clv_pct_real ≈ 0 on every row, a green run,
     and a silent lie. We look the market up ourselves instead.
 

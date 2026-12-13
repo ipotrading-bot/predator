@@ -265,10 +265,11 @@ def avec_date_du_match(history: list[dict], coups_d_envoi: dict) -> list[dict]:
 
 
 def playable_zone(r: dict) -> str:
-    """« zone » (T-2h … T-24h, ce que le système RECOMMANDE), « golden »
-    (< T-2h : émis en fantôme, jamais envoyé), « hors » (> T-24h) ou « nc »
-    (colonne vide — l'inconnu n'est pas classé). Bornes IMPORTÉES de
-    core.learning_layer (règle n°6) : le dashboard et la couche
+    """La zone HORAIRE d'une ligne : « zone » (T-2h … T-24h), « golden »
+    (< T-2h), « hors » (> T-24h) ou « nc » (colonne vide — l'inconnu n'est
+    pas classé). Ce n'est pas la décision d'envoi : `is_shadow` la porte, la
+    zone n'en est que l'approximation de repli (`is_phantom`). Bornes
+    IMPORTÉES de core.learning_layer (règle n°6) : le dashboard et la couche
     d'apprentissage découpent le ledger au même endroit."""
     from core.learning_layer import _PLAYABLE_MAX_MINUTES, _PLAYABLE_MIN_MINUTES
     t = r.get("time_to_match_minutes")
@@ -335,8 +336,8 @@ def monthly_summary(rows: list[dict], tax_rate: float) -> list[dict]:
     Reprend la section « PAR MOIS » retirée le 2026-08-22 (elle n'avait alors
     qu'un seul mois à montrer) et rétablie le 2026-09-03 à la demande de
     l'opérateur, maintenant qu'il y en a deux. Même règle qu'alors sur le CLV :
-    la mesure réelle (`clv_pct_real`) prime, l'edge d'entrée n'est qu'un repli,
-    et les deux ne sont JAMAIS moyennés ensemble."""
+    seule la mesure réelle (`clv_pct_real`) compte ; sans elle, le CLV du
+    mois reste vide (jamais l'edge d'entrée)."""
     par_mois: dict[str, list[dict]] = {}
     for r in rows:
         mo = mois_de(r)
@@ -482,10 +483,10 @@ def is_phantom(r: dict) -> bool:
 
 
 def recommended_rows(rows: list[dict]) -> list[dict]:
-    """Les lignes qu'un lecteur a pu JOUER : zone recommandée (T-2h … T-24h)
-    et lignes sans `time_to_match_minutes` (l'inconnu est conservé, comme dans
-    `learning_layer.playable_rows`). Les fantômes golden hour (< T-2h, jamais
-    envoyés) et les lignes à plus de 24 h en sortent.
+    """Les lignes qu'un lecteur a pu JOUER : celles que le moteur n'a pas
+    émises en fantôme (`is_shadow` faux). Sans drapeau, la zone horaire
+    tranche : T-2h … T-24h et l'inconnu restent, golden et > 24 h sortent
+    (`is_phantom`).
 
     C'est la base du bandeau de /performance depuis le 2026-09-03 : mesuré ce
     jour-là, septembre affichait 52 % de réussite dont 4–0 sur les paris

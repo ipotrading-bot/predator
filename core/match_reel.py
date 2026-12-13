@@ -95,8 +95,7 @@ def meme_match_reel(a: dict, b: dict, par_identifiant: bool = True) -> bool:
     `fenetre_jumeau_min(sport)` près, les deux camps appariés (dans un sens ou
     dans l'autre : une source peut inverser domicile et extérieur sur terrain
     neutre). Un nom de moins de 3 lettres ou un libellé sans « vs » fait
-    refuser : `strict_team_match` rend True sur un nom vide, et un doute ne
-    doit jamais supprimer un vrai signal."""
+    refuser : un doute ne doit jamais supprimer un vrai signal."""
     ida, idb = a.get("match_id"), b.get("match_id")
     if par_identifiant and ida and ida == idb:
         return True

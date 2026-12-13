@@ -29,6 +29,8 @@
 //  - tout rattrapage nommé doit porter un run_name que scan.yml sait produire
 //    (run-name), sinon le Worker ne verrait jamais son propre dispatch et
 //    redispatcherait à chaque passage ;
+//  - un run annulé ne compte nulle part ; un créneau n'est honoré que par un
+//    run en cours ou réussi (voir `compte` et `sertLeCreneau`) ;
 //  - aucun secret dans ce fichier : le PAT est un secret du Worker
 //    (WATCHDOG_PAT), posé par scripts/deploy_watchdog_worker.py.
 //
@@ -88,6 +90,29 @@ const CRENEAUX = [
     hours: [6, 9, 11, 13, 16, 19, 21, 23], grace_min: 5,
     inputs: { mode: "standard" } },
 ];
+
+// RUNS QUI NE COMPTENT PAS. Le verrou `concurrency` de scan.yml et d'audit.yml
+// ne garde qu'UN run en attente par groupe : un troisième arrivant ANNULE le
+// run en attente, sans qu'il ait créé un seul job (audit du 2026-12-08 21:10,
+// annulé à 21:12 par un cron de scan.yml ; audit suivant 356 min plus tard).
+// Un run annulé n'a rien fait : il ne compte ni dans l'âge d'un workflow ni
+// pour un créneau.
+const compte = (run) => run.conclusion !== "cancelled";
+
+// Un créneau n'est HONORÉ que par un run en cours (queued/in_progress — un
+// rattrapage déjà parti) ou réussi. Un `Scan standard` terminé sans succès
+// le RÉSERVE seulement pendant RECLAMATION_MIN après sa fin : il a pu poser
+// la réclamation de scripts/ci_scan_mode.py (SLOT_CLAIM_TTL_MIN), et un
+// rattrapage parti avant qu'elle expire se dégraderait en `reprice` — gratuit,
+// nommé « Scan standard », il honorerait le créneau sans l'avoir servi.
+const RECLAMATION_MIN = 20;
+const ECHECS_MAX = 2;
+function sertLeCreneau(run, now) {
+  if (run.status !== "completed" || run.conclusion === "success") return true;
+  if (!compte(run)) return false;
+  const fin = Date.parse(run.updated_at || run.created_at);
+  return (now - fin) / 60000 < RECLAMATION_MIN;
+}
 
 async function gh(env, path, init = {}) {
   return fetch(`https://api.github.com${path}`, {
@@ -166,12 +191,26 @@ async function creneau(env, w, now) {
   }
   const data = await r.json();
   // Un rattrapage déjà dispatché porte le MÊME run-name : il honore le
-  // créneau et empêche donc un second dispatch, `queued` compris.
+  // créneau et empêche donc un second dispatch, `queued` compris. Un run
+  // échoué ou annulé ne l'honore pas (voir sertLeCreneau).
   const honore = (runs) => runs.some(
     (run) => (run.name === w.run_name || run.display_title === w.run_name)
-             && Date.parse(run.created_at) >= du);
+             && Date.parse(run.created_at) >= du
+             && sertLeCreneau(run, now));
   if (honore(data.workflow_runs || [])) {
     console.log(`${w.file} ${w.run_name}: créneau ${quand} honoré`);
+    return false;
+  }
+  // Un scan qui retombe à chaque essai (moteur cassé) ne se rattrape pas en
+  // boucle jusqu'au créneau suivant : ECHECS_MAX essais échoués par créneau,
+  // soit un seul rattrapage après l'échec du premier.
+  const echecs = (data.workflow_runs || []).filter(
+    (run) => (run.name === w.run_name || run.display_title === w.run_name)
+             && Date.parse(run.created_at) >= du
+             && run.status === "completed" && compte(run)
+             && run.conclusion !== "success").length;
+  if (echecs >= ECHECS_MAX) {
+    console.log(`${w.file} ${w.run_name}: créneau ${quand} — ${echecs} essais échoués, abandonné`);
     return false;
   }
   // Relecture impossible : on dispatche comme avant (un créneau manqué coûte
@@ -212,16 +251,17 @@ async function tick(env) {
       }
       const r = await gh(
         env,
-        `/repos/${REPO}/actions/workflows/${w.file}/runs?per_page=1&branch=main`,
+        `/repos/${REPO}/actions/workflows/${w.file}/runs?per_page=10&branch=main`,
       );
       if (!r.ok) {
         console.log(`${w.file}: liste des runs HTTP ${r.status}`);
         continue;
       }
       const data = await r.json();
-      const last = (data.workflow_runs || [])[0];
+      // Le dernier run qui COMPTE : un run annulé est sauté (voir `compte`).
       // Un run `queued`/`in_progress` compte : son created_at est posé, donc
       // un rattrapage déjà dispatché n'est jamais re-dispatché.
+      const last = (data.workflow_runs || []).find(compte);
       const ageMin = last
         ? (Date.now() - Date.parse(last.created_at)) / 60000
         : Infinity;
@@ -230,9 +270,10 @@ async function tick(env) {
         continue;
       }
       // Même relecture que pour les créneaux ; impossible → on dispatche.
-      const relue = await runsFrais(env, w.file, 5);
-      const ageRelu = relue && relue.length
-        ? (Date.now() - Date.parse(relue[0].created_at)) / 60000
+      const relue = await runsFrais(env, w.file, 10);
+      const dernierRelu = relue && relue.find(compte);
+      const ageRelu = dernierRelu
+        ? (Date.now() - Date.parse(dernierRelu.created_at)) / 60000
         : Infinity;
       if (relue !== null && ageRelu <= w.stale_min) {
         console.log(`${w.file}: LECTURE PÉRIMÉE (${ageMin.toFixed(0)} min lus, ` +

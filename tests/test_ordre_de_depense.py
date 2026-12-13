@@ -277,7 +277,7 @@ class TestRevueDu18Novembre:
     def test_la_revue_est_ecrite_la_ou_vit_le_registre(self):
         import inspect
         source = inspect.getsource(odds_api)
-        bloc = source[source.index("REVUE DU 2026-11-18"): source.index("LIGUES_EN_ESSAI: dict")]
+        bloc = source[source.index("REVUE DU 2026-11-15, faite le 2026-11-18"): source.index("LIGUES_EN_ESSAI: dict")]
         for mot in ("Ligue des Nations", "Segunda", "Série B brésilienne", "EN LOT"):
             assert mot in bloc, mot
 

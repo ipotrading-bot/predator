@@ -1,6 +1,10 @@
 """
 core/prediction_markets.py — Kalshi & Polymarket : rôle `consensus`, jamais sharp.
 
+ÉTAT (2026-12-13) : odds.500.com (core/odds500.py) est RETIRÉ depuis le
+2026-09-03 ; les mesures ci-dessous le citent comme référence d'époque. La
+mesure de consensus n'a aujourd'hui aucun lecteur (ni émission, ni page).
+
 CE QUE ÇA APPORTE
 -----------------
 Un TROISIÈME avis, indépendant de tout bookmaker. Quand OddsAPI et 500.com

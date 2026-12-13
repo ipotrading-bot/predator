@@ -12,22 +12,23 @@ Mesuré le 2026-08-27 : 199 lignes du ledger et 56 signaux dans cet état, soit
 `learning_layer._clv_stats` exclut les expirés.
 
 CE QUE FAIT CE MODULE. À la fin de chaque audit, il reprend un lot de lignes
-expirées et REFAIT la recherche de score (chaîne déterministe : api-sports,
-MLB statsapi, TheSportsDB — la recherche web a été supprimée le 2026-09-02
-avec Groq/Tavily). Deux populations, parce qu'une
-ligne expirée peut avoir perdu son signal :
-  - les signaux `status='expired'` encore présents → `settle_signal`, donc le
+expirées et REFAIT la recherche de score (chaîne déterministe de
+core/score_sources : MLB statsapi, ESPN, LiveScore, 365scores, TheSportsDB).
+Deux populations, parce qu'une ligne expirée peut avoir perdu son signal :
+  - les signaux `expired`/`closed` encore présents → `settle_signal`, donc le
     vrai chemin (patch de la ligne + insert au ledger + idempotence) ;
-  - les lignes du ledger dont le signal a été purgé → il ne reste que
-    l'affiche, le marché et la sélection, ce qui suffit à `determine_outcome`.
+  - les lignes du ledger sans score → l'affiche, le marché et la sélection
+    suffisent à `determine_outcome` ; le coup d'envoi est relu par
+    `signal_id` dans `signals` puis `signals_archive`, et une ligne SANS
+    date retrouvée n'est pas cherchée : sans date, une revanche récente des
+    deux mêmes équipes réglerait le vieux pari.
 
 TROIS GARDES QUI NE SE DISCUTENT PAS.
 
-1. **Ce lot passe APRÈS le settlement normal, jamais avant.** La réserve IA du
-   settlement est tenue en négatif depuis la panne du 2026-08-02 : un signal
-   frais vaut plus qu'un vieux. Appelé en tête d'audit, ce module mangerait le
-   quota des matchs du jour pour courir après des matchs d'il y a deux
-   semaines.
+1. **Ce lot passe APRÈS le settlement normal, jamais avant.** Les budgets des
+   sources de scores sont partagés : un signal frais vaut plus qu'un vieux.
+   Appelé en tête d'audit, ce module mangerait le quota des matchs du jour
+   pour courir après des matchs d'il y a deux semaines.
 
 2. **Un curseur tournant** (`meta.relance_expires_cursor`). Sans lui, un
    budget de 12 lignes par run repasserait éternellement sur les 12 mêmes
@@ -64,8 +65,9 @@ TROIS GARDES QUI NE SE DISCUTENT PAS.
 
 Ce qu'il ne fait PAS : deviner. `determine_outcome` rend `UNKNOWN` sur un
 marché indécidable, `fetch_match_result` rend `None` quand le score n'est pas
-trouvé — dans les deux cas la ligne reste `expired` et repassera. Un WIN/LOSS
-faux au ledger est DÉFINITIF ; l'attente ne l'est pas.
+trouvé, une ligne de ledger sans date n'est pas cherchée — dans tous les cas
+la ligne reste `expired`/`closed` et repassera. Un WIN/LOSS faux au ledger
+est DÉFINITIF ; l'attente ne l'est pas.
 """
 
 from __future__ import annotations
@@ -140,6 +142,27 @@ def _curseur_ecrire(sb, valeur: int, cle: str = CURSEUR_KEY) -> None:
         log.debug("curseur %s: %s", cle, e)
 
 
+def coups_d_envoi(sb, ids: list) -> dict:
+    """{signal_id: match_time} relus dans `signals` puis `signals_archive`.
+    Une lecture en panne, un id inconnu ou une heure absente : pas d'entrée —
+    l'appelant ne cherche alors pas de score."""
+    heures: dict = {}
+    voulus = {i for i in ids if i is not None}
+    for table in ("signals", "signals_archive"):
+        manquants = [i for i in voulus if i not in heures]
+        if not manquants:
+            break
+        try:
+            res = sb.table(table).select("id,match_time").in_("id", manquants).execute()
+        except Exception as e:                                   # noqa: BLE001
+            log.warning("RELANCE — coups d'envoi illisibles dans %s : %s", table, e)
+            continue
+        for r in res.data or []:
+            if r.get("id") in voulus and r.get("match_time"):
+                heures[r["id"]] = r["match_time"]
+    return heures
+
+
 def _issue(match: str, sport: str, market_key: str, selection: str,
            home_score: int, away_score: int, decompte: tuple | None = None) -> str | None:
     """L'issue selon le moteur. None si le marché n'est pas décidable.
@@ -170,7 +193,7 @@ def relancer(sb, budget: int | None = None) -> dict:
     peindrait chaque audit en rouge pour toujours. L'asymétrie est le point.
     """
     faits = {"signaux": 0, "ledger": 0, "sans_score": 0, "indecidable": 0,
-             "sans_tsdb": 0}
+             "sans_tsdb": 0, "sans_date": 0}
     budget = RELANCE_BUDGET if budget is None else budget
     if budget <= 0:
         return faits
@@ -212,12 +235,12 @@ def relancer(sb, budget: int | None = None) -> dict:
         except Exception as e:                                   # noqa: BLE001
             log.warning("RELANCE — signal %s : %s", sig.get("id"), e)
 
-    # ── 2. Lignes de ledger orphelines, prises à partir du curseur.
+    # ── 2. Lignes de ledger sans score, prises à partir du curseur.
     if restant[0] > 0:
         depart = _curseur_lire(sb)
         try:
             lignes = (sb.table("ai_learning_ledger")
-                      .select("id,match,sport,league,market_type,selection,is_shadow")
+                      .select("id,signal_id,match,sport,league,market_type,selection,is_shadow")
                       .in_("outcome", list(ETATS_SANS_SCORE))
                       .order("created_at", desc=False)
                       .range(depart, depart + restant[0] - 1).execute()).data or []
@@ -231,25 +254,28 @@ def relancer(sb, budget: int | None = None) -> dict:
         else:
             _curseur_ecrire(sb, depart + len(lignes))
 
+        heures = coups_d_envoi(sb, [r.get("signal_id") for r in lignes]) if lignes else {}
         for row in lignes:
             if restant[0] <= 0:
                 break
             restant[0] -= 1
+            # Le ledger ne porte pas le coup d'envoi : relu par signal_id.
+            # Sans lui, ESPN lirait les derniers jours et TheSportsDB le
+            # dernier résultat de l'équipe — une revanche récente, ou le match
+            # rejoué après un report, réglerait ce pari. On ne cherche pas.
+            match_time = heures.get(row.get("signal_id"))
+            if not match_time:
+                faits["sans_date"] += 1
+                continue
             tsdb = _tsdb_ok(bool(row.get("is_shadow")))
             faits["sans_tsdb"] += not tsdb
             try:
-                # Pas de date : le ledger ne porte pas le coup d'envoi une fois
-                # le signal purgé. ESPN et LiveScore cherchent sur leurs
-                # derniers jours sans date ; la voie PAR ÉQUIPE de TheSportsDB
-                # (core/score_sources) prend le relais quand elle est ouverte —
-                # l'appariement des deux noms sur un événement UNIQUE des 15
-                # derniers résultats reste exigé, deux confrontations de la
-                # même paire font refuser.
                 # Étage porté par la ligue (jeunes), comme settle_signal.
                 res = fetch_match_result(nom_avec_etage(row.get("match", ""),
                                                         row.get("league") or ""),
                                          row.get("sport") or "soccer",
-                                         "", tsdb_ok=tsdb)
+                                         str(match_time)[:10], tsdb_ok=tsdb,
+                                         match_time=str(match_time))
                 if not res or not res.get("completed"):
                     faits["sans_score"] += 1
                     continue
@@ -270,7 +296,8 @@ def relancer(sb, budget: int | None = None) -> dict:
                 log.warning("RELANCE — ledger %s : %s", row.get("id"), e)
 
     log.info("RELANCE — %d signal(aux) et %d ligne(s) de ledger réglés | "
-             "%d sans score | %d marché indécidable | %d sans TheSportsDB",
+             "%d sans score | %d marché indécidable | %d sans TheSportsDB | "
+             "%d sans date",
              faits["signaux"], faits["ledger"], faits["sans_score"],
-             faits["indecidable"], faits["sans_tsdb"])
+             faits["indecidable"], faits["sans_tsdb"], faits["sans_date"])
     return faits

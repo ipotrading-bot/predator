@@ -147,7 +147,7 @@ def _meme_heure(heure_pari, heure_source) -> bool:
 
 def _nomme(attendu: str, noms) -> bool:
     """Un des libellés de la source désigne-t-il l'équipe du pari ? Un libellé
-    vide n'apparie rien (`strict_team_match` le lirait comme un joker)."""
+    vide n'apparie rien."""
     return any(n and _apparie(attendu, str(n)) for n in (noms or []))
 
 

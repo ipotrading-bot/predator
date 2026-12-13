@@ -5,8 +5,6 @@ import re
 import difflib
 from functools import lru_cache
 
-from core.math_engine import calc_dnb
-
 # Common abbreviations that cause Pinnacle ↔ 1XBet name divergence
 _ABBREVS = [
     (r'\bman\s*utd\.?\b',            'manchester united'),
@@ -51,11 +49,10 @@ def _normalize_team(name: str) -> str:
         s = re.sub(pattern, repl, s, flags=re.I)
     return ' '.join(s.split())
 
-SPORT_LABELS    = {1: "soccer", 3: "tennis", 4: "basketball", 5: "mma", 6: "darts", 7: "cricket", 8: "hockey", 16: "aussierules", 17: "rugbyleague"}
 MAX_EDGE        = 15.0   # Hard cap — data error above this
-SHARP_PROB_MIN  = 0.55   # Minimum Pinnacle devigged probability (abaissé — Finales NBA ~60/40)
 
-# Per-market probability thresholds — spreads/totals are symmetric by design
+# Planchers de probabilité sharp par marché — les seuls appliqués (spreads et
+# totaux sont symétriques par construction)
 SHARP_PROB_BY_MARKET = {
     "h2h":          0.55,   # NBA/Hockey ML — 0.65 bloquait toutes les Finales NBA compétitives
     "h2h_soccer":   0.50,   # Soccer AH 0.0 — seuil binaire pur
@@ -100,27 +97,6 @@ def correlation_group(sport: str, league: str, match_time: str) -> str:
     from core.source_adapter import league_key_correlation
     date = (match_time or "")[:10]
     return f"{sport}:{date}:{league_key_correlation(league)}"
-
-
-# MMA uses the same binary ML logic as boxing/tennis — no draw possible
-MMA_SPORTS = {"mma", "boxing"}
-
-
-def convert_to_ah0(v1: float, vx: float, v2: float) -> tuple[float, float]:
-    """(DNB_domicile, DNB_extérieur) DÉVIGORISÉS à partir d'un 1X2 brut.
-
-    ⚠️ CÔTÉ SHARP UNIQUEMENT. Ces deux prix ont eu leur marge retirée : ce
-    sont des ESTIMATIONS DE PROBABILITÉ, pas des cotes qu'un book affiche.
-    Les employer comme prix d'entrée soft fait mesurer une divergence
-    d'opinion et l'appeler « edge » — c'est exactement le défaut corrigé le
-    2026-08-27 dans `core.math_engine.to_binary`. Pour un prix d'entrée,
-    utiliser `core.math_engine.executable_price` / `synthetic_dnb`.
-
-    Sans appelant dans le dépôt au 2026-08-27 : conservée parce qu'un helper
-    de conversion 1X2→AH0 est légitime côté sharp, mais dûment étiquetée pour
-    qu'elle ne soit pas ressaisie de bonne foi du mauvais côté.
-    """
-    return calc_dnb(v1, v2, vx), calc_dnb(v2, v1, vx)
 
 
 # « Sub-20 » (Brésil, Amérique latine) est la même catégorie que « U20 » :
@@ -232,9 +208,14 @@ def strict_team_match(name_a: str, name_b: str, threshold: float = 0.60,
     """True if both names likely refer to the same team (handles abbreviations).
 
     Deux noms d'ÉTAGES différents (jeunes, réserve, féminines) sont refusés
-    d'emblée, quelle que soit leur ressemblance — voir `_niveau`."""
-    if not name_a or not name_b:
-        return True
+    d'emblée, quelle que soit leur ressemblance — voir `_niveau`.
+
+    Un nom VIDE (ou réduit à rien par la normalisation) ne désigne aucune
+    équipe : il n'apparie RIEN. Il valait joker jusqu'au 2026-12-13 — une
+    ligne de source sans nom d'équipe s'appariait à tout match, et le
+    règlement (MLB, TheSportsDB) pouvait lire le score d'un autre match."""
+    if not (name_a or "").strip() or not (name_b or "").strip():
+        return False
     if _niveau(name_a) != _niveau(name_b):
         return False
     # L'étage a été comparé EXACTEMENT ci-dessus ; on le retire avant de
@@ -253,7 +234,13 @@ def strict_team_match(name_a: str, name_b: str, threshold: float = 0.60,
     # cases (e.g. "Barcelona" vs "FC Barcelona").
     na = _normalize_team(a)
     nb = _normalize_team(b)
-    if na and nb and (na in nb or nb in na):
+    if not na or not nb:
+        # Un nom fait d'un SIGLE seul (« AFC ») est réduit à rien par la
+        # normalisation : il n'apparie rien par ressemblance, mais deux
+        # libellés identiques désignent bien la même équipe.
+        brut_a, brut_b = a.strip().casefold(), b.strip().casefold()
+        return bool(brut_a) and brut_a == brut_b
+    if na in nb or nb in na:
         return True
     # Deux clubs qui partagent un mot (« Real », « Atletico », « Manchester »)
     # ne se ressemblent pas PAR ce mot : le ratio global le comptait comme une
@@ -293,10 +280,9 @@ def resolve_selection_side(selection: str, home: str, away: str) -> bool | None:
     wins first: two clubs sharing a token ("America MG" / "America RN")
     look alike to strict_team_match's fuzzy ratio, but an exact selection
     string is unambiguous. Fuzzy matching only decides when it matches
-    exactly ONE side — a selection both teams match (shared token; or an
-    empty string, which strict_team_match treats as a wildcard) or neither
-    matches returns None, so callers can refuse to guess instead of
-    settling/CLV-grading the wrong side.
+    exactly ONE side — a selection both teams match (shared token) or
+    neither matches returns None, so callers can refuse to guess instead of
+    settling/CLV-grading the wrong side. Un nom vide rend None d'emblée.
     """
     sel = (selection or "").lower().strip()
     h   = (home or "").lower().strip()
@@ -330,12 +316,12 @@ MIN_EDGE = 1.2   # % — floor (lowered for visibility — see all movements)
 
 # ── Sharp Quartet Consensus Engine v7.8 ──────────────────────────────
 
-# `exchange` ajouté le 2026-08-27 (A5). Jusque-là le consensus n'avait, en
-# pratique, qu'UNE SEULE source active : `circa` et `cris` ne sont posés que
-# par `core/odds_api.py`, obsolète depuis le 2026-08-26, et `isn` n'est écrit
-# nulle part dans le dépôt. `calculate_consensus_price` recevait donc
-# `{"pinnacle": prix}` et rendait ce prix inchangé — un « consensus » d'un seul
-# avis. L'exchange lui redonne un sens.
+# `exchange` ajouté le 2026-08-27 (A5). En pratique le consensus n'a qu'une
+# source : `circa` et `cris` sont posés par `core/odds_api.py` mais
+# n'atteignent presque jamais un signal (0 sur 739 lignes du ledger sur
+# 30 jours au 2026-12-12), et `isn` n'est écrit nulle part. Les poids de ces
+# trois sources sont donc de la configuration dormante ; seul l'exchange
+# (10 lignes sur 739) en fait parfois un vrai consensus.
 #
 # Le poids importe moins qu'il n'y paraît, et c'est voulu : l'exchange n'entre
 # au consensus QUE s'il s'accorde avec Pinnacle à moins de
@@ -454,9 +440,9 @@ def compute_alpha(
     pire que la proba implicite brute du book soft, pente de recalibration
     0,12, CLV réel nul (+0,18 %, t=0,18). Ne pas revenir au ratio de prix.
 
-    Toujours PAS de gate fiscal ici (voir l'historique git autour du
-    2026-07-08) : core.tax_engine.suggest_system()/is_combo_tax_viable()
-    reste le seul juge fiscal, sur le combo réellement assemblé.
+    Toujours PAS de gate fiscal ici : le juge fiscal est
+    `core.tax_engine.optimal_stake_fraction` dans `run_engine._emit` (mise
+    Kelly nulle → signal refusé).
     """
     if not executable_odd or executable_odd <= 1.01 or not sharp_prob or not (0.0 < sharp_prob < 1.0):
         return 0.0, "DISCARD"

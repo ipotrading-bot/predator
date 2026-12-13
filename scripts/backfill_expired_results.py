@@ -1,36 +1,31 @@
 #!/usr/bin/env python3
-"""Rattrape les lignes `expired` dont le score a été retrouvé À LA MAIN.
+"""Règle à partir d'un score retrouvé À LA MAIN les lignes restées sans score.
 
-POURQUOI CE SCRIPT EXISTE. Le settlement normal cherche le score chez
-api-sports puis, en dernier recours, par recherche web. Les deux ont lâché
-ensemble fin août 2026 (Tavily au plafond de plan, Groq en limite), et
-api-sports ferme l'historique au plan gratuit — « Free plans do not have
-access to this date ». Résultat mesuré le 2026-08-27 : **255 lignes**
-`expired` (199 au ledger dont le signal était déjà purgé, 56 signaux encore
-présents), soit 43 % seulement de résolution sur /performance. Une ligne
-expirée n'est pas neutre : `learning_layer._clv_stats` l'exclut, donc le
-portefeuille est jugé sur sa partie la mieux suivie — un biais de survie que
-la page elle-même signale.
+POURQUOI CE SCRIPT EXISTE. Le règlement automatique (core/settlement.py,
+chaîne déterministe de core/score_sources : MLB statsapi, ESPN, LiveScore,
+365scores, TheSportsDB) et sa relance (core/relance_expires.py) ne trouvent
+pas tout : ligue qu'aucune source ne couvre, nom introuvable. Ce script est
+le seul chemin pour un score établi à la main (deux sources concordantes).
 
 CE QU'IL NE FAIT PAS. Il ne devine RIEN. Il consomme un fichier de scores
-établi à la main (`reports/backfill_scores_2026-08.json`), et pour chaque
-ligne il calcule l'issue avec `core.settlement.determine_outcome` — la
-fonction du moteur, jamais une copie. Une affiche absente du fichier reste
-`expired`. C'est voulu : les affiches ambiguës (séries MLB de trois matchs
-consécutifs sans date de coup d'envoi, scores contradictoires entre deux
-sources) ont été volontairement laissées de côté, même règle que
-`result_from_api_sports` — deux prétendants, on refuse.
+établi à la main (`reports/backfill_scores_*.json`), et pour chaque ligne il
+calcule l'issue avec `core.settlement.determine_outcome` — la fonction du
+moteur, jamais une copie. Une affiche absente du fichier reste en l'état.
+
+LE FICHIER. `{"Domicile vs Extérieur": [buts_dom, buts_ext, "AAAA-MM-JJ",
+"provenance"]}`. La date est le jour UTC du coup d'envoi (`match_time[:10]`)
+et elle est EXIGÉE : la même affiche revient dans une série ou un match
+retour, le nom seul réglerait le mauvais match. Une ligne dont le coup
+d'envoi est inconnu (ledger dont le signal est introuvable, y compris dans
+`signals_archive`) n'est pas réglée.
 
 COMMENT IL ÉCRIT.
   - Signaux encore présents : il appelle `core.settlement.settle_signal`,
     donc le VRAI chemin (patch de la ligne + insert au ledger + idempotence).
     Seule la SOURCE du score est substituée, par le fichier — sa logique
-    d'issue, elle, n'est pas dupliquée. Copier le corps de `settle_signal`
-    ici aurait créé la deuxième liste qui diverge (CLAUDE.md §6).
-  - Lignes de ledger orphelines (leur signal a été purgé) : simple UPDATE de
-    `outcome`. C'est exactement la colonne que `log_to_ledger` écrit et que
-    `learning_layer` relit ; `actual_result`/`profit_units` restent nulles
-    comme le pipeline les laisse.
+    d'issue, elle, n'est pas dupliquée (CLAUDE.md §6).
+  - Lignes de ledger `expired`/`closed` : simple UPDATE de `outcome`, la
+    colonne que `log_to_ledger` écrit et que `learning_layer` relit.
 
 IDEMPOTENT : une ligne déjà réglée est sautée. Rejouable sans dommage.
 
@@ -39,9 +34,9 @@ IDEMPOTENT : une ligne déjà réglée est sautée. Rejouable sans dommage.
     python scripts/backfill_expired_results.py --statut active \
         --scores reports/backfill_scores_2026-09-24.json --write  # signaux restés actifs
 
-`--statut active` (2026-09-24) : un signal qu'aucune source ne trouve reste
-`active` jusqu'à expirer, et chaque audit entre-temps sort STÉRILE. Même
-chemin d'écriture ; seule la sélection des signaux change.
+`--statut` choisit les signaux repris : `expired` (défaut), `closed` (clos
+sur sa seule clôture, même fait : pas de score) ou `active` (un signal
+qu'aucune source ne trouve reste `active` jusqu'à expirer).
 """
 
 from __future__ import annotations
@@ -60,6 +55,7 @@ load_dotenv(ROOT / ".env")
 
 from core import settlement                       # noqa: E402
 from core.db import get_db                        # noqa: E402
+from core.relance_expires import ETATS_SANS_SCORE, coups_d_envoi  # noqa: E402
 from core.settlement import determine_outcome     # noqa: E402
 
 SCORES = ROOT / "reports" / "backfill_scores_2026-08.json"
@@ -75,12 +71,26 @@ def _issue(match: str, sport: str, market_key: str, selection: str, sc: list):
     return None if out == "UNKNOWN" else out
 
 
+def _score_du_jour(scores: dict, match: str, match_time) -> tuple[list | None, str]:
+    """(score, motif) : le score du fichier pour cette affiche s'il est daté
+    du jour UTC du coup d'envoi ; sinon None et le motif du refus."""
+    sc = scores.get(match)
+    if not sc:
+        return None, "sans_score"
+    jour = str(match_time or "")[:10]
+    if not jour:
+        return None, "sans_date"
+    if len(sc) < 3 or sc[2] != jour:
+        return None, "autre_date"
+    return sc, ""
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true",
                     help="applique réellement (sinon : simulation)")
     ap.add_argument("--scores", default=str(SCORES))
-    ap.add_argument("--statut", default="expired", choices=("expired", "active"),
+    ap.add_argument("--statut", default="expired", choices=("expired", "closed", "active"),
                     help="statut des signaux à rattraper (défaut : expired)")
     args = ap.parse_args(argv)
 
@@ -91,14 +101,18 @@ def main(argv=None) -> int:
         return 1
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    faits = {"signal": 0, "ledger": 0, "saute": 0, "indecidable": 0, "sans_score": 0}
+    faits = {"signal": 0, "ledger": 0, "indecidable": 0, "sans_score": 0,
+             "sans_date": 0, "autre_date": 0}
 
     # ── 1. Signaux encore présents ────────────────────────────────────
     sigs = (sb.table("signals").select("*").eq("status", args.statut).execute()).data or []
     for sig in sigs:
-        sc = scores.get(sig["match"])
+        sc, motif = _score_du_jour(scores, sig["match"], sig.get("match_time"))
         if not sc:
-            faits["sans_score"] += 1
+            faits[motif] += 1
+            if motif == "autre_date":
+                print(f"  ⚠ signal {sig['id']} | {sig['match'][:48]} : date du fichier "
+                      f"≠ coup d'envoi {str(sig.get('match_time'))[:10]} — sauté")
             continue
         out = _issue(sig["match"], sig.get("sport"), sig.get("market_key"),
                      sig.get("selection_name"), sc)
@@ -128,12 +142,17 @@ def main(argv=None) -> int:
 
     # ── 2. Lignes de ledger orphelines ────────────────────────────────
     led = (sb.table("ai_learning_ledger").select(
-        "id,match,sport,market_type,selection,outcome")
-        .eq("outcome", "expired").execute()).data or []
+        "id,signal_id,match,sport,market_type,selection,outcome")
+        .in_("outcome", list(ETATS_SANS_SCORE)).execute()).data or []
+    heures = coups_d_envoi(sb, [r.get("signal_id") for r in led
+                                if r.get("match") in scores])
     for row in led:
-        sc = scores.get(row["match"])
+        sc, motif = _score_du_jour(scores, row["match"], heures.get(row.get("signal_id")))
         if not sc:
-            faits["sans_score"] += 1
+            faits[motif] += 1
+            if motif == "autre_date":
+                print(f"  ⚠ ledger {str(row['id'])[:8]} | {row['match'][:48]} : date du "
+                      f"fichier ≠ coup d'envoi — sauté")
             continue
         out = _issue(row["match"], row.get("sport"), row.get("market_type"),
                      row.get("selection"), sc)
@@ -153,7 +172,8 @@ def main(argv=None) -> int:
 
     mode = "ÉCRIT" if args.write else "SIMULATION"
     print(f"\n[{mode}] signaux réglés {faits['signal']} | lignes ledger {faits['ledger']} | "
-          f"sans score {faits['sans_score']} | marché indécidable {faits['indecidable']}")
+          f"sans score {faits['sans_score']} | marché indécidable {faits['indecidable']} | "
+          f"sans date {faits['sans_date']} | autre date {faits['autre_date']}")
     return 0
 
 

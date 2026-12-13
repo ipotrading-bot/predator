@@ -6,8 +6,10 @@ name: Predator Reports
 #   rapport → toutes les 2 h : ALERTES TECHNIQUES seulement (moteur muet,
 #             créneau standard non servi, base injoignable) — silence sinon
 #             (décision opérateur du 2026-10-29).
-#   hebdo   → lundi 07:00 UTC, après l'audit de 06:00 : classement des sports,
-#             calibration par bande, rapport de vérité (CLV, Brier, ROI, verdicts).
+#   hebdo   → cron du lundi 07:00 UTC (livré par GitHub avec des heures de
+#             retard ; ni run-name ni créneau du chien de garde : sans filet) :
+#             classement des sports, calibration par bande, rapport de vérité
+#             (CLV, Brier, ROI, verdicts).
 
 # ⚠️ LES CONDITIONS DE JOB N'UTILISENT PAS LE CONTEXTE `inputs` (2026-08-26).
 # La première version écrivait `inputs.report == 'rapport'`. Sur un événement

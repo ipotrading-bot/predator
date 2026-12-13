@@ -78,19 +78,26 @@ class FakeTable:
             return _Res(self.base.ledger[a:b + 1])
         if self.nom == "meta":
             return _Res([{"value": str(self.base.curseur)}])
+        if self.nom == "signals_archive":
+            return _Res(list(self.base.archive))
         return _Res([])
 
 
+# Coup d'envoi du signal des lignes de ledger, relu dans `signals_archive`.
+SIGNAL_ARCHIVE = {"id": 4242, "match_time": "2026-09-01T18:00:00+00:00"}
+
+
 class FakeDB:
-    def __init__(self, signaux=(), ledger=(), curseur=0):
+    def __init__(self, signaux=(), ledger=(), curseur=0, archive=(SIGNAL_ARCHIVE,)):
         self.signaux, self.ledger, self.curseur = list(signaux), list(ledger), curseur
+        self.archive = list(archive)
         self.updates, self.upserts, self.filtres = [], [], []
 
     def table(self, nom):
         return FakeTable(nom, self)
 
 
-LIGNE = {"id": "abc", "match": "Alpha FC vs Beta FC", "sport": "soccer",
+LIGNE = {"id": "abc", "signal_id": 4242, "match": "Alpha FC vs Beta FC", "sport": "soccer",
          "market_type": "h2h", "selection": "Alpha FC"}
 
 
@@ -130,7 +137,8 @@ class TestElleNeDevinePas:
         SETS — et rendait « marché indécidable » à chaque audit, parce
         qu'elle ne transmettait pas le décompte des JEUX que `settle_signal`
         transmet. 6-3 6-3 = 18 jeux : Over 21.5 perdu."""
-        ligne = {"id": "t1", "match": "Lanlana Tararudee vs Maria Camila Osorio Serrano",
+        ligne = {"id": "t1", "signal_id": 4242,
+                 "match": "Lanlana Tararudee vs Maria Camila Osorio Serrano",
                  "sport": "tennis", "market_type": "totals_over", "selection": "Over 21.5"}
         db = FakeDB(ledger=[ligne])
         with patch.object(relance_expires, "fetch_match_result",
@@ -142,7 +150,7 @@ class TestElleNeDevinePas:
 
     def test_un_total_de_tennis_sans_decompte_reste_expire(self):
         """Les sets ne sont pas des jeux : sans décompte, on ne devine pas."""
-        ligne = {"id": "t2", "match": "A vs B", "sport": "tennis",
+        ligne = {"id": "t2", "signal_id": 4242, "match": "A vs B", "sport": "tennis",
                  "market_type": "totals_over", "selection": "Over 21.5"}
         db = FakeDB(ledger=[ligne])
         with patch.object(relance_expires, "fetch_match_result",

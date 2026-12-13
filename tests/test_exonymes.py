@@ -67,9 +67,9 @@ class TestContratDeReglement:
     depuis toujours, exonyme ou pas : c'est ce contrat qui rattrape.)"""
 
     def _ev(self, home: str, away: str, hs: int, as_: int, ident: str):
-        return {"id": ident, "status": {"type": {"completed": True, "state": "post"}},
+        return {"id": ident, "status": {"type": {"completed": True, "state": "post", "name": "STATUS_FINAL"}},
                 "date": "2026-09-19T13:30Z",
-                "competitions": [{"id": ident, "status": {"type": {"completed": True, "state": "post"}},
+                "competitions": [{"id": ident, "status": {"type": {"completed": True, "state": "post", "name": "STATUS_FINAL"}},
                                   "competitors": [
                                       {"homeAway": "home", "score": str(hs), "team": {"displayName": home}},
                                       {"homeAway": "away", "score": str(as_), "team": {"displayName": away}}]}]}

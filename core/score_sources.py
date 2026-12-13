@@ -10,7 +10,8 @@ et un parseur de JSON approximatif pour une information qui existe en champ.
 Décision opérateur du 2026-09-02 : Groq et Tavily sont SUPPRIMÉS du pipeline,
 le settlement est déterministe de bout en bout.
 
-TROIS SOURCES, APRÈS api-sports (qui reste l'étage 1, dans core/settlement.py) :
+LES SOURCES, dans l'ordre de `fetch_score` (api-sports est retirée depuis le
+2026-09-03) :
 
   1. MLB statsapi (statsapi.mlb.com) — officiel, sans clé, une requête par
      journée pour tout le slate. Ne sert que le baseball MLB.
@@ -22,9 +23,11 @@ TROIS SOURCES, APRÈS api-sports (qui reste l'étage 1, dans core/settlement.py)
      sports ont un slug par compétition (`_ESPN_PATHS`). Décision opérateur :
      « pour les résultats chercher sources open, pas TheSportsDB » — ESPN
      passe AVANT TheSportsDB, qui reste en dernier recours. Statut TERMINÉ =
-     `status.type.completed` ET `state == "post"`. Les sports d'athlètes
-     (MMA, boxe, tennis) n'ont pas de score par équipe sur ce flux : absents
-     de la table, ils sautent cette voie.
+     `status.type.completed` ET `state == "post"` ET un nom de statut de
+     `_ESPN_TERMINES`. MMA et tennis sont réglés au drapeau `winner` ; la
+     boxe, absente de la table, saute cette voie.
+  1ter. LiveScore puis 365scores (football) — une journée par requête, voir
+     leurs sections plus bas.
   2. TheSportsDB — clé publique gratuite « 123 » (surchargée par
      THESPORTSDB_API_KEY pour un compte Patreon). ⚠️ La requête « tous les
      matchs du jour » (eventsday) est PLAFONNÉE À 3 ÉVÉNEMENTS en gratuit —
@@ -69,6 +72,7 @@ import urllib.request
 from datetime import datetime, timedelta
 
 from core import daily_quota, net
+from core.match_reel import coup_d_envoi
 from core.paim_engine import strict_team_match
 
 log = logging.getLogger("PREDATOR.score_sources")
@@ -132,8 +136,7 @@ EUROLEAGUE_PATH = "euroleague/E"
 # `soccer/all` couvre toutes les ligues de football en une requête ; les
 # autres sports n'ont pas d'agrégat et se listent par compétition (vérifiés
 # un à un le 2026-09-03 : chacun rend des événements terminés avec score).
-# Un sport absent saute la voie ESPN (MMA/boxe/tennis : athlètes, pas
-# d'équipes ni de score au sens de ce module).
+# Un sport absent saute la voie ESPN (la boxe).
 _ESPN_PATHS = {
     "soccer":                ["soccer/all"],
     "basketball":            ["basketball/nba", "basketball/wnba"],
@@ -168,8 +171,9 @@ _ESPN_USER_AGENT = os.environ.get(
     "ESPN_USER_AGENT", "predator-settlement/1.0 (+https://github.com/ipotrading-bot/predator)")
 _SOURCE_HEADERS = {"espn": {"User-Agent": _ESPN_USER_AGENT}}
 
-# Fenêtre de dates sans `match_date` (relance d'une ligne de ledger sans
-# date) : les N derniers jours. Court, sinon la paire unique exigée devient
+# Fenêtre de dates sans `match_date` : les N derniers jours. Aucun appelant
+# du règlement ne cherche plus sans date (la relance du ledger relit le coup
+# d'envoi et refuse sans lui) ; court, sinon la paire unique exigée devient
 # ambiguë dès qu'un même duo a rejoué.
 _ESPN_JOURS_SANS_DATE = 3
 
@@ -185,6 +189,10 @@ _TSDB_TEAMS_PER_SIDE = 2
 # Un statut ABSENT ne règle PAS (score possiblement en direct) — la ligne
 # repassera au prochain audit, et l'attente est le comportement correct.
 _TSDB_FINISHED = frozenset({"ft", "aet", "pen", "match finished", "finished", "final"})
+# Statuts « après prolongation / tirs au but » : le score publié n'est pas
+# celui des 90 minutes, seul que mesurent nos marchés de football. Refusés au
+# football (même règle qu'ESPN et LiveScore), gardés ailleurs.
+_TSDB_APRES_PROLONGATION = frozenset({"aet", "pen"})
 
 # Sport interne → libellé strSport de TheSportsDB. Un sport absent de cette
 # table passe la voie TSDB sans filtre de sport (l'appariement des deux noms
@@ -225,6 +233,25 @@ def reset_cache() -> None:
     _CACHE_S365.clear()
 
 
+# Compteur de RUN des requêtes de score, tenu au point de passage unique
+# `_get_json` : réponses obtenues / requêtes en échec (panne réseau, HTTP
+# refusé, JSON illisible OU budget journalier atteint). L'audit le lit pour
+# distinguer « les sources n'ont pas répondu » (stérile) de « elles ont
+# répondu, rien n'était réglable » (core/audit_engine.run).
+_REQUETES = {"reponses": 0, "echecs": 0}
+
+
+def requetes_du_run() -> dict:
+    """{"reponses": n, "echecs": n} depuis la dernière remise à zéro."""
+    return dict(_REQUETES)
+
+
+def remettre_requetes_a_zero() -> None:
+    """Remet le compteur de run à zéro (début d'audit, tests)."""
+    _REQUETES["reponses"] = 0
+    _REQUETES["echecs"] = 0
+
+
 def _get_json(url: str, bucket: str, budget: int, source: str | None = None) -> dict | None:
     """GET JSON avec budget partagé. None sur toute panne — jamais d'exception.
 
@@ -234,6 +261,7 @@ def _get_json(url: str, bucket: str, budget: int, source: str | None = None) -> 
     parade documentée si les runners GitHub se font refuser (leçon
     ESPN/SofaScore, INCIDENTS.md). Sans `source`, chemin direct inchangé."""
     if daily_quota.spent(bucket) >= budget:
+        _REQUETES["echecs"] += 1
         log.warning("score_sources[%s]: budget journalier atteint (%d) — requête sautée",
                     bucket, budget)
         return None
@@ -249,8 +277,11 @@ def _get_json(url: str, bucket: str, budget: int, source: str | None = None) -> 
             with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
                 body = resp.read()
         daily_quota.add(bucket, 1)
-        return json.loads(body.decode("utf-8", errors="replace"))
+        data = json.loads(body.decode("utf-8", errors="replace"))
+        _REQUETES["reponses"] += 1
+        return data
     except Exception as e:                                        # noqa: BLE001
+        _REQUETES["echecs"] += 1
         daily_quota.add(bucket, 1)
         log.warning("score_sources[%s]: %s — %s", bucket, url.split("?")[0], e)
         return None
@@ -296,39 +327,84 @@ def _mlb_du_jour(jour: str) -> list:
                     "home_score": home.get("score"),
                     "away_score": away.get("score"),
                     "final": st == "Final",
+                    # Coup d'envoi UTC : `date=` est le jour LOCAL américain,
+                    # seul `gameDate` rattache la ligne au match du signal.
+                    "date": g.get("gameDate") or "",
+                    "pk": g.get("gamePk"),
                 })
         _CACHE_MLB[jour] = rows
     return _CACHE_MLB[jour]
 
 
-def result_from_mlb(match_name: str, match_date: str) -> dict | None:
+# Écart maximal entre le coup d'envoi du signal et le `gameDate` de statsapi.
+# Le match suivant d'une série se joue ~un jour plus tard : il sort. Les deux
+# matchs d'un doubleheader restent dedans tous les deux : refus.
+_MLB_ECART_MAX_H = 12
+
+
+def _mlb_du_creneau(r: dict, match_date: str, match_time: str) -> bool:
+    """La ligne statsapi est-elle le match du signal ? Avec l'heure du signal :
+    à _MLB_ECART_MAX_H près. Sans elle : même jour UTC. `gameDate` absent ou
+    illisible : non."""
+    t = coup_d_envoi(r.get("date")) if r.get("date") else None
+    if t is None:
+        return False
+    ref = coup_d_envoi(match_time) if match_time else None
+    if ref is not None:
+        return abs((t - ref).total_seconds()) <= _MLB_ECART_MAX_H * 3600
+    return t.strftime("%Y-%m-%d") == match_date
+
+
+def result_from_mlb(match_name: str, match_date: str, match_time: str = "") -> dict | None:
     """Score final MLB depuis l'API officielle. Baseball seulement.
 
-    Même contrat qu'api-sports : deux noms appariés, candidat unique, et seul
-    `abstractGameState == "Final"` règle (statsapi publie les scores en live).
+    Deux noms appariés, match DATÉ au coup d'envoi du signal (`gameDate`,
+    `_mlb_du_creneau`), candidat unique, et seul `abstractGameState ==
+    "Final"` règle (statsapi publie les scores en live). Les trois jours
+    locaux de `_jours` sont lus EN ENTIER avant de décider : rendre au
+    premier jour qui porte un candidat réglait un pari sur le match de la
+    veille ou du lendemain de la même série.
+
+    Rend None si statsapi ne connaît pas le match (la chaîne continue), et
+    `{"completed": False}` s'il le connaît sans score final réglable (reporté,
+    en cours, doubleheader) : statsapi fait alors foi et `fetch_score`
+    s'arrête, sinon ESPN ou TheSportsDB régleraient sur un autre match de la
+    série.
     """
     parts = _split(match_name)
     if not parts or not match_date:
         return None
     home, away = parts
+    vus: dict = {}
     for jour in _jours(match_date):
-        rows = _mlb_du_jour(jour)
-        candidats = [r for r in rows
-                     if r["final"] and r["home_score"] is not None
-                     and r["away_score"] is not None
-                     and strict_team_match(home, r["home"])
-                     and strict_team_match(away, r["away"])]
-        if len(candidats) == 1:
-            r = candidats[0]
-            log.info("SETTLE mlb_statsapi | %s | %d-%d (0 appel IA)",
-                     match_name, int(r["home_score"]), int(r["away_score"]))
-            return {"home_score": int(r["home_score"]), "away_score": int(r["away_score"]),
-                    "completed": True, "source": "mlb_statsapi"}
-        if len(candidats) > 1:
-            log.info("SETTLE SKIP | %s — %d matchs MLB correspondent, on ne devine pas",
-                     match_name, len(candidats))
-            return None
-    return None
+        for r in _mlb_du_jour(jour):
+            # Un nom vide chez la source n'apparie rien.
+            if not (r["home"] and r["away"]):
+                continue
+            if not (strict_team_match(home, r["home"])
+                    and strict_team_match(away, r["away"])):
+                continue
+            if not _mlb_du_creneau(r, match_date, match_time):
+                continue
+            cle = r.get("pk") or id(r)
+            # Match suspendu puis repris : même gamePk sur deux jours, la
+            # ligne finale l'emporte.
+            if cle not in vus or r["final"]:
+                vus[cle] = r
+    if not vus:
+        return None
+    if len(vus) > 1:
+        log.info("SETTLE SKIP | %s — %d matchs MLB correspondent, on ne devine pas",
+                 match_name, len(vus))
+        return {"completed": False, "source": "mlb_statsapi"}
+    r = next(iter(vus.values()))
+    if not (r["final"] and r["home_score"] is not None and r["away_score"] is not None):
+        log.info("SETTLE SKIP | %s — match MLB connu, pas terminé", match_name)
+        return {"completed": False, "source": "mlb_statsapi"}
+    log.info("SETTLE mlb_statsapi | %s | %d-%d (0 appel IA)",
+             match_name, int(r["home_score"]), int(r["away_score"]))
+    return {"home_score": int(r["home_score"]), "away_score": int(r["away_score"]),
+            "completed": True, "source": "mlb_statsapi"}
 
 
 # ── 1bis. ESPN (scoreboard public, sans clé) ─────────────────────────
@@ -963,20 +1039,38 @@ def _espn_camp(competition: dict, camp: str) -> dict | None:
     return None
 
 
-def _espn_apres_prolongation(statut: dict) -> bool:
+def _espn_apres_prolongation(statut: dict, sport: str | None = None) -> bool:
     """Match de football conclu après prolongation ou aux tirs au but
     (`STATUS_FINAL_AET`, `STATUS_FINAL_PEN`) : ESPN n'en publie que le score
     FINAL, alors qu'un pari se règle à 90 minutes. Refusé ici, le match passe
     à l'étage suivant — LiveScore lit le score à 90 min depuis le 2026-09-24.
     Audit du 2026-09-24 : 5 FINAL_PEN en 5 jours dans soccer/all, et le
     correctif LiveScore était contourné dès qu'ESPN connaissait le match.
-    Les prolongations des sports US (`STATUS_FINAL_OT`) comptent pour le pari
-    et ne sont PAS concernées."""
+    Les prolongations des sports US comptent pour le pari et ne sont PAS
+    concernées — ESPN les rend d'ailleurs en `STATUS_FINAL` simple (relevé
+    du 2026-12-13 : 110 matchs NBA/NHL/NFL sur cinq dates, aucun `_OT`).
+    `STATUS_FINAL_OT` et `STATUS_FINAL_2OT` n'ont été vus que dans
+    `soccer/all` (3 matchs sur 1 028, football nord-américain à
+    prolongation) : pour le football, même refus que `_AET`."""
     nom = (statut.get("name") or "").upper()
-    return nom.endswith("_AET") or nom.endswith("_PEN")
+    if nom.endswith("_AET") or nom.endswith("_PEN"):
+        return True
+    return sport == "soccer" and nom.endswith("OT")
 
 
-def _espn_candidat(ev: dict, home: str, away: str) -> tuple[int, int, tuple | None] | None:
+# Statuts ESPN d'un match JOUÉ jusqu'au bout. `completed` + `post` ne suffit
+# pas : relevé le 2026-12-12 (atp/wta, nhl, nba, nfl, ufc, soccer/all, mlb),
+# `STATUS_RETIRED` (abandon, 45 matchs) et `STATUS_WALKOVER` (forfait, 20)
+# sont eux aussi `completed`/`post`, avec un vainqueur déclaré. Un abandon ou
+# un forfait ne se règle pas comme un match joué (LiveScore refuse déjà
+# « Ret. » et « W.O. »). Tout statut absent de cette liste attend.
+# `_FINAL_AET`/`_FINAL_PEN` sont refusés à part (`_espn_apres_prolongation`).
+_ESPN_TERMINES = frozenset({"STATUS_FINAL", "STATUS_FULL_TIME", "STATUS_FINAL_OT",
+                            "STATUS_FINAL_AET", "STATUS_FINAL_PEN"})
+
+
+def _espn_candidat(ev: dict, home: str, away: str,
+                   sport: str | None = None) -> tuple[int, int, tuple | None] | None:
     """(home_score, away_score, décompte) si UNE competition de l'événement est
     TERMINÉE et que ses deux compétiteurs s'apparient strictement aux deux noms
     du signal ; None sinon. Sans score chiffré (combat MMA, match de tennis),
@@ -991,7 +1085,9 @@ def _espn_candidat(ev: dict, home: str, away: str) -> tuple[int, int, tuple | No
         statut = (comp.get("status") or {}).get("type") or {}
         if not (statut.get("completed") and statut.get("state") == "post"):
             continue
-        if _espn_apres_prolongation(statut):
+        if (statut.get("name") or "").upper() not in _ESPN_TERMINES:
+            continue
+        if _espn_apres_prolongation(statut, sport):
             continue
         paire = _espn_paire(comp, home, away)
         if not paire:
@@ -1179,7 +1275,7 @@ def result_from_espn(match_name: str, sport: str, match_date: str) -> dict | Non
     source = "espn"
     for path in chemins:
         for ev in _espn_events(path, fenetre):
-            score = _espn_candidat(ev, home, away)
+            score = _espn_candidat(ev, home, away, sport)
             if score is not None:
                 # Clé = id de la competition appariée quand elle en a un (tennis :
                 # atp et wta rendent le même tournoi), sinon celui de l'événement.
@@ -1260,6 +1356,16 @@ _LS_URL = "https://prod-public-api.livescore.com/v1/api/app/date"
 # tennis/hockey admis par cette voie (`RÉGLABLE VIA LIVESCORE` au log) :
 # retirer le segment si moins de 80 % se règlent dans les 36 h, ou si un seul
 # règlement est trouvé FAUX. Gardien : tests/test_livescore_tennis_hockey.py.
+# REVUE DU 2026-12-10, faite le 2026-12-12 (« à relever le » n'était pas lu
+# par `ops.py revues`) — LE SEGMENT RESTE. Ledger du 11-10 au 12-12, tennis
+# hors tableaux ATP/WTA (Challengers, WTA 125) : 11 signaux (10 recommandés,
+# 1 fantôme), 10 réglés, tous entre 4 et 7 h après l'heure affichée (91 % ≥
+# 80 %) ; 1 clos sans score (signal 13283, King–Dean à San Salvador, match
+# reporté). Exactitude : 3 règlements contrôlés contre la presse ou un
+# tableau public (14027 Kartal–Minnen, 13379 Alcala Gurri–Villanueva, 14214
+# Pigossi–Oz), 3 justes ; les 7 autres ne sont PAS contrôlés. Recommandés
+# 6-4. Hockey hors NHL : AUCUN signal en un mois — cette moitié du segment
+# n'a rien produit. Prochaine revue le 2027-03-10, même critère.
 _LS_SPORTS = {"soccer": "soccer", "tennis": "tennis", "hockey": "hockey"}
 # Statuts TERMINÉS retenus. « FT » règle sur `Tr1`/`Tr2` ; « AP »/« AET »
 # seulement sur `Tr1OR`/`Tr2OR` — voir l'alerte ci-dessus.
@@ -1576,6 +1682,16 @@ def _journal_alias(match_name: str, home: str, away: str,
 # en WARNING à chaque audit — NON MESURÉ à l'entrée : la sonde vient d'un
 # Codespace). ⚠️ CGU : API non documentée, même zone grise que LiveScore ;
 # les scores servent au règlement interne, jamais republiés.
+# REVUE DU 2026-12-13, faite le 2026-12-13 — L'ÉTAGE RESTE. Lu dans les logs
+# des 253 audits du 2026-11-13 au 2026-12-13 : 7 règlements « SETTLE
+# 365scores | », tous du 13 au 15/11 (le rattrapage des lignes d'août),
+# AUCUN depuis le 16/11 ; aucune issue contredite relevée ; les runners le
+# joignent (40 audits sur 253 portent un délai dépassé, 16 %, pas « à chaque
+# audit »). Aucun des trois critères de retrait n'est donc rempli, mais
+# l'étage n'a rien réglé de neuf en quatre semaines : ESPN et LiveScore
+# couvrent ce que le pipeline émet aujourd'hui.
+# Prochaine revue le 2027-03-13, même critère compté depuis le 2026-12-13 :
+# zéro règlement sur la période = l'étage sort.
 # Gardien : tests/test_scores365.py.
 _S365_URL = "https://webws.365scores.com/web/games/allscores/"
 _S365_SPORTS = {"soccer": 1}
@@ -1691,25 +1807,31 @@ def _tsdb_last_events(team_id: str) -> list:
     return _CACHE_TSDB_EVENTS[team_id]
 
 
-def _tsdb_event_ok(ev: dict, home: str, away: str, jours: list[str]) -> bool:
+def _tsdb_event_ok(ev: dict, home: str, away: str, jours: list[str],
+                   sport: str = "") -> bool:
     if ev.get("intHomeScore") is None or ev.get("intAwayScore") is None:
         return False
     statut = (ev.get("strStatus") or "").strip().lower()
     if statut not in _TSDB_FINISHED:
         return False                       # absent ou en direct : on attend
+    if (sport or "").lower() == "soccer" and statut in _TSDB_APRES_PROLONGATION:
+        return False
     if jours and (ev.get("dateEvent") or "") not in jours:
         return False
-    return (strict_team_match(home, ev.get("strHomeTeam") or "")
-            and strict_team_match(away, ev.get("strAwayTeam") or ""))
+    nom_dom, nom_ext = ev.get("strHomeTeam") or "", ev.get("strAwayTeam") or ""
+    # Un nom vide n'apparie rien.
+    if not (nom_dom.strip() and nom_ext.strip()):
+        return False
+    return strict_team_match(home, nom_dom) and strict_team_match(away, nom_ext)
 
 
 def result_from_thesportsdb(match_name: str, sport: str, match_date: str) -> dict | None:
     """Score final via TheSportsDB, résolu PAR ÉQUIPE (searchteams → eventslast).
 
-    Sans date (relance d'une ligne de ledger orpheline), l'appariement des
-    deux noms reste exigé et le candidat unique aussi : deux confrontations
-    de la même paire dans les derniers résultats rendus → REFUS. (La clé
-    gratuite ne rend qu'UN résultat par équipe — voir l'en-tête du module.)
+    Sans date, l'appariement des deux noms reste exigé et le candidat unique
+    aussi, mais la clé gratuite ne rend qu'UN résultat par équipe (voir
+    l'en-tête du module) : une revanche récente passerait. Le règlement
+    passe donc toujours une date.
     """
     parts = _split(match_name)
     if not parts:
@@ -1722,7 +1844,7 @@ def result_from_thesportsdb(match_name: str, sport: str, match_date: str) -> dic
     for side_name in (home, away):
         for tid in _tsdb_teams(side_name, sport_label):
             for ev in _tsdb_last_events(tid):
-                if not _tsdb_event_ok(ev, home, away, jours):
+                if not _tsdb_event_ok(ev, home, away, jours, sport):
                     continue
                 vus[str(ev.get("idEvent") or f"{tid}|{ev.get('dateEvent')}")] = ev
         if vus:
@@ -1754,11 +1876,14 @@ def tsdb_budget_restant() -> int:
 
 
 def fetch_score(match_name: str, sport: str, match_date: str = "",
-                tsdb_ok: bool = True) -> dict | None:
-    """Score final par la chaîne déterministe (après api-sports, étage 1 dans
-    core/settlement.py). Rend {"home_score", "away_score", "completed": True,
-    "source"} ou None — et None veut dire « pas trouvé AUJOURD'HUI », jamais
-    un état terminal : la ligne repassera.
+                tsdb_ok: bool = True, match_time: str = "") -> dict | None:
+    """Score final par la chaîne déterministe (MLB statsapi, ESPN, LiveScore,
+    365scores, TheSportsDB). Rend {"home_score", "away_score", "completed":
+    True, "source"} ou None — et None veut dire « pas trouvé AUJOURD'HUI »,
+    jamais un état terminal : la ligne repassera.
+
+    `match_time` (coup d'envoi ISO du signal) date le match chez MLB
+    statsapi ; sans lui, le jour `match_date` en tient lieu.
 
     `tsdb_ok=False` coupe le DERNIER étage, TheSportsDB, dont le budget est
     journalier et étroit (150). MLB statsapi, ESPN et LiveScore, eux, restent
@@ -1778,9 +1903,10 @@ def fetch_score(match_name: str, sport: str, match_date: str = "",
     payante : source structurée, une journée par requête, placée APRÈS
     LiveScore et avant TheSportsDB pour la même raison que lui."""
     if (sport or "").lower() == "baseball":
-        r = result_from_mlb(match_name, match_date)
+        r = result_from_mlb(match_name, match_date, match_time)
         if r:
-            return r
+            # statsapi connaît le match : il fait foi, réglé ou pas.
+            return r if r.get("completed") else None
     r = result_from_espn(match_name, sport, match_date)
     if r:
         return r

@@ -69,7 +69,7 @@ def _m(league=LIGUE, match=NOM):
 
 def _espn(home, away, hs, as_, eid="e1"):
     return {"id": eid, "date": "2026-09-08T19:00Z", "competitions": [{
-        "id": eid, "status": {"type": {"completed": True, "state": "post"}},
+        "id": eid, "status": {"type": {"completed": True, "state": "post", "name": "STATUS_FINAL"}},
         "competitors": [{"homeAway": "home", "score": str(hs), "team": {"displayName": home}},
                         {"homeAway": "away", "score": str(as_), "team": {"displayName": away}}]}]}
 

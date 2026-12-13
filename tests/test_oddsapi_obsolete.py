@@ -52,7 +52,6 @@ def scan_env(monkeypatch):
     monkeypatch.setattr(eng, "_load_segment_thresholds", lambda _sb: {})
     monkeypatch.setattr(eng, "_load_edge_ceilings", lambda _sb: {})
     monkeypatch.setattr(eng, "_load_odds_ceilings", lambda _sb: {})
-    monkeypatch.setattr(eng, "_load_sport_ranking", lambda _sb: [])
     monkeypatch.setattr(eng.time, "sleep", lambda _s: None)
     monkeypatch.setattr(eng._risk_manager, "check_circuit_breaker", lambda _sb: False)
     monkeypatch.setattr(eng, "_telegram", lambda t: telegrams.append(t))

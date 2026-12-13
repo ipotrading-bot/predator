@@ -156,7 +156,10 @@ class TestLArborescenceDecritDesFichiersQuiExistent:
         bloc = "\n".join(b for b in blocs if "├──" in b or "└──" in b)
         assert bloc, "aucune arborescence trouvée dans le README"
         manquants = []
-        for nom in re.findall(r"([A-Za-z0-9_]+\.(?:py|json|txt|js))", bloc):
+        # Tirets et points admis dans le nom (`requirements-dev.txt`,
+        # `react-18.3.1.production.min.js`) : sans eux, la regex ne lisait
+        # que la fin du nom (`dev.txt`) et le test refusait un fichier réel.
+        for nom in re.findall(r"([A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:py|json|txt|js|sh|md))", bloc):
             if not list(_RACINE.rglob(nom)):
                 manquants.append(nom)
         assert not manquants, f"cités dans l'arborescence mais absents : {sorted(set(manquants))}"
@@ -310,3 +313,227 @@ class TestLesCadencesDocumenteesSuiventLesWorkflows:
         assert annoncees == attendues, (
             f"docs/systeme_de_scan.md annonce {sorted(annoncees)}, le cron dit "
             f"{sorted(attendues)} ({standard[0]}).")
+
+
+# ── 2026-12-13 : les documents relus contre le code ───────────────────────
+#
+# Relecture du 2026-12-12 : le README annonçait 5 pages pour 6, une table de
+# routes sans `/wiz`, un audit « toutes les 6 h » pour 3, une table de Kelly
+# fausse sur ses 8 lignes, trois sources de scores sur cinq ; AUDIT.md citait
+# 13 gardiens disparus et 45 renvois `…::` décalés vers le mauvais fichier ;
+# 4 ancres sur 7 du sommaire d'INCIDENTS.md ne menaient nulle part. Chaque
+# test ci-dessous compare une copie à SA source (règle n°6).
+
+_AUDIT = _RACINE / "AUDIT.md"
+_API = _RACINE / "api" / "index.py"
+_EXEMPLE_ENV = _RACINE / ".env.example"
+
+
+def _routes_du_code() -> dict[str, tuple[str, bool]]:
+    """{chemin: (méthode, rend_un_gabarit)} lu sur les `@app.route` d'api/index.py."""
+    texte = _texte(_API)
+    blocs = re.split(r"(?m)^@app\.route\(", texte)[1:]
+    routes = {}
+    for bloc in blocs:
+        m = re.match(r"\"([^\"]+)\"(?:,\s*methods=\[([^\]]*)\])?\)", bloc)
+        assert m, f"@app.route illisible : {bloc[:60]!r}"
+        # Corps = les lignes indentées qui suivent le `def` décoré, jusqu'à
+        # la première ligne de niveau module.
+        lignes = bloc.split("\n")
+        debut = next(k for k, ligne in enumerate(lignes) if ligne.startswith("def "))
+        corps_lignes = []
+        for ligne in lignes[debut + 1:]:
+            if ligne and not ligne[0].isspace():
+                break
+            corps_lignes.append(ligne)
+        corps = "\n".join(corps_lignes)
+        methode = "POST" if m.group(2) and "POST" in m.group(2) else "GET"
+        routes[m.group(1)] = (methode, "render_template(" in corps)
+    assert routes, "plus aucun @app.route dans api/index.py"
+    return routes
+
+
+_NOMBRES = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5,
+            "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10}
+
+
+class TestLeReadmeSuitLeCode:
+    def test_le_nombre_de_pages_annonce_est_celui_des_routes(self):
+        """Une page = une route qui rend un gabarit. « 5 pages » est resté
+        écrit quatre fois après l'arrivée de /wiz."""
+        pages = sum(1 for _m, gabarit in _routes_du_code().values() if gabarit)
+        annonces = set()
+        for mot in re.findall(r"\b(\d+|" + "|".join(_NOMBRES) + r")\s+pages\b",
+                              _texte(_README), re.I):
+            annonces.add(int(mot) if mot.isdigit() else _NOMBRES[mot.lower()])
+        faux = annonces - {pages}
+        assert not faux, f"le README annonce {sorted(faux)} pages, api/index.py en sert {pages}"
+
+    def test_les_tables_de_routes_sont_celles_du_code(self):
+        """Les tables « Pages » et « API » du README contre les `@app.route` :
+        même ensemble de chemins, même méthode."""
+        texte = _texte(_README)
+        section = texte.split("## 📡 API Endpoints", 1)[1].split("\n## ", 1)[0]
+        documentees = {chemin: methode for chemin, methode in
+                       re.findall(r"(?m)^\|\s*`(/[^`]*)`\s*\|\s*(GET|POST)\s*\|", section)}
+        reelles = {chemin: m for chemin, (m, _g) in _routes_du_code().items()}
+        assert documentees == reelles, (
+            f"tables de routes du README ≠ api/index.py.\n"
+            f"  absentes du README : {sorted(set(reelles) - set(documentees))}\n"
+            f"  inexistantes       : {sorted(set(documentees) - set(reelles))}\n"
+            f"  méthode fausse     : {sorted(c for c in set(reelles) & set(documentees) if reelles[c] != documentees[c])}")
+
+    def test_la_cadence_de_laudit_est_celle_de_la_constante(self):
+        """« cron de audit.yml (toutes les 6 h) » est resté écrit des mois après
+        le passage à 3 h. La constante est la source ; le cron lui est comparé
+        par tests/test_audit_cadence.py."""
+        from core.constants import AUDIT_INTERVAL_H
+        annonces = [int(n) for ligne in _texte(_README).splitlines() if "audit" in ligne.lower()
+                    for n in re.findall(r"toutes les (\d+) h\b", ligne)]
+        assert annonces, "le README ne dit plus à quelle cadence tourne l'audit"
+        assert set(annonces) == {AUDIT_INTERVAL_H}, (
+            f"le README annonce l'audit toutes les {sorted(set(annonces))} h, "
+            f"AUDIT_INTERVAL_H vaut {AUDIT_INTERVAL_H}")
+
+    def test_la_chaine_des_scores_est_celle_de_fetch_score(self):
+        """L'ordre des étages de règlement est celui des appels de
+        `score_sources.fetch_score`, lu dans le source."""
+        source = _texte(_RACINE / "core" / "score_sources.py")
+        corps = source.split("\ndef fetch_score(", 1)[1].split("\ndef ", 1)[0]
+        etages = re.findall(r"result_from_(\w+)\(", corps)
+        libelles = {"mlb": "MLB statsapi", "espn": "ESPN", "livescore": "LiveScore",
+                    "365scores": "365scores", "thesportsdb": "TheSportsDB"}
+        inconnus = [e for e in etages if e not in libelles]
+        assert not inconnus, f"étage de règlement sans libellé dans ce test : {inconnus}"
+        attendu = [libelles[e] for e in dict.fromkeys(etages)]
+        ligne = next((l for l in _texte(_README).splitlines()
+                      if "MLB statsapi →" in l), None)
+        assert ligne, "le README ne décrit plus la chaîne « MLB statsapi → … »"
+        annonce = [x.strip(" .`") for x in ligne.split("→")]
+        annonce[0] = annonce[0].rsplit(":", 1)[-1].strip(" .`")
+        assert annonce == attendu, f"README : {annonce} ; fetch_score : {attendu}"
+
+    def test_la_table_de_kelly_nest_pas_recopiee(self):
+        """La table de fractions recopiée a divergé sur ses 8 lignes. La
+        source est `KELLY_FRACTION` ; le README y renvoie sans la recopier."""
+        from core.constants import KELLY_FRACTION
+        recopiees = [l for l in _texte(_README).splitlines() if l.startswith("|")
+                     and re.search(r"\|\s*0\.\d+\s*\|", l)
+                     and any(re.search(rf"\b{re.escape(s)}\b", l) for s in KELLY_FRACTION)]
+        assert not recopiees, f"fractions de Kelly recopiées dans le README : {recopiees}"
+        assert "KELLY_FRACTION" in _texte(_README)
+
+
+class TestAuditMdCiteDesGardiensQuiExistent:
+    @staticmethod
+    def _defini(texte: str, nom: str) -> bool:
+        if nom.endswith("…"):
+            motif = rf"^\s*(?:class|def)\s+{re.escape(nom[:-1])}\w*"
+        else:
+            motif = rf"^\s*(?:class|def)\s+{re.escape(nom)}\b"
+        return re.search(motif, texte, re.M) is not None
+
+    def test_chaque_renvoi_tests_existe(self):
+        """`tests/x.py::Nom` : le fichier existe et chaque nom y est défini.
+        13 gardiens cités n'existaient plus le 2026-12-12."""
+        renvois = re.findall(r"`tests/(\w+\.py)((?:::[\w…]+)*)`", _texte(_AUDIT))
+        assert renvois, "AUDIT.md ne cite plus aucun gardien"
+        absents = []
+        for fichier, chaine in renvois:
+            chemin = _RACINE / "tests" / fichier
+            if not chemin.exists():
+                absents.append(f"tests/{fichier}")
+                continue
+            texte = chemin.read_text(encoding="utf-8")
+            for nom in [n for n in chaine.split("::") if n and n != "…"]:
+                if not self._defini(texte, nom):
+                    absents.append(f"tests/{fichier}::{nom}")
+        assert not absents, f"AUDIT.md cite des gardiens absents : {sorted(set(absents))}"
+
+    def test_aucun_renvoi_implicite(self):
+        """`…::test_x` voulait dire « même fichier que la ligne du dessus » :
+        chaque ligne insérée depuis a déplacé ce fichier, 45 renvois
+        pointaient le mauvais. Chemin complet sur chaque renvoi."""
+        implicites = re.findall(r"`(?:…)?::[\w…]+[^`]*`", _texte(_AUDIT))
+        assert not implicites, f"renvois sans chemin dans AUDIT.md : {implicites[:5]}"
+
+
+class TestLeSommaireDIncidentsMeneQuelquePart:
+    @staticmethod
+    def _ancre_github(titre: str) -> str:
+        """Règle de GitHub : minuscules, ponctuation retirée (lettres
+        accentuées gardées), chaque espace → un tiret, sans fusion."""
+        t = re.sub(r"[^\w\- ]", "", titre.strip().lower())
+        return t.replace(" ", "-")
+
+    def test_chaque_ancre_du_sommaire_vise_une_section(self):
+        texte = _texte(_INCIDENTS)
+        ancres_reelles = {self._ancre_github(t) for t in re.findall(r"(?m)^## (.+)$", texte)}
+        sommaire = texte.split("## Sommaire", 1)[1].split("\n## ", 1)[0]
+        citees = re.findall(r"\]\(#([^)]+)\)", sommaire)
+        assert citees, "le sommaire d'INCIDENTS.md n'a plus de liens"
+        mortes = [a for a in citees if a not in ancres_reelles]
+        assert not mortes, f"ancres mortes dans le sommaire d'INCIDENTS.md : {mortes}"
+
+
+class TestLaDocVercelSuitCiYml:
+    def test_les_chemins_qui_deploient_sont_ceux_de_ci_yml(self):
+        ci = _texte(_RACINE / ".github" / "workflows" / "ci.yml")
+        bloc = ci.split("&chemins_testes", 1)[1].split("pull_request:", 1)[0]
+        chemins = re.findall(r"^\s*-\s*'([^']+)'", bloc, re.M)
+        assert chemins, "ci.yml n'a plus de liste `chemins_testes`"
+        doc = _texte(_RACINE / "docs" / "vercel_environnement_production.md")
+        manquants = [c for c in chemins if f"`{c}`" not in doc]
+        assert not manquants, (
+            f"docs/vercel_environnement_production.md ne cite pas les chemins {manquants} "
+            "qui déclenchent ci.yml (donc le déploiement)")
+
+
+class TestLExempleDEnvironnementSuitLeCode:
+    @staticmethod
+    def _code_hors_tests() -> str:
+        fichiers = [f for f in _RACINE.rglob("*.py")
+                    if "tests" not in f.relative_to(_RACINE).parts
+                    and not any(p.startswith(".") for p in f.relative_to(_RACINE).parts)]
+        return "\n".join(f.read_text(encoding="utf-8") for f in fichiers)
+
+    def test_toute_variable_proposee_est_lue_ou_marquee_unused(self):
+        """Une variable proposée en `NOM=` que rien ne lit fait configurer
+        une capacité qui n'existe pas (SYSTEM_ALERT_TTL_H, SILICONFLOW_API_KEY,
+        ODDS500_PROXY…). Les pierres tombales restent permises : mention
+        UNUSED dans le commentaire qui précède."""
+        code = self._code_hors_tests()
+        lignes = _texte(_EXEMPLE_ENV).splitlines()
+        mortes = []
+        for i, ligne in enumerate(lignes):
+            m = re.match(r"^([A-Z][A-Z0-9_]+)=", ligne)
+            if not m:
+                continue
+            nom = m.group(1)
+            if re.search(rf"[\"']{nom}[\"']", code):
+                continue
+            j, bloc = i - 1, []
+            while j >= 0 and lignes[j].strip() and (lignes[j].startswith("#")
+                                                    or re.match(r"^[A-Z][A-Z0-9_]+=", lignes[j])):
+                bloc.append(lignes[j])
+                j -= 1
+            if not any("UNUSED" in b for b in bloc):
+                mortes.append(nom)
+        assert not mortes, f".env.example propose des variables que rien ne lit : {mortes}"
+
+    def test_tout_credential_lu_est_documente(self):
+        """Sens inverse, DÉRIVÉ du code : tout nom de credential lu par
+        `os.environ` / `get_secret` (ou nommé par une constante `*_SECRET`,
+        `*_ENV`) apparaît dans le fichier d'exemple. BSD_API_KEY et le
+        couple CLOUDFLARE_* manquaient."""
+        code = self._code_hors_tests()
+        lus = set(re.findall(r"(?:os\.environ\.get|os\.getenv|os\.environ\[|get_secret)"
+                             r"\(\s*[\"']([A-Z][A-Z0-9_]+)[\"']", code))
+        lus |= set(re.findall(r"\b\w*(?:_SECRET|_ENV|_ENV_GLOBAL)\s*=\s*[\"']([A-Z][A-Z0-9_]+)[\"']",
+                              code))
+        credentials = {n for n in lus
+                       if re.search(r"(?:_KEY|_KEYS|_TOKEN|_PAT|_ACCOUNT_ID|_PROXY)$", n)}
+        assert credentials, "aucun credential trouvé dans le code — le test ne lit plus rien"
+        exemple = _texte(_EXEMPLE_ENV)
+        absents = sorted(n for n in credentials if not re.search(rf"\b{n}\b", exemple))
+        assert not absents, f".env.example ne documente pas : {absents}"

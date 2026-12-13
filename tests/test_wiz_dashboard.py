@@ -173,11 +173,14 @@ class TestLaLectureEstIsolee:
 
     def test_laffichage_ne_charge_pas_le_reglement(self):
         """Une pastille ne doit pas faire importer le moteur (donc le
-        règlement) à la fonction Vercel : `wiz_view` reste léger."""
+        règlement) à la fonction Vercel : `wiz_view` reste léger. Seule
+        exception : `core.paim_engine`, pour `resolve_selection_side` (le
+        camp d'un pari, règle du moteur) — déjà chargé par api/index.py via
+        core/match_reel.py, sans règlement."""
         arbre = ast.parse((RACINE / "core/wiz_view.py").read_text(encoding="utf-8"))
         modules = {n.module for n in ast.walk(arbre) if isinstance(n, ast.ImportFrom)} | \
                   {a.name for n in ast.walk(arbre) if isinstance(n, ast.Import) for a in n.names}
-        assert modules == {"__future__", "re", "core.perf_view"}
+        assert modules == {"__future__", "re", "core.perf_view", "core.paim_engine"}
         importes = {a.name for n in ast.walk(ast.parse(INDEX_PY)) if isinstance(n, ast.ImportFrom)
                     and n.module == "core" for a in n.names}
         assert "wiz_view" in importes and not importes & {"wiz_engine", "wiz_sources"}
@@ -264,24 +267,26 @@ class TestParCouleur:
 
 
 class TestLesLignes:
-    def test_le_coup_denvoi_le_plus_recent_dabord_et_un_plafond(self):
+    def test_le_coup_denvoi_le_plus_proche_dabord_et_un_plafond(self):
+        """La page ne liste que l'à-venir (2026-12-08) : le plus proche
+        d'abord, et le plafond garde les plus proches."""
         lignes = V.lignes([_avis(i, "jaune") for i in (3, 1, 2)], limite=2)
-        assert [l["signal_id"] for l in lignes] == [3, 2]
+        assert [l["signal_id"] for l in lignes] == [1, 2]
 
     def test_du_meilleur_au_pire_toujours_decroissant(self):
         """Demande opérateur du 2026-12-04 : vert, jaune, rouge, sans avis en
         dernier ; dans une couleur le score le plus haut d'abord, puis le
-        coup d'envoi le plus récent."""
+        coup d'envoi le plus proche."""
         avis = [_avis(1, "rouge", score=-3), _avis(2, None), _avis(3, "jaune", score=0),
                 _avis(4, "vert", score=2), _avis(5, "jaune", score=1), _avis(6, "vert", score=3),
                 _avis(7, "jaune", score=0), _avis(8, "rouge", score=-2), _avis(9, "bleu", score=9)]
-        assert [l["signal_id"] for l in V.lignes(avis)] == [6, 4, 5, 7, 3, 8, 1, 9, 2]
+        assert [l["signal_id"] for l in V.lignes(avis)] == [6, 4, 5, 3, 7, 8, 1, 2, 9]
 
     def test_le_plafond_coupe_par_date_jamais_par_couleur(self):
         """Trier par couleur PUIS couper sortirait les rouges de la page dès
         que les verts et les jaunes la remplissent."""
-        avis = [_avis(1, "vert"), _avis(2, "vert"), _avis(3, "rouge"), _avis(4, "jaune")]
-        assert [l["signal_id"] for l in V.lignes(avis, limite=2)] == [4, 3]
+        avis = [_avis(1, "rouge"), _avis(2, "jaune"), _avis(3, "vert"), _avis(4, "vert")]
+        assert [l["signal_id"] for l in V.lignes(avis, limite=2)] == [2, 1]
 
     @pytest.mark.parametrize("score", [None, "texte"])
     def test_un_score_illisible_ne_casse_pas_le_tri(self, score):

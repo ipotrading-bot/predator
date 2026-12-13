@@ -1,5 +1,10 @@
 # Refonte du périmètre — recentrage sports, efficacité quota 24h/24, boucle d'apprentissage
 
+> **RAPPORT DATÉ du 2026-08-22, non tenu à jour.** Il décrit au présent des
+> modes, crons, sources et fournisseurs supprimés depuis. État actuel :
+> `docs/systeme_de_scan.md` (scans et crons), `core/odds_api.py` (périmètre,
+> `LIGUES_RETIREES`, `LIGUES_SUSPENDUES`), `core/constants.py` (`KELLY_FRACTION`).
+
 **Date : 2026-08-22 · Commits : Phase 0 → Phase 4 sur `main` · Suite : 704 tests, 0 échec · pyflakes propre · hook dashboard OK**
 
 Règles tenues à chaque phase : aucun garde-fou modifié (MIN_EDGE/planchers appris, MAX_EDGE, SUSPECT_EDGE,

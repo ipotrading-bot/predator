@@ -52,12 +52,9 @@ Détail complet : `reports/refonte_scope_2026-08.md`. Ce qu'il faut savoir pour 
   automatically — they must be pasted into the Supabase SQL Editor by a human with
   DB access. Check `sql/` for the latest unapplied migration before assuming a
   column exists.
-- **`backfill_ledger.py`** (workflow: `.github/workflows/tools.yml`, input
-  `backfill_ledger`) is
-  `workflow_dispatch`-only, idempotent, one-shot. It re-populates
-  `ai_learning_ledger` from historical terminal-status `signals` rows. Needed after
-  any period where step 3's purge bug (or similar) silently dropped rows.
-- Both of the above require credentials/permissions this agent does not have by
+- `backfill_ledger.py` a été RETIRÉ le 2026-12-13 (il contournait `is_shadow`,
+  créait des jumeaux dans le ledger et ne paginait pas) : ne pas le recréer.
+- The above requires credentials/permissions this agent does not have by
   default in a fresh sandbox (no Supabase URL/key, and the sandbox's `GITHUB_TOKEN`
   is an app-installation token without `workflow` scope — `gh workflow run` and
   `gh api .../dispatches` both 403). Don't assume a prior session's access

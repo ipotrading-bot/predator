@@ -78,9 +78,9 @@ def _from_supabase(name: str) -> str | None:
         res = (sb.table(TABLE).select("value")
                .eq("key", name).limit(1).execute())
     except Exception as e:
-        # Table absente = migration v10_1 pas encore appliquée. C'est un
-        # état attendu, pas une panne : on le dit une fois, en debug.
-        log.debug("secret_store: lecture %s impossible (%s) — fallback env", name, e)
+        # La table existe (v10_1 appliquée) : un échec de lecture est une
+        # panne Supabase, et le repli sur l'env peut servir une clé périmée.
+        log.warning("secret_store: lecture %s impossible (%s) — fallback env", name, e)
         return None
     if not res.data:
         return None

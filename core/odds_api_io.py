@@ -22,10 +22,9 @@ soit exactement les trois marchés du moteur (h2h / spreads / totals).
 BUDGET — le point de conception
 -------------------------------
 Les cotes se demandent PAR ÉVÉNEMENT, mais `/v3/odds/multi` en accepte DIX
-par appel. Un scan coûte donc 1 requête de calendrier + ceil(N/10) requêtes
-de cotes : ~5 pour 40 matchs. À ~40 scans/jour cela fait ~200 requêtes,
-sous le plafond de 500. Le compteur partagé de core/daily_quota.py fait
-respecter ce plafond entre les runs — sans lui, une journée où Tier 1 est
+par appel. Un scan coûte donc 1 requête de calendrier par page + ceil(N/10)
+requêtes de cotes. Le compteur partagé de core/daily_quota.py fait
+respecter le plafond journalier (`DAILY_BUDGET` par compte) entre les runs — sans lui, une journée où Tier 1 est
 mort suffirait à le dépasser (voir la suspension du compte api-sports).
 
 LES BOOKS D'EXÉCUTION (2026-09-07, élargi le 2026-09-08)
@@ -81,6 +80,13 @@ CRITÈRE DE RETRAIT (règle 13) — à relever le 2026-10-27 : retirer
 (`SELECT count(*) FROM signals WHERE sport IN ('americanfootball',
 'college_football') AND created_at >= '2026-09-30'`), ou si ces deux sports
 sont sous leur point mort (Wilson, règle 7) sur 30 lignes réglées.
+REVUE DU 2026-10-27, faite le 2026-12-12 (46 jours de retard : « à relever
+le » n'était pas lu par `ops.py revues`) — `americanfootball` RESTE.
+Première branche : 23 signaux émis du 09-30 au 10-27 (16 NFL, 7 NCAA avant
+son retrait du 10-06). Seconde branche : NFL recommandés réglés depuis le
+09-30, 14-9 et 1 remboursé — 61 % [Wilson 41–78 %] pour un point mort vers
+53 % à la cote moyenne de 1,90 ; n=23, le seuil de 30 n'est pas atteint.
+À relire à 30 recommandés réglés.
 
 CGU : les cotes servent au CALCUL interne. Leur redistribution telle quelle
 est interdite — ne pas les republier brutes sur le dashboard public.
@@ -222,10 +228,14 @@ def cap_pour(sport: str) -> int:
 #      sert aucun book sharp, un match sans prix sharp ne produit pas d'edge.
 # Budget (règle 13) : au plus EVENTS_PAGES − 1 = 4 requêtes de plus par scan
 # standard, 8 scans → ≤ +32 req/j le samedi (~+8 en semaine, où le calendrier
-# tient en deux pages), soit ≤ ~340/400. Critère de retrait, à relever le
-# samedi 2026-10-17 : revenir à une page si la ligne de bilan dépasse 360/400
-# deux jours de suite, ou si « dont N avec prix d'exchange » reste à 0 sur
-# les scans de 09 h à 13 h des deux samedis.
+# tient en deux pages), soit ≤ ~340/400. Critère de retrait,
+# à relever le 2026-10-17 (samedi) : revenir à une page si la ligne de bilan
+# dépasse 360/400 deux jours de suite, ou si « dont N avec prix d'exchange »
+# reste à 0 sur les scans de 09 h à 13 h des deux samedis.
+# REVUE DU 2026-10-17, faite le 2026-10-22 — LES 5 PAGES RESTENT. Scans du 11
+# au 22/10 : 0 match de football payé sous T-150 min (120/120 le 10-03), 27 à
+# 120 matchs avec prix d'exchange par scan, pic 357/400 le vendredi 16/10
+# puis 325 — jamais au-dessus de 360 deux jours de suite.
 # Limite connue : un créneau de plus de 240 matchs à la MÊME seconde perd
 # son surplus (la page suivante repart une seconde plus tard).
 # FOOTBALL AMÉRICAIN, 2 pages (2026-10-08, décision opérateur « ajouter
@@ -240,6 +250,13 @@ def cap_pour(sport: str) -> int:
 # à relever le samedi 2026-10-24 : revenir à une page si la ligne de bilan
 # « en N page(s) » du football américain n'affiche jamais 2 les samedis 10,
 # 17 et 24/10, ou si la seconde page n'y ajoute aucun match NFL.
+# REVUE DU 2026-10-24, faite le 2026-12-12 (49 jours de retard : « à relever
+# le » n'était pas lu par `ops.py revues`) — LA SECONDE PAGE RESTE. Logs de
+# neuf scans standard des trois samedis (13 h, 16 h, 19 h) : « en 2 page(s) »
+# aux scans de 16 h des 17 et 24/10 (1 match NFL rendu chaque fois), « en
+# 1 page(s) » à 19 h (8 à 9 matchs). La première branche n'est pas atteinte.
+# La seconde ne se tranche pas au log : la ligne ne dit pas de QUELLE page
+# vient le match. Coût constaté : 1 requête, un scan par samedi.
 EVENTS_PAGES = {
     "soccer": int(os.environ.get("ODDS_API_IO_EVENTS_PAGES_SOCCER", "5")),
     "americanfootball": int(os.environ.get("ODDS_API_IO_EVENTS_PAGES_AMERICANFOOTBALL", "2")),
@@ -287,7 +304,7 @@ _calendrier: dict[str, list[dict]] = {}
 
 
 def evenement_io(match: dict) -> tuple[str, str] | None:
-    """(identifiant odds-api.io, sport odds-api.io) du MÊME match réel dans le
+    """(identifiant odds-api.io, clé de `SPORTS`) du MÊME match réel dans le
     calendrier listé par ce scan, ou None. Même appariement que la garde
     inter-sources (`core.match_reel.meme_match_reel` : sport, coup d'envoi,
     deux camps). Zéro ou PLUSIEURS candidats → None : on ne devine pas, un
@@ -488,7 +505,11 @@ def selected_bookmakers(key: str, *, force: bool = False) -> list[str]:
         if status == 200 and body is not None:
             break
         if status in _REFUS:
-            return []                 # compte refusé : `_request` le dira sur sa requête
+            # Compte refusé : écarté ICI, sinon `_request` prendrait ce refus
+            # pour une panne de lecture et abandonnerait sans essayer le
+            # compte suivant.
+            mark_dead(key, f"HTTP {status} sur bookmakers/selected")
+            return []
         body = None
         if essai + 1 < _SELECTED_ESSAIS:
             time.sleep(_SELECTED_PAUSE_S)
@@ -549,6 +570,13 @@ def _request(path: str, params_for, keys: list[str], sport: str) -> tuple[int, o
         key = vivants[0]
         num = keys.index(key) + 1
         params = params_for(key)
+        if key in _dead_keys:
+            # Refusé (401/403/429) par `bookmakers/selected` pendant
+            # `params_for` : même traitement qu'un refus sur la requête.
+            log.warning("odds-api.io[%s]: compte #%d écarté (%s) — requête rejouée sur le "
+                        "suivant (%d compte(s) vivant(s))",
+                        sport, num, _dead_keys[key], len(live_keys(keys)))
+            continue
         if params is None and not books_lus(key):
             # Panne de lecture, pas un compte vide : on ne l'écarte pas, le
             # sport suivant reposera la question.

@@ -1,22 +1,23 @@
 """
 core/audit_engine.py — PAIM v8.5 — Settlement + CLV Audit
-Runs every 6h via GitHub Actions (run_audit.py entry point).
+Tourne toutes les AUDIT_INTERVAL_H heures (core/constants.py) via GitHub
+Actions (point d'entrée run_audit.py).
 
 Pipeline for each signal whose match kicked off > SETTLEMENT_GRACE_H hours ago
 (or, for legacy rows with no match_time, scanned > AUDIT_LAG_H hours ago) with
 status='active':
-  1. Settlement pass — chaîne DÉTERMINISTE de scores (api-sports, MLB statsapi,
-     TheSportsDB — core/settlement.py + core/score_sources.py, ZÉRO appel IA
-     depuis le 2026-09-02) → status='settled', outcome = WIN | LOSS | PUSH | UNKNOWN
+  1. Settlement pass — chaîne DÉTERMINISTE de scores (MLB statsapi, ESPN,
+     LiveScore, 365scores, TheSportsDB — core/settlement.py +
+     core/score_sources.py, ZÉRO appel IA) → status='settled', outcome =
+     WIN | LOSS | PUSH ; une issue UNKNOWN n'est pas écrite, la ligne attend
   2. CLV pass — ONLY once the match is > EXPIRE_AFTER_H old. Before that, a
      failed settlement leaves the signal 'active' for the next run to retry;
      'closed'/'expired' are terminal and must never be spent on a signal we
      merely failed to look up.
      → status='closed' (une closing line RÉELLE a été capturée par les scans —
      colonne closing_pinnacle_price, sources oddsapi/exchange) ou 'expired'
-     (proxy prix d'origine). L'oracle web-search qui « estimait » une ligne de
-     clôture a été SUPPRIMÉ le 2026-09-02 avec Groq/Tavily : une cote générée
-     par un LLM n'est pas une observation (cf. l'ancien core/oracle.py).
+     (aucune clôture capturée, CLV laissé NUL). Aucune cote n'est estimée :
+     une cote générée par un LLM n'est pas une observation.
   3. CLV = (xbet_odd / closing_line − 1) × 100
   4. Learning Layer updates sport-specific MIN_EDGE thresholds.
 """
@@ -37,6 +38,7 @@ from core.closing_line import capture_from_exchange
 from core.constants import CLOSING_LINE_WINDOW_MIN
 from core.learning_layer import compute_and_save as _learn
 from core.run_contract import terminer as _terminer_run, verdict_de_fin
+from core.score_sources import remettre_requetes_a_zero, requetes_du_run
 from core.settlement import settle_signal
 
 load_dotenv()
@@ -85,8 +87,9 @@ if not _learn_log.handlers:
 AUDIT_LAG_H         = int(os.environ.get("AUDIT_LAG_H", 3))          # legacy fallback: scanned_at age, only used when match_time is missing
 SETTLEMENT_GRACE_H  = int(os.environ.get("SETTLEMENT_GRACE_H", 4))   # hours after match_time before we even attempt audit
 # Hours after match_time before a failed settlement is allowed to become the
-# TERMINAL 'expired'/'closed' status. Below this, a signal we could not settle
-# stays 'active' and the next 6h run retries it. MUST stay comfortably under
+# 'expired'/'closed' status (repris ensuite par core/relance_expires.py).
+# Below this, a signal we could not settle stays 'active' and the next audit
+# retries it. MUST stay comfortably under
 # run_engine.py's past-match purge window (48h) or a retried signal gets
 # deleted before it ever reaches the ledger.
 EXPIRE_AFTER_H      = int(os.environ.get("EXPIRE_AFTER_H", 36))
@@ -107,9 +110,6 @@ TSDB_RETRY_WINDOW_H = int(os.environ.get("TSDB_RETRY_WINDOW_H", 8))
 SETTLE_BUDGET = 25     # Max settlement lookups per audit run (score APIs)
 
 _AUDIT_COLS = {"closing_line", "clv_pct", "closed_at"}
-
-# Terminal statuses — Ledger reads all of these
-TERMINAL_STATUSES = ["settled", "closed", "expired"]
 
 
 def fetch_pending(sb) -> list[dict]:
@@ -269,14 +269,11 @@ def audit_one(sb, sig: dict, settle_calls: list, now: datetime) -> str:
             return "settled"
         log.info("No score yet for %s — falling back to CLV audit", match)
 
-    # A failed Pass 1 is NOT proof the score is unavailable. Historiquement
-    # c'était « on n'a pas PU chercher » (quotas Groq/Tavily morts — run
-    # 29854918520 : 6 signaux tamponnés 'expired' pour des scores publics) ;
-    # depuis la chaîne déterministe c'est le plus souvent « la source n'a pas
-    # ENCORE le score » (saisie en retard chez api-sports/TheSportsDB, statut
-    # non terminé). Même remède : only let a failure become terminal once the
+    # A failed Pass 1 is NOT proof the score is unavailable : le plus souvent
+    # « la source n'a pas ENCORE le score » (saisie en retard, statut non
+    # terminé, issue indécidable). Only let a failure become terminal once the
     # match is old enough that retrying is genuinely pointless. Before
-    # EXPIRE_AFTER_H, stay 'active' and let the next 6h run try again.
+    # EXPIRE_AFTER_H, stay 'active' and let the next audit try again.
     if not _past_expiry(sig, now):
         log.info("RETRY LATER | %s — settlement failed, signal left active", match)
         return "skipped"
@@ -325,19 +322,17 @@ def fetch_closing_line_candidates(sb) -> list[dict]:
     """
     Active signals whose match kicks off within the next
     CLOSING_LINE_WINDOW_MIN minutes — the genuine "closing line" window, as
-    opposed to this module's own Pass 2 CLV (fetched hours-to-days after
-    kickoff during the 6h audit, at best a proxy) or core/settlement.py's
-    entry-edge re-derivation (see sql/migrate_v9_5_learning_integrity.sql).
+    opposed to core/settlement.py's entry-edge re-derivation (see
+    sql/migrate_v9_5_learning_integrity.sql).
 
     Deliberately NOT filtered on `closing_pinnacle_price IS NULL`: a signal
     already carrying a price is still a candidate, so a later run — one
     closer to kickoff — can refine it. That refresh is what makes capture
     independent of GitHub's unreliable cron (see CLOSING_LINE_WINDOW_MIN).
-    Staleness is enforced per-signal in capture_closing_lines(), which is
-    also where the oracle budget is spent.
+    Staleness is enforced per-signal in capture_closing_lines().
 
     `match_time >= now` is load-bearing: once the match has started the
-    oracle would return a live/in-play price, which is not a closing line.
+    exchange shows a live/in-play price, which is not a closing line.
 
     Sauf au tennis (2026-10-22) : son heure affichée est un « pas avant », et
     un signal reste candidat jusqu'à la fenêtre de jumeau du tennis APRÈS
@@ -445,7 +440,7 @@ def count_missed_closing_lines(sb) -> int:
         return 0
 
 
-def capture_closing_lines(sb, budget: int | None = None) -> int:
+def capture_closing_lines(sb) -> int:
     """
     Capture la closing line des signaux à moins de CLOSING_LINE_WINDOW_MIN du
     coup d'envoi, depuis les prix d'EXCHANGE (Matchbook gratuit et illimité,
@@ -457,10 +452,8 @@ def capture_closing_lines(sb, budget: int | None = None) -> int:
     exchange existait déjà dans chaque scan (`core/closing_line.py::
     capture_from_exchange`, closing_source='exchange') ; ce job le rejoue hors
     scan pour les créneaux où le scheduler n'a pas livré de tick. Prix réels,
-    même côté, mêmes gardes (DNB exigé au football, refus sinon) — et
-    `budget` n'a plus d'objet (gardé pour compatibilité d'appel).
+    même côté, mêmes gardes (DNB exigé au football, refus sinon).
     """
-    del budget
     now = datetime.now(timezone.utc)
     # h2h, totals et spreads (2026-09-08) : l'échelle des exchanges porte la
     # ligne, core/closing_line._exchange_line_close la retrouve ou refuse.
@@ -485,8 +478,8 @@ def capture_closing_lines(sb, budget: int | None = None) -> int:
 
 
 def run_closing_lines():
-    """Entry point for run_closing_line.py — hourly job, independent of
-    the 6h settlement/CLV audit in run() below."""
+    """Entry point for run_closing_line.py — independent of the
+    settlement/CLV audit in run() below."""
     try:
         sb = get_db(write=True)
     except MissingCredentialsError as e:
@@ -542,8 +535,8 @@ def _signaler_audit_sterile(sb, counts: dict, total: int) -> None:
         return
     msg = (f"⚠️ *Audit stérile* — 0 signal réglé sur {total} éligibles "
            f"({counts.get('skipped', 0)} sautés).\n"
-           "Les chemins de score sont probablement indisponibles : api-sports "
-           "(clé/budget), MLB statsapi, TheSportsDB. Chercher « score_sources » "
+           "Les chemins de score sont probablement indisponibles : MLB statsapi, "
+           "ESPN, LiveScore, 365scores, TheSportsDB. Chercher « score_sources » "
            "et « budget journalier atteint » dans le log du job.")
     # Alerte de problème technique : journal ET Telegram (décision opérateur
     # du 2026-10-29), texte brut.
@@ -595,10 +588,11 @@ def _relancer_expires(sb) -> dict:
         # ligne de résumé n'apparaissait pas dans les logs Actions — une passe
         # qu'on ne voit pas travailler est une passe qu'on croit morte.
         log.info("RELANCE EXPIRÉS — %d signal(aux) et %d ligne(s) réglés | "
-                 "%d sans score | %d marché indécidable | %d sans TheSportsDB",
+                 "%d sans score | %d marché indécidable | %d sans TheSportsDB | "
+                 "%d sans date",
                  faits.get("signaux", 0), faits.get("ledger", 0),
                  faits.get("sans_score", 0), faits.get("indecidable", 0),
-                 faits.get("sans_tsdb", 0))
+                 faits.get("sans_tsdb", 0), faits.get("sans_date", 0))
         return faits
     except Exception as e:                                       # noqa: BLE001
         log.warning("Relance des expirés: %s", e)
@@ -643,6 +637,7 @@ def run():
         raise SystemExit(1)
 
     debut_audit = datetime.now(timezone.utc)
+    remettre_requetes_a_zero()
     pending = prioriser(fetch_pending(sb))
     fantomes = sum(1 for s in pending if s.get("is_shadow"))
     log.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
@@ -675,9 +670,20 @@ def run():
     now = datetime.now(timezone.utc)
     settle_budget = [SETTLE_BUDGET]
     counts = {"settled": 0, "closed": 0, "expired": 0, "skipped": 0}
+    lignes_en_erreur = 0
 
     for sig in pending:
-        status = audit_one(sb, sig, settle_budget, now)
+        # Une ligne malade (xbet_odd NULL, réponse de source mal formée) ne
+        # tue plus l'audit : sans ce garde, l'exception sautait la relance,
+        # l'apprentissage, Telegram et le contrat de fin, et la ligne restée
+        # `active` refaisait tomber chaque audit suivant.
+        try:
+            status = audit_one(sb, sig, settle_budget, now)
+        except Exception as e:                                   # noqa: BLE001
+            log.warning("AUDIT — signal %s (%s) sauté : %s: %s", sig.get("id"),
+                        sig.get("match"), type(e).__name__, e)
+            status = "skipped"
+            lignes_en_erreur += 1
         counts[status] = counts.get(status, 0) + 1
 
     log.info("Audit done: %d settled | %d closed | %d expired | %d skipped",
@@ -697,12 +703,10 @@ def run():
     log.info("Settlement: %d/%d lookups used",
              SETTLE_BUDGET - settle_budget[0], SETTLE_BUDGET)
 
-    # RELANCE DES EXPIRÉS — ICI et pas plus haut. `expired` était terminal :
-    # une ligne perdue faute d'avoir PU chercher (quota mort, historique
-    # api-sports fermé) ne repassait jamais devant un moteur de recherche.
-    # Ce lot la reprend, mais APRÈS le settlement frais : la réserve IA du
-    # settlement est tenue en négatif depuis le 2026-08-02 et un signal du
-    # jour vaut plus qu'un match d'il y a deux semaines.
+    # RELANCE DES EXPIRÉS — ICI et pas plus haut. Ce lot reprend les lignes
+    # `expired`/`closed` restées sans score, mais APRÈS le settlement frais :
+    # les budgets des sources sont partagés et un signal du jour vaut plus
+    # qu'un match d'il y a deux semaines.
     faits = _relancer_expires(sb) or {}
 
     # LE VERDICT DE STÉRILITÉ SE POSE ICI, après la relance : ses règlements
@@ -711,8 +715,21 @@ def run():
     # 21:44, elle est partie pour un signal que le même run venait de régler.
     regles_du_run = (counts["settled"] + faits.get("signaux", 0)
                      + faits.get("ledger", 0))
+    # « 0 réglé » n'est une PANNE que si les sources ont pu manquer. Seul cas
+    # exempté, et PROUVÉ : au moins une réponse obtenue, zéro requête en échec
+    # (réseau, HTTP, budget) et aucune ligne tombée en exception. Le
+    # 2026-12-03, six audits de suite sont sortis rouges, alerte Telegram
+    # comprise, sur deux recommandés que LiveScore et 365scores rendaient
+    # bien — mais en double ou sous un alias ambigu. Dans le doute, stérile.
+    requetes = requetes_du_run()
+    sources_ont_repondu = (requetes["reponses"] >= 1 and requetes["echecs"] == 0
+                           and lignes_en_erreur == 0)
     if regles_du_run:
         _effacer_marqueur_sterile(sb)
+    elif recommandes and sources_ont_repondu:
+        log.warning("0 réglé sur %d éligible(s) — les sources ont répondu (%d réponses, "
+                    "0 échec) : lignes non réglables par nom, pas une panne",
+                    recommandes, requetes["reponses"])
     elif recommandes:
         _signaler_audit_sterile(sb, counts, recommandes)
     else:
@@ -740,5 +757,6 @@ def run():
     # audit stérile doit quand même avoir tenté d'apprendre de ce qu'il a, et
     # sortir avant le priverait de ce tour-là.
     _terminer_run(verdict_de_fin(settlement_eligible=recommandes,
-                                 settlement_regles=regles_du_run),
+                                 settlement_regles=regles_du_run,
+                                 settlement_sources_ont_repondu=sources_ont_repondu),
                   contexte="audit")

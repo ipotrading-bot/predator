@@ -14,9 +14,6 @@ const Plus        = ({ size }) => <Icon size={size}><line x1="12" y1="5" x2="12"
 const Trash2       = ({ size }) => <Icon size={size}><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></Icon>;
 
 /* ---------------------------------------------------------------
-   TOKENS — palette "carnet de paris quantitatif"
---------------------------------------------------------------- */
-/* ---------------------------------------------------------------
    TOKENS — la charte de predator.css (variables CSS), pas une seconde
    palette : la page avait son propre fond, ses propres bordures et un or
    différent de celui des deux autres pages (harmonisation 2026-09-09).
@@ -29,14 +26,12 @@ const C = {
   borderSoft: "var(--bd)",
   text: "var(--t1)",
   muted: "var(--t2)",
-  faint: "var(--t2)",
   gold: "var(--gold)",
   goldSoft: "var(--gold-bd)",
   win: "var(--green)",
   loss: "var(--red)",
   voidC: "var(--t2)",
   partial: "var(--orange)",
-  accent: "var(--purple)",
 };
 
 const SANS = "var(--font)";
@@ -364,15 +359,20 @@ function dedupeBestPerMatch(list) {
   });
 }
 
-// Règles de l'auto-remplissage : fenêtre 12h à venir, cote > 1.80, exclut
-// réglé/annulé/expiré (déjà exclus par /api/signals qui ne renvoie que
-// status=active), trié par edge_pct desc puis cote desc, plafond 8 (Goliath).
-async function fetchQualifyingSignals() {
+// Signaux actifs (ceux du dashboard) : UNE lecture de /api/signals par
+// ouverture de page, filtrée deux fois (auto-remplissage, picker).
+async function fetchActiveSignals() {
   const res = await fetch("/api/signals");
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
   if (!Array.isArray(data)) throw new Error("unexpected /api/signals response");
+  return data;
+}
 
+// Règles de l'auto-remplissage : fenêtre 12h à venir, cote > 1.80, exclut
+// réglé/annulé/expiré (déjà exclus par /api/signals qui ne renvoie que
+// status=active), trié par edge_pct desc puis cote desc, plafond 8 (Goliath).
+function qualifyingSignals(data) {
   const now = Date.now();
   const windowEnd = now + 12 * 60 * 60 * 1000;
 
@@ -385,18 +385,6 @@ async function fetchQualifyingSignals() {
   });
 
   return dedupeBestPerMatch(qualifying).slice(0, 8);
-}
-
-// Signaux actifs bruts (ceux du dashboard), pour le picker manuel "Ajouter" —
-// pas de fenêtre 12h ni de plancher de cote ici : contrairement à
-// l'auto-remplissage, l'opérateur doit pouvoir composer son ticket avec
-// n'importe quel signal actif, pas seulement ceux qui qualifient pour l'auto-fill.
-async function fetchAllActiveSignals() {
-  const res = await fetch("/api/signals");
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
-  if (!Array.isArray(data)) throw new Error("unexpected /api/signals response");
-  return dedupeBestPerMatch(data);
 }
 
 /* ---------------------------------------------------------------
@@ -447,14 +435,20 @@ function SystemBetCalculator() {
     setSysM((m) => Math.min(Math.max(m, 1), Math.max(n, 1)));
   }, [n]);
 
-  // Auto-remplissage depuis les signaux PAIM actifs, au chargement de la page.
+  // Au chargement : une lecture des signaux actifs, qui sert l'auto-remplissage
+  // ET la liste du picker "Ajouter" (les vraies cotes du dashboard, pas une
+  // ligne vierge à coter au hasard). Le picker n'a ni fenêtre 12h ni plancher
+  // de cote : l'opérateur compose son ticket avec n'importe quel signal
+  // actif. En cas d'échec, le picker reste vide.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setSignalsStatus("loading");
       try {
-        const picked = await fetchQualifyingSignals();
+        const data = await fetchActiveSignals();
         if (cancelled) return;
+        setAvailableSignals(dedupeBestPerMatch(data));
+        const picked = qualifyingSignals(data);
         if (picked.length === 0) {
           setSignalsStatus("empty");
           return;
@@ -479,19 +473,6 @@ function SystemBetCalculator() {
     return () => { cancelled = true; };
   }, []);
 
-  // Liste des signaux actifs disponibles pour ajout manuel (picker "Ajouter") —
-  // les vraies cotes du dashboard, pas une ligne vierge à coter au hasard.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const all = await fetchAllActiveSignals();
-        if (!cancelled) setAvailableSignals(all);
-      } catch (e) { /* le picker affichera juste "aucun signal" */ }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
   // Système M/N : tous les paliers de M à N sont inclus d'office (comme betbuzz)
   const sortedFolds = useMemo(() => {
     const arr = [];
@@ -512,8 +493,7 @@ function SystemBetCalculator() {
       const combos = kCombinations(idx, k).map((indices) => {
         const sels = indices.map((i) => selections[i]);
         const R = comboReturnFactor(sels);
-        const maxR = comboMaxFactor(sels);
-        return { k, indices, R, maxR, bucket: bucketOf(R) };
+        return { k, indices, R, bucket: bucketOf(R) };
       });
       const count = combos.length;
       const mise = count * stake;
@@ -528,13 +508,12 @@ function SystemBetCalculator() {
     const totalMise = byFold.reduce((s, f) => s + f.mise, 0);
     const totalRetour = byFold.reduce((s, f) => s + f.retour, 0);
     const totalProfit = totalRetour - totalMise;
-    const maxRSystem = Math.max(1, ...byFold.flatMap((f) => f.combos.filter((c) => c.R > 1).map((c) => c.R)));
     // Retenue LIGNE PAR LIGNE gagnante (modèle du dépôt) : une combinaison
     // perdante ne vient pas alléger l'impôt d'une combinaison gagnante.
     let taxAmount = 0;
     for (const f of byFold) for (const c of f.combos) taxAmount += taxOfBet(c.R, stake, taxFrac);
     const totalNet = totalProfit - taxAmount;
-    return { byFold, totalLignes, totalMise, totalRetour, totalProfit, maxRSystem, taxAmount, totalNet };
+    return { byFold, totalLignes, totalMise, totalRetour, totalProfit, taxAmount, totalNet };
   }, [selections, sortedFolds, stake, taxFrac]);
 
   // Le franc CFA n'a pas de subdivision : en XOF, montants ENTIERS et
@@ -556,7 +535,7 @@ function SystemBetCalculator() {
   // scénarios reste générique ; simples et combiné y sont éteints.
   const sectionFlags = { sys: n > 0, simples: false, combo: false };
   const grand = {
-    mise: computed.totalMise, brut: computed.totalRetour, impot: computed.taxAmount, net: computed.totalNet,
+    mise: computed.totalMise, net: computed.totalNet,
     roi: computed.totalMise > 0 ? (computed.totalNet / computed.totalMise) * 100 : 0,
   };
 
@@ -629,7 +608,7 @@ function SystemBetCalculator() {
   const statusLine = {
     loading: "signaux…",
     error: "signaux indisponibles",
-    empty: "aucun signal ≥ 1.80 sous 12 h",
+    empty: "aucun signal > 1.80 sous 12 h",
   }[signalsStatus] || `${signalsStatus.split(":")[1]} signaux · 12 h · cote > 1.80`;
 
   const netColor = grand.net >= 0 ? C.win : C.loss;

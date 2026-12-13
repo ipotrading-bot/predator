@@ -2,9 +2,9 @@
 """Déploie le chien de garde des crons (scripts/cloudflare_watchdog_worker.js)
 sur Cloudflare Workers. Idempotent : rejouable à volonté.
 
-Pourquoi il existe : le relais (predator-relay) avait été déployé à la main et
-le piège du sous-domaine désactivé a coûté une soirée (voir INCIDENTS.md,
-« odds500 n'est pas en panne »). Ce script rend le déploiement reproductible.
+Pourquoi il existe : le relais (predator-relay, retiré depuis) avait été
+déployé à la main et le piège du sous-domaine désactivé a coûté une soirée.
+Ce script rend le déploiement reproductible.
 Le chien de garde n'a PAS besoin de sous-domaine : les crons Cloudflare
 s'exécutent sans URL publique — pas de piège workers.dev ici.
 

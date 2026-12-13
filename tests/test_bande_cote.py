@@ -137,17 +137,17 @@ class TestMesure:
 
 class TestContrat:
     def test_lecture_tronquee_signalee(self):
-        """Si la plus vieille ligne lue est réglée après le début de la fenêtre,
-        n n'est qu'un plancher — la section doit le dire."""
-        etat = wr.bande_cote(_jeu(3, 2))
-        assert etat["tronque"] is True
-        assert "plancher" in "\n".join(wr.format_bande_cote(etat))
-        vieille = [_ligne("WIN", odds=2.5, regle="2026-09-01T00:00:00+00:00")]
-        assert wr.bande_cote(_jeu(3, 2) + vieille)["tronque"] is False
+        """Lecture de l'époque incomplète (dite par l'appelant) : la section le
+        dit et ne conclut rien, même à n atteint."""
+        assert wr.bande_cote(_jeu(3, 2))["tronque"] is False
+        etat = wr.bande_cote(_jeu(148, 52), tronque=True)
+        rendu = "\n".join(wr.format_bande_cote(etat))
+        assert "tronquée" in rendu and "AUCUNE conclusion" in rendu
+        assert "CONFIRMÉE" not in rendu
 
     def test_main_mesure_sur_les_lignes_datees(self):
         src = inspect.getsource(wr.main)
-        assert src.index("_dater_par_signal(sb, ledger_rows)") < src.index("bande_cote(ledger_rows)")
+        assert src.index("_dater_par_signal(sb, ledger_rows)") < src.index("bande_cote(ledger_rows")
         assert "sharp_prob" in wr._LEAGUE_SELECT
 
     def test_la_section_sintegre_au_rapport(self):

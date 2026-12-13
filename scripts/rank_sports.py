@@ -13,21 +13,39 @@ donc elle pénalise automatiquement les petits échantillons — c'est exactemen
 le critère qu'on veut pour arbitrer une ressource rare. core/learning_layer.py
 la calcule déjà (`_sport_stats`), on la réutilise telle quelle.
 
+Lignes lues : toute l'époque (CALIBRATION_EPOCH, par pages), datées par
+SIGNAL, puis zone jouable, signal postérieur à l'époque et hors fantômes.
+La couche d'apprentissage garde, elle, les fantômes en zone : ce classement
+imprimé peut donc différer de `meta.sport_ranking`.
+
 Lancé par .github/workflows/reports.yml, job `hebdo` (pool `readonly` :
 clé anon, jamais SUPABASE_SERVICE_KEY).
 """
 import logging
-import os
 
 logging.basicConfig(level=logging.WARNING,
                     format="%(levelname)s | %(message)s")
 
 from core.constants import RETIRED_SPORTS  # noqa: E402
 from core.db import get_db                                    # noqa: E402
-from core.learning_layer import (SPORT_DEFAULTS, _LEDGER_SELECT,  # noqa: E402
-                                 _MIN_SAMPLES, _sport_stats)
+from core.learning_layer import (CALIBRATION_EPOCH, SPORT_DEFAULTS,  # noqa: E402
+                                 _LECTURE_MAX, _LEDGER_SELECT, _MIN_SAMPLES,
+                                 _PAGE_LEDGER, _dater_par_signal, _sport_stats,
+                                 lire_par_pages, playable_rows,
+                                 post_correction_rows)
 
-LIMIT = int(os.environ.get("RANK_LEDGER_LIMIT", "200"))
+
+def _lignes(sb, sport: str) -> list[dict]:
+    """Recommandés réglés du sport : époque entière, datés par signal, zone
+    jouable, signal post-époque, hors fantômes."""
+    lignes, complete = lire_par_pages(
+        lambda: (sb.table("ai_learning_ledger").select(_LEDGER_SELECT + ", is_shadow")
+                 .eq("sport", sport).gte("created_at", CALIBRATION_EPOCH)),
+        _LECTURE_MAX // _PAGE_LEDGER)
+    if not complete:
+        print(f"  ! {sport}: lecture TRONQUÉE à {len(lignes)} lignes", flush=True)
+    lignes = post_correction_rows(playable_rows(_dater_par_signal(sb, lignes)))
+    return [r for r in lignes if not r.get("is_shadow")]
 
 
 def _pct(v) -> str:
@@ -42,13 +60,7 @@ def main() -> int:
         if sport in RETIRED_SPORTS:   # jamais dans les vues (Mission 2)
             continue
         try:
-            res = (sb.table("ai_learning_ledger")
-                   .select(_LEDGER_SELECT)
-                   .eq("sport", sport)
-                   .order("created_at", desc=True)
-                   .limit(LIMIT)
-                   .execute())
-            rows_by_sport[sport] = res.data or []
+            rows_by_sport[sport] = _lignes(sb, sport)
         except Exception as e:
             print(f"  ! {sport}: lecture impossible — {e}", flush=True)
             rows_by_sport[sport] = []
@@ -65,7 +77,8 @@ def main() -> int:
                     key=lambda kv: (kv[1]["wilson_lower"] or 0.0), reverse=True)
 
     print(f"\n{'=' * 78}")
-    print(f"CLASSEMENT DES SPORTS — {LIMIT} dernières lignes de ledger par sport")
+    print(f"CLASSEMENT DES SPORTS — recommandés depuis le {CALIBRATION_EPOCH}, "
+          f"zone jouable")
     print(f"{'=' * 78}")
     print(f"{'#':<3} {'sport':<14} {'n':>4} {'réussite':>9} {'Wilson-':>9} "
           f"{'ROI':>8} {'seuil-eq':>9}  fiabilité")

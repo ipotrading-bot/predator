@@ -6,7 +6,7 @@ La définition opérationnelle de « s'approcher de la perfection » : CLV réel
   - CLV réel moyen (closing line capturée, clv_pct_real) ;
   - Brier score de sharp_prob contre l'issue réelle, avec sa référence ;
   - ROI post-taxe (mise pondérée Kelly, TAX_RATE de core/constants) ;
-  - taux de signaux SUSPECT_DATA (sur `signals`, fenêtre ~48h disponible) ;
+  - taux de signaux SUSPECT_DATA (sur les 1 000 plus récents de `signals`) ;
   - verdict promotion/rétrogradation (meta sport_verdict_*, posé par la
     couche d'apprentissage à chaque audit — jamais appliqué automatiquement).
 Lecture seule sur Supabase (clé anon), envoi Telegram si configuré.
@@ -37,11 +37,11 @@ from core.learning_layer import (BANDE_COTE_DECISION_LE, BANDE_COTE_DEPUIS,
                                  BANDE_COTE_MAX, BANDE_COTE_MIN, BANDE_COTE_N_REQUIS,
                                  FRONTIERE_DECISION_LE, FRONTIERE_N_REQUIS,
                                  FRONTIERE_SPORT, FRONTIERE_TESTEE_MINUTES,
-                                 SPORT_DEFAULTS, _LEDGER_SELECT, _PLAYABLE_MAX_MINUTES,
-                                 _PLAYABLE_MIN_MINUTES,
+                                 CALIBRATION_EPOCH, SPORT_DEFAULTS, _LEDGER_SELECT,
+                                 _PLAYABLE_MAX_MINUTES, _PLAYABLE_MIN_MINUTES,
                                  _clv_stats, _dater_par_signal, _sport_stats,
                                  lignes_du_perimetre, lire_motifs_exclus,
-                                 load_sport_verdicts, playable_rows,
+                                 lire_par_pages, load_sport_verdicts, playable_rows,
                                  post_correction_rows)
 from core.perf_view import libelles_regroupes
 from core.stats_utils import brier_reference, brier_score, p_breakeven, wilson_ci
@@ -51,6 +51,10 @@ log = logging.getLogger("WEEKLY")
 
 LIMIT = int(os.environ.get("WEEKLY_LEDGER_LIMIT", "200"))
 LEAGUE_LIMIT = int(os.environ.get("WEEKLY_LEAGUE_LIMIT", "1000"))   # toutes ligues confondues
+# Lecture de l'époque pour les deux tests pré-enregistrés : pages de 1 000
+# lignes (lire_par_pages), 20 000 au plus. Atteinte, la lecture est TRONQUÉE
+# et les deux sections ne concluent rien.
+LEDGER_PAGES_MAX = 20
 _DECISIVE = ("WIN", "LOSS")
 
 
@@ -169,8 +173,8 @@ def closing_coverage(signal_rows: list[dict], missed: int,
               f"clôture (référence {CLOSING_MISSED_BASELINE}) — {verdict}"]
     if captures:
         libelles = {CLOSING_SRC_EXCHANGE: "exchange (exact, gratuit)",
-                    CLOSING_SRC_ODDSAPI: "oddsapi (voie morte depuis le 2026-08-26)",
-                    CLOSING_SRC_ORACLE: "oracle (estimation web, favori h2h)"}
+                    CLOSING_SRC_ODDSAPI: "oddsapi (flux du scan, exact)",
+                    CLOSING_SRC_ORACLE: "oracle (estimation web, retirée)"}
         detail = " · ".join(f"{libelles.get(k, k)} : {v}"
                             for k, v in sorted(captures.items(), key=lambda kv: -kv[1]))
         lignes.append(f"   Captures en base — {detail}")
@@ -234,7 +238,7 @@ _LEAGUE_SELECT = ("league, sport, outcome, odds, time_to_match_minutes, is_shado
 # ── Frontière jouable : expérience PRÉ-ENREGISTRÉE (2026-09-21) ─────────
 
 def frontiere_jouable(rows: list[dict], coupure: int = FRONTIERE_TESTEE_MINUTES,
-                      n_requis: int = FRONTIERE_N_REQUIS) -> dict:
+                      n_requis: int = FRONTIERE_N_REQUIS, tronque: bool = False) -> dict:
     """Avancement de l'expérience pré-enregistrée sur la borne basse. Pure.
 
     La coupure, la taille requise et la date de décision sont FIXÉES À
@@ -264,7 +268,9 @@ def frontiere_jouable(rows: list[dict], coupure: int = FRONTIERE_TESTEE_MINUTES,
     HAUTE, elle, est bien appliquée — au-delà on ne parle plus de la même borne.
 
     Rend `decidable=False` tant que les DEUX groupes n'ont pas `n_requis`
-    lignes : sous cette barre on n'annonce rien, quel que soit l'écart."""
+    lignes : sous cette barre on n'annonce rien, quel que soit l'écart.
+    `tronque` (posé par l'appelant quand sa lecture de l'époque n'est pas
+    complète) interdit aussi toute conclusion."""
     population = [r for r in rows
                   if (r.get("sport") or "") == FRONTIERE_SPORT
                   and r.get("time_to_match_minutes") is not None
@@ -295,7 +301,7 @@ def frontiere_jouable(rows: list[dict], coupure: int = FRONTIERE_TESTEE_MINUTES,
             z = (b["hit_rate"] - a["hit_rate"]) / se
     return {"coupure": coupure, "n_requis": n_requis, "sous": a, "sur": b, "z": z,
             "decidable": a["n"] >= n_requis and b["n"] >= n_requis,
-            "decision_le": FRONTIERE_DECISION_LE}
+            "decision_le": FRONTIERE_DECISION_LE, "tronque": tronque}
 
 
 def format_frontiere(etat: dict) -> list[str]:
@@ -315,6 +321,10 @@ def format_frontiere(etat: dict) -> list[str]:
               f"({b['hit_rate']:.1%}, point mort {b['p_breakeven']:.1%}, "
               f"EV/pari {b['ev_par_pari']:+.1%})"]
     z = etat["z"]
+    if etat.get("tronque"):
+        lignes.append("   ⚠️ lecture de l'époque tronquée : comptes incomplets — "
+                      "AUCUNE conclusion")
+        return lignes
     manque = max(0, etat["n_requis"] - a["n"]) + max(0, etat["n_requis"] - b["n"])
     if not etat["decidable"]:
         lignes.append(f"   ⚪ n insuffisant ({a['n']} et {b['n']} sur "
@@ -338,7 +348,8 @@ def format_frontiere(etat: dict) -> list[str]:
 
 # ── Bande de cote 1,50-1,75 : hypothèse PRÉ-ENREGISTRÉE (2026-09-27) ────
 
-def bande_cote(rows: list[dict], n_requis: int = BANDE_COTE_N_REQUIS) -> dict:
+def bande_cote(rows: list[dict], n_requis: int = BANDE_COTE_N_REQUIS,
+               tronque: bool = False) -> dict:
     """Avancement du test pré-enregistré sur la bande de cote. Pure.
 
     Bornes, population, taille requise et échéance sont FIGÉES dans
@@ -357,9 +368,9 @@ def bande_cote(rows: list[dict], n_requis: int = BANDE_COTE_N_REQUIS) -> dict:
     sait pas si elle appartient aux données qui ont fait naître l'hypothèse.
     Une ligne sans `sharp_prob` est écartée et COMPTÉE (`sans_prob`).
 
-    `tronque` : la lecture du rapport est bornée (LEAGUE_LIMIT). Si la plus
-    vieille ligne lue a été réglée après le début de la fenêtre, des lignes de
-    la bande manquent peut-être — le compte est alors un plancher, dit tel.
+    `tronque` : posé par l'appelant quand sa lecture de l'époque n'est pas
+    complète (lire_par_pages). Des lignes de la bande manquent alors : aucune
+    conclusion n'est rendue.
 
     Rend `decidable=False` tant que la bande n'a pas `n_requis` lignes."""
     dans = []
@@ -379,8 +390,6 @@ def bande_cote(rows: list[dict], n_requis: int = BANDE_COTE_N_REQUIS) -> dict:
             sans_prob += 1
             continue
         dans.append(r)
-    lus = [r.get("created_at") or "" for r in rows if r.get("created_at")]
-    tronque = bool(lus) and min(lus)[:10] > BANDE_COTE_DEPUIS
     n = len(dans)
     etat = {"n": n, "n_requis": n_requis, "sans_prob": sans_prob, "tronque": tronque,
             "decidable": n >= n_requis, "decision_le": BANDE_COTE_DECISION_LE,
@@ -425,7 +434,8 @@ def format_bande_cote(etat: dict) -> list[str]:
     if etat["sans_prob"]:
         lignes.append(f"   {etat['sans_prob']} ligne(s) sans sharp\\_prob écartée(s)")
     if etat["tronque"]:
-        lignes.append("   ⚠️ lecture tronquée (LEAGUE\\_LIMIT) : n est un plancher")
+        lignes.append("   ⚠️ lecture de l'époque tronquée : n incomplet — AUCUNE conclusion")
+        return lignes
     if not etat["decidable"]:
         lignes.append(f"   ⚪ n insuffisant ({n}/{req}, {req - n} lignes à venir) — "
                       f"AUCUNE conclusion. Échéance {etat['decision_le']}"
@@ -511,7 +521,7 @@ def format_ai_health(rows: list[dict]) -> list[str]:
     que le repli ne repliait plus rien.
     """
     if not rows:
-        return ["", "🤖 *Santé IA* — aucun fournisseur configuré"]
+        return []     # aucun fournisseur configuré : rien à dire
     lines = ["", "🤖 *Santé IA* — tokens/jour, échecs, bascules"]
     for r in sorted(rows, key=lambda x: -int(x.get("calls_today") or 0)):
         etat = "🔴 repos" if r.get("breaker_open") else (
@@ -712,9 +722,11 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:
             print(f"{sport}: lecture impossible — {e}")
     try:
+        # Les 1 000 plus RÉCENTS : sans tri, PostgREST rend 1 000 lignes
+        # quelconques.
         res = (sb.table("signals")
                .select("risk_flag,closing_source,closing_pinnacle_price")
-               .limit(1000).execute())
+               .order("created_at", desc=True).limit(1000).execute())
         signal_rows = res.data or []
         suspect = suspect_rate(signal_rows)
     except Exception as e:
@@ -733,29 +745,36 @@ def main(argv: list[str] | None = None) -> int:
         print(f"santé IA : lecture impossible — {e}")
         ai_health = []
     try:
-        res = (sb.table("ai_learning_ledger").select(_LEAGUE_SELECT)
-               .order("created_at", desc=True).limit(LEAGUE_LIMIT).execute())
-        ledger_rows = res.data or []
-        leagues = format_leagues(league_breakdown(ledger_rows))
+        # TOUTE l'époque, par pages : les deux tests pré-enregistrés comptent
+        # chaque ligne depuis leur début. La section par ligue garde ses
+        # LEAGUE_LIMIT lignes les plus récentes (les premières lues).
+        ledger_rows, complete = lire_par_pages(
+            lambda: (sb.table("ai_learning_ledger").select(_LEAGUE_SELECT)
+                     .gte("created_at", CALIBRATION_EPOCH)),
+            LEDGER_PAGES_MAX)
+        if not complete:
+            print(f"ledger : lecture TRONQUÉE à {len(ledger_rows)} lignes — "
+                  f"relever LEDGER_PAGES_MAX")
+        leagues = format_leagues(league_breakdown(ledger_rows[:LEAGUE_LIMIT]))
     except Exception as e:                  # jamais bloquant pour le rapport
         print(f"par ligue : lecture impossible — {e}")
-        ledger_rows, leagues = [], []
+        ledger_rows, complete, leagues = [], True, []
     try:
-        # MÊME lecture que la section par ligue — zéro requête de plus, et les
-        # deux sections parlent des mêmes lignes. Celle-ci a besoin des
-        # FANTÔMES (le groupe « sous la coupure » en est fait), donc elle lit
-        # `ledger_rows` brut et non le filtre non-shadow de league_breakdown.
-        # Datation par SIGNAL avant toute mesure appliquée (règle 10) : le
-        # `created_at` du ledger est la date de RÈGLEMENT. Fait ICI et non dans
-        # la fonction pure, qui ne doit pas toucher la base.
-        frontiere = format_frontiere(frontiere_jouable(_dater_par_signal(sb, ledger_rows)))
+        # Mêmes lignes que la section par ligue, plus les FANTÔMES (le groupe
+        # « sous la coupure » en est fait) : `ledger_rows` brut, pas le filtre
+        # non-shadow de league_breakdown. Datation par SIGNAL avant toute
+        # mesure appliquée (règle 10) : le `created_at` du ledger est la date
+        # de RÈGLEMENT. Fait ICI et non dans la fonction pure, qui ne doit pas
+        # toucher la base.
+        frontiere = format_frontiere(frontiere_jouable(
+            _dater_par_signal(sb, ledger_rows), tronque=not complete))
     except Exception as e:                  # jamais bloquant pour le rapport
         print(f"frontière jouable : calcul impossible — {e}")
         frontiere = []
     try:
         # Mêmes lignes, déjà datées par signal ci-dessus (_dater_par_signal
         # pose `signal_created_at` sur place) : zéro requête de plus.
-        bande = format_bande_cote(bande_cote(ledger_rows))
+        bande = format_bande_cote(bande_cote(ledger_rows, tronque=not complete))
     except Exception as e:                  # jamais bloquant pour le rapport
         print(f"bande de cote : calcul impossible — {e}")
         bande = []

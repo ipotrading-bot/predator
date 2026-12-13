@@ -198,11 +198,13 @@ class TestFusionEntreSources:
         assert existing["h2h_par_book"]["bet365"] == {"1": 2.05, "X": 3.2, "2": 3.4}
         assert existing["odds_1xbet"] == existing["h2h_par_book"]["1xbet"]
 
-    def test_sans_attribution_on_retombe_sur_le_meilleur_par_issue(self):
+    def test_sans_attribution_rien_ne_se_fusionne(self):
+        # Sans `h2h_par_book`, `odds_1xbet` est un repli SHARP (audit du
+        # 2026-12-12) : il n'entre dans aucun bloc.
         existing = {"odds_1xbet": {"1": 2.00, "X": 3.1, "2": 3.5}}
         cand = {"odds_1xbet": {"1": 2.10, "X": 3.0, "2": 3.6}}
-        assert harvester._fusionner_h2h(existing, cand) is True
-        assert existing["odds_1xbet"] == {"1": 2.10, "X": 3.1, "2": 3.6}
+        assert harvester._fusionner_h2h(existing, cand) is False
+        assert existing["odds_1xbet"] == {"1": 2.00, "X": 3.1, "2": 3.5}
 
 
 # ── La migration et la doc qui vont avec ──────────────────────────────────

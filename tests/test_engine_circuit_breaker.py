@@ -317,8 +317,9 @@ def test_missing_team_names_are_refused():
 
 
 def test_price_row_without_team_names_never_matches():
-    """`strict_team_match` rend True si un nom est vide : sans garde, une
-    ligne de prix incomplète s'apparierait à tous les matchs du scan."""
+    """`strict_team_match` rendait True sur un nom vide (False depuis le
+    2026-12-13) : une ligne de prix incomplète ne doit s'apparier à aucun
+    match du scan, garde de `lookup_exchange` comprise."""
     prices = {"x_y": {"1": 2.0, "X": 3.0, "2": 4.0}}          # ni home ni away
     m = {"home": "Club Juventud Italiana", "away": "Delfin SC"}
     assert exchange_match.lookup_exchange(m, prices) is None
@@ -327,3 +328,18 @@ def test_price_row_without_team_names_never_matches():
 def test_very_short_names_are_not_fuzzy_matched():
     prices = {"a_b": {"home": "A", "away": "B", "1": 2.0, "X": 3.0, "2": 4.0}}
     assert exchange_match.lookup_exchange({"home": "Barcelona", "away": "Real Madrid"}, prices) is None
+
+
+def test_une_alerte_refusee_par_telegram_ne_pose_pas_son_tampon(monkeypatch):
+    """Audit du 2026-12-12 : le tampon posé sur un envoi REFUSÉ faisait taire
+    l'alerte pendant tout le délai sans qu'elle soit jamais partie. Refusée,
+    elle repart au run suivant ; acceptée, elle se tait."""
+    reponses = [False, True]
+    monkeypatch.setattr(eng, "_telegram", lambda t: reponses.pop(0))
+    sb = FakeSB()
+    assert eng._alert_once(sb, "alert_x", "hello") is False
+    assert "alert_x" not in sb.store
+    assert eng._alert_once(sb, "alert_x", "hello") is True
+    assert "alert_x" in sb.store
+    assert eng._alert_once(sb, "alert_x", "hello") is False   # dans le délai
+    assert reponses == []

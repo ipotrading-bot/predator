@@ -9,10 +9,11 @@ requêtes/mois** (et non 20 000 comme l'annonçait ce docstring), pour une
 consommation mesurée de ~16 crédits/heure — un mois de quota brûlé en 30
 heures, deux mois de suite.
 
-DÉCISION OPÉRATEUR (2026-08-01) : on laisse couler. Pas de rationnement, pas
-de garde local — la clé se vide, on en change. Un gouverneur mensuel a été
-écrit puis retiré : rendre des scans stériles pour étaler un budget que
-l'opérateur préfère dépenser à fond n'avait pas de sens de son point de vue.
+DÉCISION OPÉRATEUR (2026-08-01) : pas de gouverneur MENSUEL — la clé se
+vide, on en change (pool de clés plus bas). Le rythme de la journée, lui,
+est tenu par `core/scan_windows.SpendPolicy` (allocation par créneau, fond
+espacé, réserve), passée à `fetch_odds` par le moteur : une ligue peuplée
+peut y être refusée, et le refus est loggé.
 
 Reste le PRÉ-VOL GRATUIT (`_events_in_window`), qui n'est PAS du
 rationnement : il ne refuse jamais un scan utile, il évite seulement de
@@ -52,10 +53,10 @@ CRIS_KEY     = "bookmaker"    # Bookmaker.eu — CRIS network
 
 # ── Sport keys actifs — sélection RENTABILITÉ MAXIMALE ───────────────
 # Critères de sélection :
-#   1. Lag Pinnacle→Melbet documenté (source d'edge réel)
+#   1. Écart Pinnacle → book d'exécution (1xbet) documenté (source d'edge réel)
 #   2. Kelly fraction élevée (≥ 0.18 — confiance marché)
 #   3. Volume quotidien suffisant (≥ 3 matchs/jour en moyenne)
-#   4. Données Pinnacle + Melbet confirmées disponibles
+#   4. Données Pinnacle + 1xbet confirmées disponibles
 #
 # EXCLUS (signal/bruit trop faible) :
 #   - Cricket / Darts (Kelly 0.10–0.15, marchés peu efficients)
@@ -104,9 +105,9 @@ SPORT_KEYS = {
 
     # ── PRIORITÉ 3 — Playoffs/saisons Amérique du Nord (sharps) ──────
     # (baseball_mlb retiré le 2026-09-17, voir le bloc RETIRÉS plus bas)
-    "basketball_nba":                        "basketball",  # NBA Finals — marché le + sharp au monde
+    "basketball_nba":                        "basketball",  # NBA — marché le + sharp au monde
     # (basketball_wnba retirée le 2026-09-24, voir le bloc RETIRÉS plus bas)
-    "icehockey_nhl":                         "hockey",      # NHL Stanley Cup Finals — mouvement max
+    "icehockey_nhl":                         "hockey",      # NHL — marché sharp nord-américain
 
     # ── PRIORITÉ 4 — Amérique du Sud (lag SA soirée) ─────────────────
     "soccer_conmebol_copa_libertadores":     "soccer",      # R16/QF — lag SA maximal documenté
@@ -119,10 +120,10 @@ SPORT_KEYS = {
     "aussierules_afl":                       "aussierules", # AFL — ~9 matchs/semaine, Pinnacle ✓
     "rugbyleague_nrl":                       "rugbyleague", # NRL — ~8 matchs/semaine, Pinnacle ✓
 
-    # ── PRIORITÉ 6 — football US (saison régulière seulement) ────────
+    # ── PRIORITÉ 6 — football US ─────────────────────────────────────
     # NFL : présaison ACCEPTÉE depuis le 2026-10-06 (décision opérateur,
     # voir SEASON_OPENS).
-    "americanfootball_nfl":                  "americanfootball",       # NFL — saison régulière uniquement
+    "americanfootball_nfl":                  "americanfootball",       # NFL — présaison comprise
     # Football universitaire (NCAAF) : RETIRÉ le 2026-10-06, décision
     # opérateur — voir LIGUES_RETIREES. La NFL reste achetée.
 
@@ -220,8 +221,8 @@ def rangs_par_famille(cles=None) -> dict[str, int]:
 # que le critère « < 20 % des matchs avec prix sharp » va trancher, ligue par
 # ligue, sur des lignes réglées.
 #
-# REVUE DU 2026-11-18 (les deux dates, 10-20 et 11-15, étaient dépassées ; la
-# première n'avait laissé aucune trace). Recommandés réglés depuis le
+# REVUE DU 2026-11-15, faite le 2026-11-18 (les deux dates, 10-20 et 11-15,
+# étaient dépassées ; la première n'avait laissé aucune trace). Recommandés réglés depuis le
 # 2026-09-22, mise plate, hors taxe ; prix sharp = `meta.oddsapi_exec_<clé>`
 # au dernier achat ; coût = achats comptés dans les 146 scans standard du
 # 04 au 18/11 (3 crédits par achat, fenêtre qui contient une trêve).
@@ -602,11 +603,13 @@ def discover_tennis_keys(api_key: str, catalogue: list | None = None) -> dict[st
         try:
             r = requests.get(f"{BASE_URL}/sports", params={"apiKey": api_key}, timeout=10)
             if r.status_code != 200:
-                log.debug("tennis discovery: HTTP %s", r.status_code)
+                log.warning("Tennis : découverte des tournois en échec (HTTP %s) — "
+                            "clés statiques seules ce scan", r.status_code)
                 return {}
             catalogue = r.json() or []
         except Exception as e:
-            log.debug("tennis discovery: %s", e)
+            log.warning("Tennis : découverte des tournois en échec (%s) — "
+                        "clés statiques seules ce scan", e)
             return {}
 
     found: dict[str, str] = {}
@@ -632,7 +635,9 @@ _MARKETS_BY_SPORT = {
     "americanfootball": "h2h,spreads,totals",  # NFL ML + point spread + O/U
     "baseball":         "h2h,totals",          # MLB ML + O/U (no spreads)
     "rugby":            "h2h,spreads,totals",
-    "rugbyleague":      "h2h,spreads,totals",  # NRL — même structure que rugby union
+    # NRL : pas de handicaps — `_parse_event` ne les lit pas pour ce sport,
+    # les payer était un crédit sur trois perdu à chaque achat (audit 12-12).
+    "rugbyleague":      "h2h,totals",
     "aussierules":      "h2h,spreads,totals",  # AFL — ligne = 6.5+ pts typique
     "tennis":           "h2h,totals",
     "darts":            "h2h",
@@ -870,7 +875,6 @@ def _parse_event(ev: dict, sport_type: str) -> dict | None:
         "away":          away,
         "league":        ev.get("sport_title", ""),
         "sport":         sport_type,
-        "sport_id":      {"soccer": 1, "tennis": 3, "basketball": 4, "boxing": 5, "darts": 6, "cricket": 7, "hockey": 8, "americanfootball": 10, "baseball": 11, "rugby": 12, "volleyball": 13, "tabletennis": 14, "handball": 15, "aussierules": 16, "rugbyleague": 17, "euroleague_basketball": 4, "college_football": 10}.get(sport_type, 1),
         "commence_time": ev.get("commence_time", ""),
         "odds_1xbet":    xbet_h2h,
         "h2h_par_book":  h2h_par_book,
@@ -952,6 +956,8 @@ def _events_in_window(api_key: str, sport_key: str, time_from: str, time_to: str
         if r.status_code == 404:
             return 0, 0          # hors saison
         if r.status_code != 200:
+            log.warning("pré-vol %s : HTTP %d — ligue laissée au scan payant", sport_key,
+                        r.status_code)
             return None, None
         events = r.json() or []
         # Gardés pour l'achat différé (ids + équipes, gratuit) — voir DIFFERES.
@@ -963,7 +969,7 @@ def _events_in_window(api_key: str, sport_key: str, time_from: str, time_to: str
                        or str(ev["commence_time"]) >= playable_from)
         return len(events), playable
     except Exception as e:
-        log.debug("preflight %s: %s", sport_key, e)
+        log.warning("pré-vol %s : %s — ligue laissée au scan payant", sport_key, e)
         return None, None
 
 
@@ -1246,17 +1252,14 @@ def fetch_odds(api_key: str | None = None, hours_ahead: int = 24,
     ligue par ligue APRÈS le pré-vol gratuit — une ligue peuplée mais hors
     fenêtre favorable, payée il y a moins de 180 min, ou sous la réserve
     de crédits, est sautée ET loggée. Sans politique, on paie comme avant.
-    Priority: NBA → Tennis Masters → Soccer.
-    sport_keys: override the default SPORT_KEYS dict (used by Golden Hour mode).
-    Returns [] if API key missing or quota exhausted (engine falls back to Gemini).
+    Ordre d'achat : priorité déclarée de SPORT_KEYS (voir le tri plus bas).
+    `sport_keys` remplace SPORT_KEYS (tests, scripts).
+    Rend [] sans clé ou pool épuisé — le Tier 2 gratuit tourne quand même.
 
-    AUCUN RATIONNEMENT, décision opérateur du 2026-08-01 : « laisse OddsAPI
-    couler, si c'est fini on aura d'autres [clés] ». Un gouverneur de quota
-    mensuel a été écrit puis retiré — il rendait des scans stériles pour
-    étaler un budget que l'opérateur préfère dépenser à fond, quitte à
-    changer de clé. L'ancien garde `remaining < 50` est parti avec : il
-    immobilisait 10% du plan sans jamais le dépenser. Le scan s'arrête
-    désormais sur un vrai 422 (quota épuisé côté API), pas avant.
+    Pas de gouverneur MENSUEL, décision opérateur du 2026-08-01 : « laisse
+    OddsAPI couler, si c'est fini on aura d'autres [clés] ». Une clé refusée
+    (401/403/422) passe la main à la suivante du pool ; le rythme de la
+    journée est l'affaire de `spend_policy`.
     """
     # Pool de clés : app_secrets (Supabase) d'abord, os.environ en filet —
     # voir le bloc « Pool de clés OddsAPI » plus haut et core/secret_store.py.
@@ -1278,8 +1281,8 @@ def fetch_odds(api_key: str | None = None, hours_ahead: int = 24,
     _PREVOL_EVENTS.clear()
     keys_to_scan = sport_keys if sport_keys is not None else SPORT_KEYS
     # Tennis : clés éphémères résolues à chaque scan (0 crédit). Fusionnées
-    # ICI — et non dans SPORT_KEYS / GOLDEN_SPORT_KEYS — pour couvrir les
-    # deux modes sans tenir deux listes de plus (cf. AUDIT.md §1).
+    # ICI — et non dans SPORT_KEYS — pour ne pas tenir une liste de plus
+    # (cf. AUDIT.md §1).
     keys_to_scan = {**keys_to_scan, **discover_tennis_keys(api_key, catalogue=_LAST_CATALOGUE)}
 
     now       = datetime.now(timezone.utc)
@@ -1459,15 +1462,22 @@ def _acheter_ligue(keys: list, key_idx: int, api_key: str, sport_key: str, sport
         recus = r.json() or []
         gardes_sharp = 0
         for brut in recus:
-            ev_ok = _parse_event(brut, sport_type)
-            if ev_ok:
-                events.append(ev_ok)
-                # Achat ciblé (différé) : on l'a payé pour servir de référence
-                # au match que le Tier 2 rend exécutable — son sharp est gardé
-                # même quand OddsAPI le rend lui-même exploitable.
-                if not event_ids:
-                    continue
-            row = sharp_seul(brut, sport_type)
+            # Un match mal formé (issue sans nom, `point: null`…) est sauté
+            # SEUL : la ligue est déjà payée, le reste du lot doit passer.
+            try:
+                ev_ok = _parse_event(brut, sport_type)
+                if ev_ok:
+                    events.append(ev_ok)
+                    # Achat ciblé (différé) : on l'a payé pour servir de référence
+                    # au match que le Tier 2 rend exécutable — son sharp est gardé
+                    # même quand OddsAPI le rend lui-même exploitable.
+                    if not event_ids:
+                        continue
+                row = sharp_seul(brut, sport_type)
+            except Exception as e:                               # noqa: BLE001
+                log.warning("%s: match illisible sauté (%s: %s)", sport_key,
+                            type(e).__name__, e)
+                continue
             if row:
                 SHARP_SANS_EXECUTION[f"{row['home'].lower()}_{row['away'].lower()}"] = row
                 gardes_sharp += 1

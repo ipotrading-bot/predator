@@ -19,7 +19,8 @@ PURGE_EDGE_FLOOR     = 0.5    # % — floor purge : ne jamais supprimer au-dessu
 # fraction de Kelly reste CALCULEE (`core.tax_engine.optimal_stake_fraction`,
 # colonne `signals.kelly_pct`) : elle refuse un signal qu'on ne miserait
 # pas, et pondere le ROI du ledger (`roi_net_of_tax`). Elle n'est plus montree.
-MAX_EDGE     = 15.0   # % — hard cap; above = data mapping error, reject
+# Le plafond d'edge (erreur de données au-delà) est `core.paim_engine.MAX_EDGE`,
+# seul lu.
 
 # Plancher d'EV en DUR sous lequel rien ne sort, quoi que disent les seuils
 # appris (core/learning_layer.py) : filet contre un nouveau glissement vers le
@@ -155,18 +156,12 @@ def roi_net_of_tax(rows: list[dict], tax_rate: float = TAX_RATE) -> float | None
     denom = sum(r["kelly_pct"] for r in staked)
     return numer / denom if denom else None
 
-# The tax gate lives exclusively in core.tax_engine.suggest_system() /
-# is_combo_tax_viable() now, evaluated on the real assembled combo — NOT
-# here, and not per-individual-signal in core/paim_engine.py's
-# compute_alpha(). An earlier version of this file had a
-# min_edge_for_k(k=1, ...) gate applied per-signal; confirmed live on
-# 2026-07-08 that gating at k=1 (the single most demanding floor — see
-# core.tax_engine.min_edge_required: per-leg requirement shrinks as
-# system size k grows) discarded every real candidate before
-# suggest_system() ever got the chance to combine them into a viable
-# system (22/22 discarded in one scan, including an 11.35% edge).
-# Removed rather than left as dead-but-harmless code — see git history
-# around that date if this needs revisiting.
+# Juge fiscal à l'émission : `run_engine._emit` refuse tout signal dont
+# `core.tax_engine.optimal_stake_fraction` (taxe dans le b de Kelly) rend une
+# mise nulle. Aucun gate fiscal dans `paim_engine.compute_alpha`. Les
+# fonctions de combinés de tax_engine (`suggest_system`,
+# `is_combo_tax_viable`…) ne sont branchées nulle part : chaque pari part en
+# simple.
 
 # ── Retry & Rate Limiting (Centralized) ──────────────────────────────
 # (Supprimés le 2026-08-22, plus une seule référence dans le dépôt :
@@ -218,7 +213,6 @@ SCAN_TIMEOUTS = {
 # `standard` : un mode non répertorié n'a aucune raison d'être plus généreux
 # que le cas ordinaire.
 GLOBAL_TIMEOUT = SCAN_TIMEOUTS["standard"]
-DEBUG_MODE           = False    # Will be set from env var PREDATOR_DEBUG
 
 # ── Round-line push penalty (totals on integer lines e.g. 9.0, 8.0) ────
 # P(push) on MLB integer totals historically ~8–12% (score lands exactly on line).
@@ -234,8 +228,9 @@ PUSH_PROB_ROUND_LINE = 0.10    # 10% — conservative MLB/baseball estimate
 MLB_LINEUP_WINDOW_H  = 6       # Hours — discard MLB totals signals beyond this
 
 # ── Contre-expertise d'exchange (2026-08-27) ──────────────────────────
-# Matchbook cessait d'être consulté dès qu'un prix Pinnacle existait
-# (`run_engine._enrich_from_exchange` faisait `continue`). Or api-sports sert
+# HISTORIQUE (api-sports est retirée depuis le 2026-09-03). Matchbook cessait
+# d'être consulté dès qu'un prix Pinnacle existait
+# (`run_engine._enrich_from_exchange` faisait `continue`). Or api-sports servait
 # Pinnacle sur 100 % de ses matchs foot : l'exchange était donc écarté
 # PRÉCISÉMENT sur les matchs qui portent les signaux. Câblé en bouche-trou, il
 # ne pouvait pas jouer le rôle qui compte — détecter un Pinnacle PÉRIMÉ, qui
@@ -267,10 +262,9 @@ MLB_LINEUP_WINDOW_H  = 6       # Hours — discard MLB totals signals beyond thi
 EXCHANGE_DIVERGENCE_PTS = 2.0   # points de probabilité
 
 # ── Closing-line capture ──────────────────────────────────────────────
-# Shared by core/closing_line.py (free capture from the OddsAPI scan feed,
-# every market) and core/audit_engine.py (web-search oracle fallback, h2h
-# only). Lived in audit_engine until 2026-08-01; moved here when a second
-# module started depending on the same window.
+# Lu par core/closing_line.py (capture gratuite sur le flux du scan et les
+# prix d'exchange) et run_engine.py. L'oracle de recherche web (audit_engine)
+# est retiré : plus aucun appel payant pour la clôture.
 #
 # WINDOW SIZING — measured, not guessed. The closing-line workflow asks for
 # one run per hour; GitHub Actions actually delivers 0.48/h (100 runs over
@@ -285,7 +279,7 @@ EXCHANGE_DIVERGENCE_PTS = 2.0   # points de probabilité
 # ahead of kickoff, so whichever run happens to be the last one before
 # kickoff leaves behind the closest available price. Correctness no longer
 # depends on the scheduler firing at a particular minute — only on it firing
-# at all. CLOSING_LINE_REFRESH_MIN bounds the oracle cost of that refresh.
+# at all.
 CLOSING_LINE_WINDOW_MIN  = 240  # capture starts this many minutes before kickoff
 # Âge maximal d'une cote soft pour prétendre être jouable (heures). Le scan
 # REPRICE s'en sert comme TTL de son slate (run_engine._TTL_SOFT_SLATE,
@@ -326,9 +320,9 @@ RELECTURE_AVANT_ENVOI = True
 # aux « auraient été retirés » (réussite, unités au prix relu).
 RELECTURE_APPLIQUEE = False
 RELECTURE_JOURNAL_MAX = 600        # entrées gardées dans meta.relecture_journal
-CLOSING_LINE_TIGHTEN_MIN = 90   # only inside this do we re-price; further out one price is enough
-CLOSING_LINE_REFRESH_MIN = 20   # and even then, not more often than this
-CLOSING_LINE_BUDGET      = 30   # Max oracle (web search) calls per closing-line run
+# Lu seulement par le gardien de cadence de closing_line.yml
+# (tests/test_ci_env.py) : aucun code de capture ne l'applique.
+CLOSING_LINE_REFRESH_MIN = 20
 
 # Columns both capture paths write. Passed as `optional_cols` on every write
 # so a project that has not yet applied sql/migrate_v9_6_closing_line.sql,
@@ -338,50 +332,27 @@ CLOSING_LINE_COLS = frozenset({"closing_pinnacle_price", "clv_pct_real",
                                "closing_captured_at", "closing_source"})
 # Values of signals.closing_source — which feed produced the stored price.
 CLOSING_SRC_ODDSAPI  = "oddsapi"    # exact, per-market, from the scan feed
-CLOSING_SRC_ORACLE   = "oracle"     # web-search estimate, h2h/DNB favourite only
-# Ajouté le 2026-08-26. OddsAPI étant obsolète, la voie `oddsapi` est morte et
-# seul l'oracle restait — h2h favori, sur le budget Groq des scans. Les prix
-# sharp Matchbook sont déjà chargés à chaque scan (fetch_matchbook_prices) et
-# n'étaient utilisés que pour l'edge : les lire aussi pour la clôture donne un
-# prix EXACT, gratuit et horaire. `signals.closing_source` est un `text` sans
-# contrainte (sql/migrate_v9_12_closing_source.sql) : aucune migration.
-CLOSING_SRC_EXCHANGE = "exchange"   # prix d'exchange réel (Matchbook/Betfair), h2h
+# HISTORIQUE : l'oracle (estimation par recherche web) est retiré ; la valeur
+# reste pour lire les lignes passées (tests/test_migration_cloture_oracle.py).
+CLOSING_SRC_ORACLE   = "oracle"
+# Prix d'exchange réel (Matchbook, Smarkets), lu à chaque scan : un prix de
+# clôture EXACT et gratuit. `signals.closing_source` est un `text` sans
+# contrainte (sql/migrate_v9_12_closing_source.sql).
+CLOSING_SRC_EXCHANGE = "exchange"
 
-# Fractional Kelly par sport — uniquement les 6 sport-types actifs sélectionnés
-# (à ne pas confondre avec les 19 SPORT_KEYS d'odds_api.py, plus fins : plusieurs
-# ligues/compétitions collapsent vers le même sport-type ici)
-# Principe : sharper market = fraction plus haute = mise plus agressive
-# Sports exclus (cricket, darts, boxing, tennis, etc.) → retirés pour réduire bruit
+# Kelly fractionné par sport-type (plusieurs clés OddsAPI collapsent vers un
+# même sport-type). Valeurs de 0.16 à 0.28 ; un sport absent du dict prend le
+# défaut 0.12 de `run_engine._emit`. Ordre de principe : marché plus sharp =
+# fraction plus haute. Ces valeurs sont des DÉCISIONS OPÉRATEUR : rien ne les
+# bouge automatiquement. `core/learning_layer.sport_verdict` (meta
+# `sport_verdict_<sport>`) rend « promotion_eligible » à ≥ 30 réglés en zone
+# jouable ET borne basse de Wilson > point mort, ou « retrait proposé » ; ce
+# n'est qu'un avis.
 #
-# TEMPORARILY REDUCED to the 0.10-0.15 band (Task 10, PAIM v9.5) — was
-# 0.20-0.30. Tasks 1 (real outcome-based learning), 3 (real closing-line
-# CLV) and 4 (Wilson-CI-gated thresholds, _MIN_SAMPLES=30) only just
-# started producing trustworthy signal on this run; until each segment
-# has >=30 real settled signals validating a genuine post-tax edge
-# (core/learning_layer.py's Wilson-CI gate is the actual check — see
-# _sport_stats), staking at the old, more aggressive fractions would size
-# real money on a still-unvalidated edge. Relative ordering (sharper
-# market = higher fraction) is preserved, just compressed into the
-# smaller band. Restore the original values once validated.
-#
-# CRITÈRE DE RESTAURATION (Phase 4 du recentrage, 2026-08-22) — chiffré et
-# loggé dans meta `sport_verdict_<sport>` par core/learning_layer.sport_verdict :
-# ≥ 30 signaux réglés (zone jouable) ET borne basse de Wilson > rentabilité
-# post-taxe → « promotion_eligible » : la fraction peut être remontée
-# PROGRESSIVEMENT (un cran par cycle hebdo) vers sa valeur d'origine
-# (0.20-0.30 selon le sport). ≥ 30 réglés et edge non démontré → « retrait
-# proposé » au rapport hebdo. Les deux sont des DÉCISIONS OPÉRATEUR : ce
-# dict ne bouge jamais tout seul.
-#
-# DÉCISION OPÉRATEUR 2026-09-09 — « bankroll trop timide, mal calibrée à
-# 0,3 % » : toutes les fractions sont DOUBLÉES (plafond 0.30, la valeur
-# d'origine), l'ordre relatif entre sports est conservé. Base = quart de
-# Kelly (0.24-0.25) pour les sports majeurs, contre un dixième avant : à
-# edge +3 % sur cote 1.97, la mise passe de 0,3 % à 0,7 % de bankroll
-# (300 F → 720 F sur 100 000 F). Mesuré le jour même sur /performance :
-# aucun sport n'atteignait le critère de promotion (borne basse de Wilson
-# sous le point mort partout) — la décision est celle de l'opérateur, pas
-# celle du critère, et elle est consignée (INCIDENTS.md).
+# DÉCISION OPÉRATEUR 2026-09-09 — « bankroll trop timide » : toutes les
+# fractions DOUBLÉES (plafond 0.30), ordre relatif conservé ; aucun sport
+# n'atteignait alors le critère de promotion (INCIDENTS.md). Le 2026-10-23,
+# NBA 0.30 → 0.20 et Euroleague 0.24 → 0.16 (mise probatoire du basket).
 KELLY_FRACTION = {
     # NBA — 0.30 jusqu'au 2026-10-23 (« confiance max », une intuition) :
     # c'était la plus grosse mise du pipeline pour le sport qui perdait le
@@ -394,20 +365,15 @@ KELLY_FRACTION = {
     "baseball":    0.24,   # MLB + KBO + NPB — volume élevé + lag timezone documenté
     "rugbyleague": 0.20,   # NRL — Pinnacle très sharp, marché australien fiable
     "aussierules": 0.20,   # AFL — Pinnacle + Betfair très actifs
-    # ── Sports de combat — flux OddsAPI réel depuis le 2026-08-22 ──────
-    # Jusque-là le MMA était à 0.08 parce que son prix de référence venait
-    # d'une recherche web (fetch_mma_events) et qu'une cote lue sur le web
-    # vaut moins qu'une cote de book sharp. Il passe à 0.10 : le prix devient
-    # un vrai Pinnacle (OddsAPI mma_mixed_martial_arts), mais reste SOUS les
-    # sports majeurs tant que le ledger n'a pas validé l'edge par CLV réel —
-    # le +37,5% de ROI historique tient sur 8 paris.
+    # ── Sports de combat — prix Pinnacle réel (OddsAPI) depuis le 2026-08-22 ;
+    # fraction des sports non validés au ledger.
     "mma":         0.20,
     # Boxe : marché mince, jamais validé dans le ledger. À réévaluer après
     # 30 signaux réglés (critère de promotion de la Phase 4).
     "boxing":      0.16,
     # ── Phase 2 (2026-08-22) ───────────────────────────────────────────
-    # NFL : sharpness niveau NBA (le marché le plus liquide des US) — un
-    # cran sous la NBA le temps que le ledger confirme sur ce sport.
+    # NFL : marché très liquide ; au-dessus de la NBA depuis la mise
+    # probatoire du basket (2026-10-23).
     "americanfootball":      0.28,
     # Euroleague : mécaniques basketball mais marché nettement moins sharp
     # que la NBA — ne PAS hériter de la NBA ; toujours SOUS elle. 0.24 →

@@ -37,7 +37,7 @@
     <a href="/performance">PERF</a>
   </div>
   <div class="nav-right">
-    <span id="clock">—</span>
+    <span id="clock" title="Heure locale">—</span>
   </div>
 </nav>
 
@@ -46,10 +46,7 @@
   <!-- PAGE HEADER -->
   <div class="page-hdr">
     <div class="page-title">&#9660; PREDATOR LEDGER</div>
-    <div class="page-sub">
-      v8.5 · Closing Line Value · Mémoire des signaux audités<br>
-      <b>CLV &gt; 0</b> = signal valide indépendamment du résultat sportif — Seuils auto-ajustés par sport
-    </div>
+    <div class="page-sub" title="CLV &gt; 0 : la cote prise battait la clôture sharp, indépendamment du résultat sportif">v{{ version }} · Closing Line Value · signaux audités</div>
   </div>
 
   <!-- STATS BAR -->
@@ -94,7 +91,7 @@
   </div>
   {% else %}
   <div class="stats-bar">
-    <div class="stat-empty">Aucune donnée d'audit. Le moteur d'audit tournera 3h après chaque scan.</div>
+    <div class="stat-empty">Aucune donnée d'audit.</div>
   </div>
   {% endif %}
 
@@ -179,16 +176,7 @@
         {% set mkt = s.market or '' %}
         {% set mk  = s.market_key or '' %}
         <tr>
-          <td>
-            {% if s.sport == 'soccer' %}⚽
-            {% elif s.sport == 'tennis' %}🎾
-            {% elif s.sport == 'basketball' %}🏀
-            {% elif s.sport == 'mma' %}🥋
-            {% elif s.sport == 'boxing' %}🥊
-            {% elif s.sport == 'darts' %}🎯
-            {% elif s.sport == 'cricket' %}🏏
-            {% else %}🎯{% endif %}
-          </td>
+          <td title="{{ sport_label.get(s.sport, s.sport or '') }}">{{ sport_emoji.get(s.sport, '🎯') }}</td>
           <td>
             <div class="td-match">{{ s.match }}</div>
             <div class="td-league">{{ s.league or '—' }}</div>
@@ -204,7 +192,7 @@
               <span class="mkt m-ml">{{ mkt }}</span>
             {% endif %}
           </td>
-          <td style="color:var(--blue);font-weight:700">+{{ "%.1f"|format(s.edge_pct) }}%</td>
+          <td style="color:var(--blue);font-weight:700">{% if s.edge_pct is not none %}+{{ "%.1f"|format(s.edge_pct) }}%{% else %}—{% endif %}</td>
           <td style="color:var(--t1)">{{ "%.2f"|format(s.pinnacle_price) if s.pinnacle_price else '—' }}</td>
           <td style="color:var(--t2)">{{ "%.2f"|format(s.closing_line) if s.closing_line else '—' }}</td>
           <td class="{% if clv is not none and clv >= 0 %}clv-pos{% elif clv is not none %}clv-neg{% else %}clv-nil{% endif %}">
@@ -221,11 +209,8 @@
             {% elif s.status == 'expired' %}<span class="status-expired">expired</span>
             {% else %}<span style="color:var(--t3)">{{ s.status }}</span>{% endif %}
           </td>
-          <td class="ts">
-            {% if s.closed_at %}{{ s.closed_at[:16]|replace('T',' ') }}
-            {% elif s.scanned_at %}{{ s.scanned_at[:16]|replace('T',' ') }}
-            {% else %}—{% endif %}
-          </td>
+          {% set quand = s.closed_at or s.scanned_at %}
+          <td class="ts">{% if quand %}<span class="tloc" data-iso="{{ quand }}" title="Heure locale">{{ quand[:16]|replace('T',' ') }} UTC</span>{% else %}—{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -234,8 +219,6 @@
     <div class="empty">
       <div class="empty-icon">&#9634;</div>
       <div>Aucun signal audité pour l'instant.</div>
-      <div>L'audit tourne 3h après chaque scan via GitHub Actions.</div>
-      <div style="margin-top:6px">Workflow : <strong style="color:var(--t1)">Predator Audit</strong> (toutes les 6h)</div>
     </div>
     {% endif %}
   </div>
@@ -265,16 +248,17 @@
 </nav>
 
 <script>
+// Heure locale HH:MM et dates en heure locale (JJ/MM HH:MM), comme les
+// autres pages ; sans JS l'UTC reste, étiqueté.
 (function tick(){
-  const d = new Date();
-  const pad = n => String(n).padStart(2,'0');
-  const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  document.getElementById('clock').textContent =
-    days[d.getUTCDay()]+', '+pad(d.getUTCDate())+' '+months[d.getUTCMonth()]+' '+d.getUTCFullYear()+
-    ' '+pad(d.getUTCHours())+':'+pad(d.getUTCMinutes())+':'+pad(d.getUTCSeconds())+' UTC';
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  document.getElementById('clock').textContent = p(d.getHours())+':'+p(d.getMinutes());
   setTimeout(tick,1000);
 })();
+document.querySelectorAll('.tloc[data-iso]').forEach(el => {
+  const d = new Date(el.dataset.iso), p = n => String(n).padStart(2,'0');
+  if(!isNaN(d)) el.textContent = p(d.getDate())+'/'+p(d.getMonth()+1)+' '+p(d.getHours())+':'+p(d.getMinutes());
+});
 </script>
 </body>
 </html>

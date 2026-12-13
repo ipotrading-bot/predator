@@ -12,10 +12,10 @@ paths:
   le refuse ; récit dans INCIDENTS.md, « Les blocs de secrets ». Même en
   DESCRIPTION d'une action composite : l'expression y est évaluée aussi.
 - **Règle dure n°2** : les blocs `env:` sont GÉNÉRÉS par
-  `python scripts/ci_env.py --write` depuis des pools DÉRIVÉS du registre
-  IA, et posés par STEP (le step REPRICE ne reçoit aucune clé payante,
-  lisible dans le YAML). Ne jamais les éditer à la main : modifier le pool,
-  régénérer. Gardiens : `tests/test_ci_env.py` (chaque bloc comparé à son
+  `python scripts/ci_env.py --write` depuis la table `POOLS` de ce script,
+  et posés par STEP (le step REPRICE ne reçoit aucune clé payante, lisible
+  dans le YAML ; aucun pool ne porte de clé IA). Ne jamais les éditer à la
+  main : modifier le pool, régénérer. Gardiens : `tests/test_ci_env.py` (chaque bloc comparé à son
   pool), `tests/test_workflow_secrets.py`.
 - Ne jamais utiliser le contexte `inputs` nu dans un `if:` de job
   (`github.event.inputs.*` n'existe qu'en workflow_dispatch).

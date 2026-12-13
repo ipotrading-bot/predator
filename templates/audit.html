@@ -40,7 +40,7 @@
     <a href="/performance">PERF</a>
   </div>
   <div class="nav-right">
-    <span id="clock">&#8212;</span>
+    <span id="clock" title="Heure locale">&#8212;</span>
   </div>
 </nav>
 
@@ -49,7 +49,7 @@
 
   <div class="page-hdr">
     <div class="page-title">&#9632; AUDIT &mdash; ANALYSE DES SIGNAUX</div>
-    <div class="page-sub">Edge distribution par sport &middot; Signaux actifs &middot; CLV disponible apr&egrave;s impl&eacute;mentation du settlement</div>
+    <div class="page-sub">v{{ version }} &middot; Edge par sport &middot; signaux actifs</div>
   </div>
 
   <!-- ── GLOBAL KPI BAR ─────────────────────────── -->
@@ -70,20 +70,17 @@
       {% else %}
         <div class="kpi-val kv-gray">—</div>
       {% endif %}
-      <div class="kpi-lbl">Edge moyen</div>
-      <div class="kpi-sub">Avantage vs marché sharp</div>
+      <div class="kpi-lbl" title="Avantage moyen sur le prix sharp">Edge moyen</div>
     </div>
 
     <div class="kpi-card">
       <div class="kpi-val kv-green">{{ global_stats.high_value or 0 }}</div>
       <div class="kpi-lbl">HIGH VALUE</div>
-      <div class="kpi-sub">Edge &ge; 2.5%</div>
     </div>
 
     <div class="kpi-card">
       <div class="kpi-val kv-yellow">{{ global_stats.value or 0 }}</div>
       <div class="kpi-lbl">VALUE</div>
-      <div class="kpi-sub">Edge 1.5–2.5%</div>
     </div>
 
   </div>
@@ -91,27 +88,16 @@
 
 {% if audit_data %}
 
-  {% set sport_cfg_audit = [
-    ('basketball','&#127936;','BASKET', '#ff6622'),
-    ('hockey',    '&#127944;','HOCKEY', '#38bdf8'),
-    ('baseball',  '&#9918;','BASEBALL','#f5c518'),
-    ('tennis',    '&#127934;','TENNIS', '#00ccaa'),
-    ('soccer',    '&#9917;','SOCCER', '#00e03a'),
-    ('mma',       '&#129355;','MMA',    '#cc88ff'),
-    ('boxing',    '&#129354;','BOXING', '#ff4488'),
-    ('darts',     '&#127919;','DARTS',  '#00b4e6'),
-    ('cricket',   '&#127951;','CRICKET','#f5c518'),
-    ('rugby',     '&#127945;','RUGBY',  '#ff9900'),
-    ('americanfootball','&#127944;','NFL','#7c3aed'),
-    ('volleyball','&#127952;','VOLLEY', '#ec4899'),
-  ] %}
+  {# Sports, emojis et libellés INJECTÉS par api/index.py (règle n°6) : une
+     carte par sport présent, dans l'ordre du dashboard. #}
+  {% set color = 'var(--blue)' %}
 
   <!-- ── SPORT CARDS ─────────────────────────── -->
   <div class="sport-grid">
-    {% for sport_key, emoji, label, color in sport_cfg_audit %}
-    {% if audit_data.get(sport_key) %}
+    {% for sport_key in audit_sports %}
     {% set d = audit_data[sport_key] %}
-    {% set thr = thresholds.get(sport_key, 1.5) %}
+    {% set emoji = sport_emoji.get(sport_key, '🎯') %}
+    {% set label = sport_label.get(sport_key, sport_key)|upper %}
 
     <div class="sport-card">
       <div class="sc-hdr">
@@ -171,7 +157,6 @@
       </div>
       {% endif %}
     </div>
-    {% endif %}
     {% endfor %}
   </div>
 
@@ -179,9 +164,10 @@
   <div class="clv-chart">
     <div class="clv-chart-title">&#9632; EDGE MOYEN PAR SPORT</div>
     <div class="chart-bars">
-      {% for sport_key, emoji, label, color in sport_cfg_audit %}
-      {% if audit_data.get(sport_key) %}
+      {% for sport_key in audit_sports %}
       {% set d = audit_data[sport_key] %}
+      {% set emoji = sport_emoji.get(sport_key, '🎯') %}
+      {% set label = sport_label.get(sport_key, sport_key)|upper %}
       {% set bh = [(d.avg_edge * 12)|int, 72]|min %}
       {% set bh = [bh, 3]|max %}
       <div class="bar-group">
@@ -193,13 +179,11 @@
         <div class="bar-name">{{ label }}</div>
         <div class="bar-n">n={{ d.count }}</div>
       </div>
-      {% endif %}
       {% endfor %}
     </div>
     <div class="chart-legend">
       <span style="color:var(--green)">&#9632; &ge;2.5% HOT</span>
       <span style="color:var(--yellow)">&#9632; 1.5–2.5% OK</span>
-      <span style="color:var(--t3)">Edge = avantage vs Pinnacle avant ajustement 1XBet</span>
     </div>
   </div>
 
@@ -208,14 +192,12 @@
   <div class="thresholds">
     <div class="thr-title">&#9632; SEUILS DYNAMIQUES &mdash; LEARNING LAYER</div>
     <div class="thr-list">
-      {% for sport_key, emoji, label, color in sport_cfg_audit %}
-      {% if thresholds.get(sport_key) %}
+      {% for sport_key in threshold_sports %}
       <div class="thr-item">
-        <span>{{ emoji }}</span>
+        <span>{{ sport_emoji.get(sport_key, '🎯') }}</span>
         <span class="thr-val" style="color:{{ color }}">{{ thresholds[sport_key] }}%</span>
-        <span class="thr-lbl">{{ label }} MIN</span>
+        <span class="thr-lbl">{{ sport_label.get(sport_key, sport_key)|upper }} MIN</span>
       </div>
-      {% endif %}
       {% endfor %}
     </div>
   </div>
@@ -234,25 +216,14 @@
         <th>Odd</th>
         <th>Edge</th>
         <th>Tier</th>
-        <th>Scan UTC</th>
+        <th>Scan</th>
       </tr>
     </thead>
     <tbody>
       {% for s in recent_signals %}
       {% set edge = s.edge_pct or 0 %}
       <tr>
-        <td>
-          {% if s.sport == 'basketball' %}&#127936;
-          {% elif s.sport == 'hockey' %}&#127944;
-          {% elif s.sport == 'baseball' %}&#9918;
-          {% elif s.sport == 'tennis' %}&#127934;
-          {% elif s.sport == 'soccer' %}&#9917;
-          {% elif s.sport == 'mma' %}&#129355;
-          {% elif s.sport == 'boxing' %}&#129354;
-          {% elif s.sport == 'darts' %}&#127919;
-          {% elif s.sport == 'cricket' %}&#127951;
-          {% else %}&#127919;{% endif %}
-        </td>
+        <td title="{{ sport_label.get(s.sport, s.sport or '') }}">{{ sport_emoji.get(s.sport, '🎯') }}</td>
         <td style="color:#ddd;font-weight:700;white-space:nowrap">{{ s.match }}</td>
         <td style="color:var(--t2)">{{ s.selection_name or s.market or '—' }}</td>
         <td style="color:var(--blue);font-family:var(--font-data)">{{ '%.2f'|format(s.xbet_odd) if s.xbet_odd else '—' }}</td>
@@ -266,7 +237,7 @@
             <span class="status-badge" style="background:rgba(255,255,255,.06);color:var(--t2)">LOW</span>
           {% endif %}
         </td>
-        <td style="color:var(--t2)">{{ s.scanned_at[:16]|replace('T',' ') if s.scanned_at else '—' }}</td>
+        <td style="color:var(--t2)">{% if s.scanned_at %}<span class="tloc" data-iso="{{ s.scanned_at }}" title="Heure locale">{{ s.scanned_at[:16]|replace('T',' ') }} UTC</span>{% else %}—{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -279,8 +250,6 @@
 <div class="empty">
   <div class="empty-icon">&#9632;</div>
   <div>Aucun signal actif pour l'instant.</div>
-  <div style="font-size:var(--fs-cap);margin-top:6px">Le scan tourne 3x/jour &mdash; 10h, 17h, 22h UTC.</div>
-  <div style="font-size:var(--fs-cap);margin-top:4px">Les signaux apparaissent ici d&egrave;s le prochain cycle.</div>
 </div>
 
 {% endif %}
@@ -310,10 +279,17 @@
 </nav>
 
 <script>
+// Heure locale HH:MM et dates en heure locale (JJ/MM HH:MM), comme les
+// autres pages ; sans JS l'UTC reste, étiqueté.
 (function tick(){
-  document.getElementById('clock').textContent = new Date().toISOString().slice(11,16)+' UTC';
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  document.getElementById('clock').textContent = p(d.getHours())+':'+p(d.getMinutes());
   setTimeout(tick,1000);
 })();
+document.querySelectorAll('.tloc[data-iso]').forEach(el => {
+  const d = new Date(el.dataset.iso), p = n => String(n).padStart(2,'0');
+  if(!isNaN(d)) el.textContent = p(d.getDate())+'/'+p(d.getMonth()+1)+' '+p(d.getHours())+':'+p(d.getMinutes());
+});
 </script>
 </body>
 </html>

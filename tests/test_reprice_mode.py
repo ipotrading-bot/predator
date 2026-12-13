@@ -160,7 +160,6 @@ def cabler_reprice(monkeypatch):
     monkeypatch.setattr(eng, "_load_segment_thresholds", lambda _sb: {})
     monkeypatch.setattr(eng, "_load_edge_ceilings", lambda _sb: {})
     monkeypatch.setattr(eng, "_load_odds_ceilings", lambda _sb: {})
-    monkeypatch.setattr(eng, "_load_sport_ranking", lambda _sb: [])
     monkeypatch.setattr(eng.time, "sleep", lambda _s: None)
     monkeypatch.setattr(eng._risk_manager, "check_circuit_breaker", lambda _sb: False)
     monkeypatch.setattr(eng, "_telegram", lambda t: telegrams.append(t))
@@ -355,6 +354,11 @@ def test_dedup_signals_for_telegram(reprice_env):
     sb, _t, _mb = reprice_env
     sig = {"match_id": "rp1", "market_key": "h2h", "selection_name": "Boca Juniors"}
     assert eng._dedup_signals_for_telegram(sb, [sig]) == [sig], "premier passage : le pari part"
+    # 2026-12-12 : le filtre ne pose PLUS le tampon. Tant que Telegram n'a
+    # pas accepté l'envoi, le pari repart — il n'est pas perdu sur une panne.
+    assert eng._dedup_signals_for_telegram(sb, [sig]) == [sig], \
+        "envoi non confirmé : le pari repart au tick suivant"
+    eng._marquer_annonces(sb, [sig])
     assert eng._dedup_signals_for_telegram(sb, [sig]) == [], "même pari dans le TTL : silence"
     other = {"match_id": "rp9", "market_key": "h2h", "selection_name": "River Plate"}
     assert eng._dedup_signals_for_telegram(sb, [other]) == [other], \
