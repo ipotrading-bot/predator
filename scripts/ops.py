@@ -314,9 +314,16 @@ def secrets_prune(args):
         print("  compte personnel, puis exécute-les. Ou relance ici avec --run.")
         print(f"\nVérification : gh secret list --repo {repo}")
         return
+    # Le jeton du Codespace n'a pas la permission `secrets` (403) : `gh` prend
+    # le PAT de l'opérateur (GITHUB_PAT, déjà chargé pour `watchdog`), passé
+    # par l'environnement du sous-processus, jamais affiché ni écrit.
+    env = dict(os.environ)
+    if os.environ.get("GITHUB_PAT"):
+        env["GH_TOKEN"] = os.environ["GITHUB_PAT"]
+        print("Authentification : GITHUB_PAT (le PAT du chien de garde)\n")
     for k in noms:
         r = subprocess.run(["gh", "secret", "delete", k, "--repo", repo],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, env=env)
         err = (r.stderr or "").strip()
         if r.returncode == 0:
             etat = "supprimé"
