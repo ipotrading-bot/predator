@@ -422,10 +422,13 @@ class TestLaPageExplique:
         for retire in ("LEGENDE", "NOTES", "NOTE_COULEURS"):
             assert not hasattr(V, retire) and retire not in INDEX_PY, retire
 
-    def test_le_detail_est_toujours_ouvert(self):
-        """La liste ne porte plus que des paris à venir (2026-12-08) : aucun
-        n'est réglé, le détail n'a plus de raison de se replier."""
-        assert '<details class="wz" open>' in _gabarit("wiz")
+    def test_le_detail_est_ferme_par_defaut(self):
+        """Demande opérateur du 2026-12-13 : les informations Wiz restent
+        fermées tant qu'on ne touche pas le pari. Le match, l'heure, le pari
+        et le verdict restent visibles (dans le `summary`)."""
+        g = _gabarit("wiz")
+        assert '<details class="wz">' in g
+        assert "<details class=\"wz\" open" not in g
 
 
 class TestLeCompteurPermanent:

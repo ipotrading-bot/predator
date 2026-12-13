@@ -103,8 +103,9 @@ details.wz > summary::-webkit-details-marker { display: none; }
   {# ── Les paris étudiés dont le match n'a PAS commencé, du meilleur au pire
      (wiz_view.lignes). Un pari passé sort de la liste (demande opérateur du
      2026-12-08) : son résultat vit dans le compteur, d'où l'absence de
-     colonne « Issue ». Un cercle vide = pas d'avis. Le détail est toujours
-     ouvert. Les pastilles sont dessinées par predator.css. #}
+     colonne « Issue ». Un cercle vide = pas d'avis. Le détail (les
+     informations sous le verdict) est FERMÉ tant qu'on ne touche pas le pari
+     (demande opérateur du 2026-12-13). Les pastilles sont dessinées par predator.css. #}
   <div class="sec-hdr">&#9632; PARIS <em>{{ paris|length }}</em></div>
   <div class="tbl-outer">
     <table class="perf-table">
@@ -114,7 +115,7 @@ details.wz > summary::-webkit-details-marker { display: none; }
         <tr>
           <td class="wz-p">{% if p.couleur %}<span class="wz-dot wz-{{ p.couleur }}" role="img" aria-label="{{ p.couleur }}" title="{{ p.couleur }} · score {{ '%+d'|format(p.score or 0) }}"></span>{% else %}<span class="wz-dot wz-nul" role="img" aria-label="sans avis" title="étudié, pas d'avis"></span>{% endif %}</td>
           <td class="lbl">
-            <details class="wz" open>
+            <details class="wz">
               <summary><div class="h-match">{{ sport_emoji.get(p.sport or '', '🎯') }} {{ p.match or '—' }}</div>
                 {# Date ET heure du coup d'envoi, en clair : la page ne liste que des
                    matchs À VENIR, c'est ce qu'on y cherche. Le jour seul vivait sous
