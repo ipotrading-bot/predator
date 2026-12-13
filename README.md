@@ -24,7 +24,6 @@
    Smarkets     (exchange, comblement, scans standard seulement)
    odds-api.io  (soft, books d'exécution)
    titan007     (football peu couvert, soft et sharp)
-   Kalshi (consensus, mesure seule)
           │
           ▼
    ┌──────────────────────┐
@@ -369,8 +368,6 @@ predator/
 │   ├── smarkets.py          # Exchange en comblement, scans standard seulement
 │   ├── titan007.py          # Cotes soft ET sharp, ligues de football peu couvertes ailleurs
 │   ├── harvester.py         # Orchestration de la collecte + appariement
-│   ├── free_sources.py      # Consensus Kalshi — mesure seule, appelé EN DERNIER par harvester
-│   ├── prediction_markets.py# Kalshi — rôle consensus (Polymarket retiré le 2026-12-13)
 │   ├── source_adapter.py    # Cadre commun : appariement temps+ligue+STRUCTURE, divergence en POINTS
 │   ├── exchange_match.py    # Appariement des marchés d'exchange
 │   ├── execution_books.py   # Books d'exécution : line shopping à ligne égale, book d'origine par prix

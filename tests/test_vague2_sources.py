@@ -6,7 +6,8 @@ Un gardien par correctif (constats numérotés de l'audit du 2026-12-12) :
   6. odds-api.io garde le nul hors football (le moteur refuse alors le
      1X2 de temps réglementaire) et une « ml » n'est jamais écrasée par un
      « 1x2 » ;
-  9. Polymarket retiré, mesure Kalshi appariée à ligue exigée ;
+  9. Polymarket retiré, puis Kalshi et toute la mesure de consensus
+     (retrait du 2026-12-13, décision opérateur) ;
  13. `daily_quota.add` n'écrit jamais moins que ce que le processus a
      lui-même écrit ;
  14. liste blanche tennis PAR CIRCUIT, liste effective inchangée ;
@@ -156,35 +157,64 @@ def test_le_football_garde_son_1x2():
     assert obs == []
 
 
-# ── 9. Polymarket retiré, appariement à ligue exigée ───────────────────
+# ── 9. Marchés de prédiction retirés (Polymarket, puis Kalshi) ─────────
+# Décision opérateur du 2026-12-13 (INCIDENTS.md, « Sources de cotes ») :
+# la mesure de consensus n'émettait rien, n'avait aucun lecteur, et le
+# dernier scan relu n'appariait aucun match. Ces gardiens échouent si elle
+# revient : module, appel dans le harvester, registre ou simple mention.
 
-def test_le_consensus_ne_lit_plus_que_kalshi(monkeypatch):
-    from core import prediction_markets as pm
-    urls = []
-    monkeypatch.setattr(pm, "_get_json", lambda url: urls.append(url) or None)
-    assert pm.fetch_consensus("epl") == []
-    assert urls and all("kalshi" in u for u in urls)
-    assert not hasattr(pm, "fetch_polymarket") and not hasattr(pm, "POLY_BASE")
+def _racine():
+    from pathlib import Path
+    return Path(__file__).resolve().parent.parent
 
 
-def test_la_mesure_de_consensus_exige_la_ligue(monkeypatch):
-    from datetime import datetime, timezone
+def _python_hors_tests():
+    """Les .py suivis par git hors tests/ (repli : tout le dépôt hors
+    dossiers cachés). Chemins dérivés de __file__, jamais en dur."""
+    import subprocess
+    racine = _racine()
+    try:
+        sortie = subprocess.run(["git", "ls-files", "*.py"], cwd=racine,
+                                capture_output=True, text=True, check=True).stdout
+        fichiers = [racine / f for f in sortie.split()]
+    except (OSError, subprocess.CalledProcessError):
+        fichiers = []
+    if not fichiers:
+        fichiers = [f for f in racine.rglob("*.py")
+                    if not any(p.startswith(".") for p in f.relative_to(racine).parts)]
+    return [f for f in fichiers
+            if f.exists() and f.relative_to(racine).parts[0] != "tests"]
 
-    from core import free_sources
-    from core.source_adapter import Fixture
-    vus = {}
-    monkeypatch.setattr(free_sources, "load_scorecard", lambda _n: {})
-    monkeypatch.setattr(free_sources, "save_scorecard", lambda _c: None)
-    monkeypatch.setattr(free_sources, "consensus_fixtures", lambda _sid: [
-        Fixture(source="kalshi", match_id="k", kickoff=datetime.now(timezone.utc), league="epl")])
 
-    def pair(left, right, **kw):
-        vus.update(kw)
-        return []
-    monkeypatch.setattr(free_sources, "pair_fixtures", pair)
-    free_sources.measure_slate_consensus(1, [{"id": "a", "home": "H", "away": "A",
-                                              "odds_1xbet": {"1": 2.0, "X": 3.0, "2": 4.0}}])
-    assert vus.get("require_league") is True
+def test_les_modules_du_consensus_n_existent_plus():
+    for nom in ("prediction_markets.py", "free_sources.py"):
+        assert not (_racine() / "core" / nom).exists(), f"core/{nom} est revenu"
+
+
+def test_aucun_fichier_python_ne_cite_le_marche_de_prediction():
+    """Hors tests, aucun .py ne contient « kalshi » ni n'importe les
+    modules retirés — un commentaire compris : une mention est le premier
+    pas d'un rebranchement que l'opérateur n'a pas décidé."""
+    fichiers = _python_hors_tests()
+    assert fichiers, "aucun fichier Python trouvé : le gardien serait vide"
+    coupables = []
+    for f in fichiers:
+        texte = f.read_text(encoding="utf-8", errors="replace")
+        bas = texte.lower()
+        if ("kalshi" in bas
+                or "import prediction_markets" in texte
+                or "from core.prediction_markets" in texte
+                or "from core.free_sources" in texte
+                or "import free_sources" in texte):
+            coupables.append(str(f.relative_to(_racine())))
+    assert not coupables, f"marché de prédiction cité dans : {coupables}"
+
+
+def test_le_harvester_et_le_registre_n_appellent_plus_le_consensus():
+    from core import harvester
+    from core.source_adapter import CALL_ORDER
+    assert not hasattr(harvester, "_measure_consensus")
+    assert "prediction_markets" not in CALL_ORDER
 
 
 # ── 13. daily_quota : jamais sous ce qu'on a soi-même écrit ────────────

@@ -39,7 +39,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with:
         python-version: '3.11'
         # PAS de `cache: 'pip'` : site-packages est déjà en cache (step
@@ -51,7 +51,7 @@ runs:
     - name: Restaurer site-packages
       if: inputs.fast-install == 'true'
       id: pkg
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ${{ env.pythonLocation }}/lib/python3.11/site-packages
         # Les DEUX fichiers entrent dans la clé, et `dev` aussi : sans lui,

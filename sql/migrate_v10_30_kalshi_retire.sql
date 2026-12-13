@@ -1,0 +1,110 @@
+-- ============================================================================
+-- migrate_v10_30_kalshi_retire.sql — LES CLÉS `meta` DU MARCHÉ DE PRÉDICTION
+-- (KALSHI) RETIRÉ (2026-12-13)
+--
+-- POURQUOI. Décision opérateur du 2026-12-13 : Kalshi est RETIRÉ, après
+-- Polymarket le même jour. La mesure de consensus (`core/free_sources.py`,
+-- `core/prediction_markets.py`, supprimés) n'émettait jamais, rien ne lisait
+-- son résultat, et le dernier scan relu n'appariait aucun match.
+-- INCIDENTS.md, « Sources de cotes ».
+--
+-- CE QUI PART (62 clés, relevées en lecture seule le 2026-12-13) :
+--   · `source_scorecard_prediction_markets` — le scorecard que la mesure
+--     écrivait et que personne ne lisait (matched=834 cumulés depuis août,
+--     médiane de divergence 1,375 pt) ;
+--   · `quota_prediction_markets_<AAAAMMJJ>` — 61 compteurs journaliers
+--     (20261014 → 20261213 ; 32 requêtes/jour, 36 le 20261016, 22 le
+--     20261213 au relevé). `core/meta_retention.py` les aurait purgés d'ici
+--     60 jours ; ils partent avec la source plutôt que de traîner.
+--
+-- ⚠️ À APPLIQUER APRÈS LE DÉPLOIEMENT du retrait : avant, chaque scan récrit
+-- le compteur du jour et le scorecard. Le compteur du jour de l'application
+-- peut donc valoir plus que 22 : relire sa valeur avant, si on tient à la
+-- restaurer exactement.
+--
+-- CE QUI RESTE : tout le reste de `meta`, aucune ligne de résultats.
+-- Idempotente.
+-- ============================================================================
+
+BEGIN;
+
+DELETE FROM public.meta
+ WHERE key = 'source_scorecard_prediction_markets'
+    OR key ~ '^quota_prediction_markets_[0-9]{8}$';
+
+COMMIT;
+
+-- SELECT TÉMOIN : 0 ligne quand appliquée.
+-- SELECT key FROM public.meta
+--  WHERE key ILIKE '%kalshi%' OR key ILIKE '%prediction_market%'
+--     OR key ILIKE '%free_source%' OR key ILIKE '%predmkt%';
+
+-- ----------------------------------------------------------------------------
+-- RESTAURATION (valeurs relevées le 2026-12-13, avant application).
+-- Le scorecard est restauré au relevé ; sa valeur exacte au moment de
+-- l'application (si un scan l'a récrit entre-temps) est à relire avant.
+--
+-- INSERT INTO public.meta (key, value) VALUES
+--   ('source_scorecard_prediction_markets', '{"source": "prediction_markets", "matched": 834, "errors": 0, "requests": 0, "divergence_samples": [4.435, 1.027, 1.155, 4.37, 5.598, 1.127, 1.927, 2.436, 4.076, 4.955, 7.195, 0.31, 0.621, 0.66, 0.126, 1.987, 0.563, 1.392, 5.248, 0.278, 1.392, 1.178, 5.154, 0.284, 0.284, 0.284, 1.337, 0.498, 4.321, 0.363, 2.509, 3.938, 2.509, 0.417, 1.065, 0.606, 0.247, 1.154, 1.178, 1.587, 0.216, 0.856, 1.757, 0.985, 0.985, 1.207, 0.051, 1.207, 0.051, 0.635, 1.637, 0.395, 0.984, 1.227, 1.537, 1.985, 0.132, 0.597, 0.655, 0.314, 0.447, 0.677, 0.773, 1.163, 0.469, 0.3, 0.749, 0.749, 3.2, 1.272, 2.194, 0.261, 0.541, 0.736, 0.912, 1.644, 0.09, 0.91, 0.504, 0.098, 0.873, 1.222, 1.368, 3.206, 3.586, 10.594, 8.304, 0.266, 5.735, 8.75, 1.459, 1.459, 0.772, 0.28, 0.486, 3.302, 1.941, 1.941, 10.711, 0.625, 0.618, 6.749, 0.788, 6.039, 0.071, 6.039, 1.0, 2.868, 0.255, 0.849, 1.022, 0.212, 0.243, 0.475, 0.528, 0.71, 0.849, 1.905, 3.411, 4.828, 11.981, 0.212, 0.475, 0.51, 0.778, 0.849, 1.905, 3.411, 0.543, 0.801, 1.899, 1.999, 2.192, 11.723, 0.274, 0.543, 1.172, 3.024, 0.274, 0.543, 1.737, 2.772, 0.274, 0.543, 0.616, 0.801, 2.764, 9.924, 4.045, 5.623, 7.353, 1.014, 0.186, 1.014, 1.061, 1.407, 1.923, 2.009, 4.323, 0.114, 0.719, 1.098, 1.198, 1.444, 1.59, 2.36, 3.401, 5.873, 0.114, 0.509, 0.529, 1.198, 1.583, 1.599, 1.685, 2.595, 6.582, 0.158, 0.329, 0.521, 0.529, 0.714, 0.893, 1.198, 2.104, 7.077, 0.158, 0.27, 0.329, 0.529, 1.061, 1.292, 2.104, 7.077, 0.336, 0.785, 0.79, 1.712, 5.927, 7.077, 10.517, 0.432, 0.545, 1.466, 5.196, 5.319, 6.754, 11.976, 4.044, 1.382, 1.382, 0.796, 2.245, 2.943, 0.124, 2.344, 2.943, 0.671, 2.044, 2.943, 4.952, 0.237, 1.715, 1.973, 2.145, 4.753, 0.672, 1.715, 2.586, 2.942, 5.329, 0.46, 1.757, 9.573, 9.306, 9.573, 9.573, 0.22, 1.521, 7.317, 0.259, 1.545, 9.573, 0.41, 0.971, 0.628, 6.169, 1.177, 1.192, 0.597, 1.192, 0.597, 1.192, 0.226, 1.539, 0.465, 0.731, 3.742, 0.228, 0.443, 8.599, 10.759, 0.12, 0.266, 0.293, 0.368, 0.68, 2.712, 10.759, 7.692, 8.697, 8.697, 8.697, 8.352, 7.692, 7.712, 11.948, 8.049, 11.611, 11.611, 11.611, 11.611, 10.309, 2.994, 6.105, 6.576, 5.58, 2.11, 4.218, 3.628, 1.523, 1.523, 2.869, 1.418, 2.257, 2.395, 8.044, 4.611, 1.366, 5.875], "median_divergence_pts": 1.375, "freshness_median_s": null, "trust": null, "role": null, "shadow": true, "promoted_at": null, "demoted_at": null}'),
+--   ('quota_prediction_markets_20261014', '32'),
+--   ('quota_prediction_markets_20261015', '32'),
+--   ('quota_prediction_markets_20261016', '36'),
+--   ('quota_prediction_markets_20261017', '32'),
+--   ('quota_prediction_markets_20261018', '32'),
+--   ('quota_prediction_markets_20261019', '32'),
+--   ('quota_prediction_markets_20261020', '32'),
+--   ('quota_prediction_markets_20261021', '32'),
+--   ('quota_prediction_markets_20261022', '32'),
+--   ('quota_prediction_markets_20261023', '32'),
+--   ('quota_prediction_markets_20261024', '32'),
+--   ('quota_prediction_markets_20261025', '32'),
+--   ('quota_prediction_markets_20261026', '32'),
+--   ('quota_prediction_markets_20261027', '32'),
+--   ('quota_prediction_markets_20261028', '32'),
+--   ('quota_prediction_markets_20261029', '32'),
+--   ('quota_prediction_markets_20261030', '32'),
+--   ('quota_prediction_markets_20261031', '32'),
+--   ('quota_prediction_markets_20261101', '32'),
+--   ('quota_prediction_markets_20261102', '32'),
+--   ('quota_prediction_markets_20261103', '32'),
+--   ('quota_prediction_markets_20261104', '32'),
+--   ('quota_prediction_markets_20261105', '32'),
+--   ('quota_prediction_markets_20261106', '32'),
+--   ('quota_prediction_markets_20261107', '32'),
+--   ('quota_prediction_markets_20261108', '32'),
+--   ('quota_prediction_markets_20261109', '32'),
+--   ('quota_prediction_markets_20261110', '32'),
+--   ('quota_prediction_markets_20261111', '32'),
+--   ('quota_prediction_markets_20261112', '32'),
+--   ('quota_prediction_markets_20261113', '32'),
+--   ('quota_prediction_markets_20261114', '32'),
+--   ('quota_prediction_markets_20261115', '32'),
+--   ('quota_prediction_markets_20261116', '32'),
+--   ('quota_prediction_markets_20261117', '32'),
+--   ('quota_prediction_markets_20261118', '32'),
+--   ('quota_prediction_markets_20261119', '32'),
+--   ('quota_prediction_markets_20261120', '32'),
+--   ('quota_prediction_markets_20261121', '32'),
+--   ('quota_prediction_markets_20261122', '32'),
+--   ('quota_prediction_markets_20261123', '32'),
+--   ('quota_prediction_markets_20261124', '32'),
+--   ('quota_prediction_markets_20261125', '32'),
+--   ('quota_prediction_markets_20261126', '32'),
+--   ('quota_prediction_markets_20261127', '32'),
+--   ('quota_prediction_markets_20261128', '32'),
+--   ('quota_prediction_markets_20261129', '32'),
+--   ('quota_prediction_markets_20261130', '32'),
+--   ('quota_prediction_markets_20261201', '32'),
+--   ('quota_prediction_markets_20261202', '32'),
+--   ('quota_prediction_markets_20261203', '32'),
+--   ('quota_prediction_markets_20261204', '32'),
+--   ('quota_prediction_markets_20261205', '32'),
+--   ('quota_prediction_markets_20261206', '32'),
+--   ('quota_prediction_markets_20261207', '32'),
+--   ('quota_prediction_markets_20261208', '32'),
+--   ('quota_prediction_markets_20261209', '32'),
+--   ('quota_prediction_markets_20261210', '32'),
+--   ('quota_prediction_markets_20261211', '32'),
+--   ('quota_prediction_markets_20261212', '32'),
+--   ('quota_prediction_markets_20261213', '22')
+-- ON CONFLICT (key) DO NOTHING;

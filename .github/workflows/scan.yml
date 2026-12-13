@@ -107,7 +107,7 @@ jobs:
     # borne, pas un coût — un run tué à 8 min le 2026-07-07 a coûté un scan.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
         with:

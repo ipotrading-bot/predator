@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup   # pool 'none' : aucun secret, tests purs
         with:
           dev: 'true'                    # pytest + pyflakes, versions verrouillées
@@ -73,7 +73,7 @@ jobs:
     environment: production
     timeout-minutes: 10   # un `vercel deploy` pendu consommait 6 h avant le 2026-08-22
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # ÉPINGLÉ (D2) : `vercel@latest` laissait npm choisir, au moment du run,
       # l'outil qui pousse en PRODUCTION. C'est le dernier maillon flottant de
       # la chaîne de déploiement, et le plus sensible.

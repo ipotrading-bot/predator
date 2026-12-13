@@ -1,31 +1,29 @@
 """
-tests/test_free_sources_wiring.py — la sortie réseau (core/net.py) et le
-consensus Kalshi, ce qui reste de la « mission 3 ».
+tests/test_free_sources_wiring.py — la sortie réseau (core/net.py), ce qui
+reste de la « mission 3 ».
 
-1. `core/net.py` — porte de sortie proxy pour les sources filtrées par IP
-   (le relais Cloudflare est RETIRÉ le 2026-09-10, voir TestRelaisRetire). Née pour odds.500.com (200 depuis un poste de dev, `Connection
-   refused` depuis les runners GitHub : la PLAGE D'IP est refusée, aucune
-   correction de code ne lève ça), elle sert aujourd'hui aux sources de
-   SCORES du settlement (core/score_sources.py, ESPN…). Le module doit
-   rester strictement inerte tant qu'aucun proxy n'est configuré — sinon
-   on impose un proxy à des sources qui n'en ont pas besoin.
-
-2. Kalshi — branché (Polymarket retiré le 2026-12-13). Le module existait depuis le 2026-08-22 et
-   n'était importé NULLE PART hors de ses tests : capacité morte en silence.
-   Rôle `consensus` : il mesure, il n'émet jamais et ne modifie aucun prix.
+`core/net.py` — porte de sortie proxy pour les sources filtrées par IP
+(le relais Cloudflare est RETIRÉ le 2026-09-10, voir TestRelaisRetire). Née
+pour odds.500.com (200 depuis un poste de dev, `Connection refused` depuis
+les runners GitHub : la PLAGE D'IP est refusée, aucune correction de code ne
+lève ça), elle sert aujourd'hui aux sources de SCORES du settlement
+(core/score_sources.py, ESPN…). Le module doit rester strictement inerte
+tant qu'aucun proxy n'est configuré — sinon on impose un proxy à des sources
+qui n'en ont pas besoin.
 
 odds500, 7M et le dictionnaire d'alias sont RETIRÉS le 2026-09-03 (mur
-anti-bot EdgeOne, décision opérateur) — leurs tests avec eux.
+anti-bot EdgeOne, décision opérateur) — leurs tests avec eux. La mesure de
+consensus contre les marchés de prédiction (core/free_sources.py,
+core/prediction_markets.py) est RETIRÉE le 2026-12-13, décision opérateur :
+son gardien de retrait est dans tests/test_vague2_sources.py.
 
 Aucun réseau (tests/conftest.py) : tout ce qui sort est stubbé.
 """
 import os
-from datetime import datetime, timezone
 
 import pytest
 
-from core import free_sources, net
-from core.source_adapter import Fixture
+from core import net
 
 
 # ── 1. core/net.py ──────────────────────────────────────────────────────
@@ -228,65 +226,9 @@ class TestRelaisRetire:
             assert not (racine / f).exists(), f"{f} : script du relais revenu"
 
 
-# ── 2. Kalshi branché ───────────────────────────────────────
+# ── 2. Sources asiatiques retirées ──────────────────────────────────────
 
-def _fx(gid, kickoff):
-    return Fixture(source="consensus", match_id=str(gid), kickoff=kickoff,
-                   league="L", home="H", away="A", team_ids=("1", "2"), lang="en")
-
-
-class TestConsensusBranche:
-
-    def test_le_harvester_appelle_bien_la_mesure(self, monkeypatch):
-        """La panne d'origine : le module n'était importé NULLE PART.
-        Ce test échoue si quelqu'un débranche à nouveau l'appel."""
-        from core import harvester
-        appels = []
-        monkeypatch.setattr(free_sources, "measure_slate_consensus",
-                            lambda sid, ms: appels.append((sid, len(ms))))
-        harvester._measure_consensus(1, [{"id": "a"}])
-        assert appels == [(1, 1)]
-
-    def test_ne_modifie_jamais_le_slate(self, monkeypatch):
-        """Rôle `consensus` : il mesure, il n'émet pas et ne reprice pas."""
-        monkeypatch.setattr(free_sources, "load_scorecard", lambda _n: {})
-        monkeypatch.setattr(free_sources, "save_scorecard", lambda _c: None)
-        monkeypatch.setattr(free_sources, "consensus_fixtures",
-                            lambda _sid: [_fx("k1", datetime.now(timezone.utc))])
-        monkeypatch.setattr(free_sources, "pair_fixtures", lambda _l, _r, **_k: [])
-        slate = [{"id": "a", "home": "H", "away": "A",
-                  "odds_1xbet": {"1": 2.0, "X": 3.0, "2": 4.0}}]
-        avant = [dict(m) for m in slate]
-        free_sources.measure_slate_consensus(1, slate)
-        assert slate == avant
-
-    def test_un_sport_non_couvert_ne_coute_aucun_appel(self, monkeypatch):
-        """Kalshi ne cote qu'EPL/UCL/NFL/NBA."""
-        def _boom(_sid):
-            raise AssertionError("appel réseau pour un sport non couvert")
-        monkeypatch.setattr(free_sources, "consensus_fixtures", _boom)
-        assert free_sources.measure_slate_consensus(99, [{"id": "a"}]) == 0
-
-    def test_une_panne_des_marches_ne_casse_rien(self, monkeypatch):
-        """Best-effort, comme toute source de ce dépôt."""
-        monkeypatch.setattr(free_sources, "load_scorecard", lambda _n: {})
-        monkeypatch.setattr(free_sources, "save_scorecard", lambda _c: None)
-        monkeypatch.setattr(free_sources, "record_observation",
-                            lambda card, **_k: card)
-
-        def _boom(_sid):
-            raise RuntimeError("API morte")
-        monkeypatch.setattr(free_sources, "consensus_fixtures", _boom)
-        assert free_sources.measure_slate_consensus(1, [{"id": "a"}]) == 0
-
-    def test_le_coupe_circuit_debranche_la_mesure(self, monkeypatch):
-        """`FREE_SOURCES=0` : aucun appel, aucune écriture."""
-        monkeypatch.setattr(free_sources, "ENABLED", False)
-
-        def _boom(_sid):
-            raise AssertionError("appel malgré FREE_SOURCES=0")
-        monkeypatch.setattr(free_sources, "consensus_fixtures", _boom)
-        assert free_sources.measure_slate_consensus(1, [{"id": "a"}]) == 0
+class TestSourcesAsiatiquesRetirees:
 
     def test_plus_aucune_source_asiatique_dans_le_depot(self):
         """odds500, 7M et le dictionnaire d'alias sont partis le 2026-09-03 :

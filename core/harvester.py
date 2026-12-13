@@ -1,9 +1,14 @@
 """
 core/harvester.py — Tier 2 : sources soft gratuites, line shopping
-Soft source : odds-api.io + titan007 ; consensus Kalshi (mesure seule)
+Soft source : odds-api.io + titan007
 Sharp source: Pinnacle via titan007, exchange servi par odds-api.io ;
 Matchbook/Smarkets enrichissent ensuite côté moteur (run_engine)
 All timestamps : UTC/GMT.
+
+2026-12-13 : la mesure de consensus contre le marché de prédiction, appelée
+EN DERNIER après la fusion, est RETIRÉE (décision opérateur) : elle n'émettait
+rien, n'avait aucun lecteur et le dernier scan relu n'appariait aucun match.
+Voir INCIDENTS.md, « Sources de cotes ».
 
 2026-09-03 : le LineFeed 1xbet/Melbet/22bet est RETIRÉ (décision opérateur :
 « si une source est inutilisable, il faut la dégager »). Bloqué par IP depuis
@@ -172,26 +177,7 @@ def _fetch_multi_book(sport_id: int) -> list:
                 sources.add(book)
                 existing["_soft_source"] = "+".join(sorted(sources))
 
-    # Marché de prédiction (Kalshi) — rôle CONSENSUS, jamais sharp.
-    # Ils ne modifient ni un prix ni un signal : ils confrontent le slate à un
-    # avis qui ne recopie aucun bookmaker, et crient quand un « edge » ressemble
-    # à un prix périmé. Best-effort, jamais bloquant.
-    _measure_consensus(sport_id, merged)
-
     return merged
-
-
-def _measure_consensus(sport_id: int, merged: list) -> None:
-    """Confronte le slate aux marchés de prédiction — mesure seule.
-
-    Import PARESSEUX et jamais bloquant : un harvester qui ne sert pas le
-    football n'a aucune raison de payer cet import.
-    """
-    try:
-        from core.free_sources import measure_slate_consensus
-        measure_slate_consensus(sport_id, merged)
-    except Exception as e:
-        log.warning("consensus: %s — ignoré ce cycle", e)
 
 
 def fetch_matches():

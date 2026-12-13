@@ -31,8 +31,7 @@ import re
 
 import pytest
 
-from core import (daily_quota, odds_api_io, prediction_markets, score_sources,
-                  titan007)
+from core import daily_quota, odds_api_io, score_sources, titan007
 
 # Sources qui dépensent un budget journalier ET qui alimentent un scan.
 # core/ai_search.py en est SORTI le 2026-09-02 (budgets Tavily et
@@ -49,9 +48,8 @@ SOURCES_BUDGETEES = {
 EXEMPTEES = {
     # (odds500 et 7M, exemptées ici jusqu'au 2026-09-03, sont RETIRÉES —
     # mur anti-bot EdgeOne sur 500.com, décision opérateur.)
-    # Rôle CONSENSUS : mesure et n'émet jamais. Mesuré le 2026-08-27,
-    # 74 marchés cotés et 0 apparié au slate.
-    "core/prediction_markets.py": prediction_markets,
+    # (core/prediction_markets.py, exempté ici comme mesure de consensus
+    # qui n'émettait jamais, est RETIRÉ le 2026-12-13 — décision opérateur.)
     # Sources de SCORES du settlement (2026-09-02) : budgets journaliers
     # partagés (daily_quota) mais SANS rythme horaire, et c'est voulu —
     # étaler le settlement était une faute (incident du 2026-08-28 : un match

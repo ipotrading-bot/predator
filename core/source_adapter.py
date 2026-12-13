@@ -7,8 +7,10 @@ depuis le 2026-12-13. Ce qui suit les cite comme l'histoire des mesures qui
 ont fondé ce cadre ; les sources vivantes sont celles de `CALL_ORDER`.
 Lecteurs vivants : `league_rank` (tri avant cap, titan007 et odds-api.io),
 `ligue_exclue` / `hors_perimetre_vivant` (périmètre), `league_key_*`
-(corrélation, affichage), `pair_fixtures` / `cross_check` / scorecard
-(mesure de consensus Kalshi, core/free_sources).
+(corrélation, affichage). `pair_fixtures` / `cross_check` / scorecard n'ont
+plus de lecteur de production depuis le retrait, le 2026-12-13, de la
+mesure de consensus contre le marché de prédiction (core/free_sources et
+core/prediction_markets supprimés) ; seuls leurs tests les appellent.
 
 CE QUE ÇA RÉSOUT
 ----------------
@@ -91,7 +93,7 @@ AMBIGUITY_MARGIN_PTS = float(os.environ.get("SOURCE_AMBIGUITY_MARGIN_PTS", "2.0"
 # AUDIT.md §3bis : une source sort d'ici dans le commit qui la retire, ce que
 # vérifient les gardiens de tests/test_titan007.py et tests/test_smarkets.py.
 CALL_ORDER = ("odds_api", "titan007", "matchbook", "smarkets",
-              "odds_api_io", "prediction_markets")
+              "odds_api_io")
 
 
 # ── Probabilités ─────────────────────────────────────────────────────
@@ -214,7 +216,7 @@ LEAGUE_MAP = {
     "阿甲": "argentina_primera", "日职": "j_league", "日乙": "j_league_2",
     "韩职": "k_league", "欧冠": "ucl", "欧联": "uel", "德国杯": "dfb_pokal",
     "芬兰超级联赛": "veikkausliiga",
-    # libellés anglais (7M et Polymarket, retirés ; Kalshi)
+    # libellés anglais (7M et les marchés de prédiction, retirés)
     "english premier league": "epl", "premier league": "epl", "epl": "epl",
     "spanish la liga": "laliga", "la liga": "laliga", "laliga": "laliga",
     "italian serie a": "seriea", "serie a": "seriea",
@@ -665,9 +667,10 @@ def pair_fixtures(left: list, right: list,
 
 
 # ── Scorecard par source (table `meta`) ──────────────────────────────
-# Mesure seule : écrit par core/free_sources, lu par personne d'autre (la
-# promotion / rétrogradation automatique est retirée le 2026-12-13, elle
-# n'avait aucun appelant).
+# Mesure seule, SANS ÉCRIVAIN de production depuis le 2026-12-13 : son seul
+# appelant, la mesure de consensus de core/free_sources, est retiré ce
+# jour-là (la promotion / rétrogradation automatique l'était déjà, sans
+# appelant).
 
 _SCORECARD_KEY = "source_scorecard_{name}"
 

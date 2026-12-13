@@ -3831,7 +3831,7 @@ def run():
             xbet_matches = (_odds_api_io_all(hours_ahead=hours_ahead)
                             + _titan007_fetch(hours_ahead=hours_ahead))
         else:
-            log.info("📡 Tier 2 — Harvest odds-api.io + titan007 (+ consensus Kalshi)...")
+            log.info("📡 Tier 2 — Harvest odds-api.io + titan007...")
             xbet_matches = fetch_matches()
             _note_harvest_result(sb, xbet_matches)
         # Abandon seulement si RIEN n'a été trouvé nulle part : depuis que ce

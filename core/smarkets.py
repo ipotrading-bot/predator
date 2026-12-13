@@ -98,7 +98,18 @@ REVUE DU 2026-09-22, faite le 2026-09-20 puis le 2026-10-22 — SMARKETS RESTE.
 09-20 : 86 scans standard, M/T médian 21,0 %, un seul HTTP 403 (INCIDENTS.md,
 « Smarkets — RESTE »). 10-22 : 5 scans standard du 19 au 22/10, +31 à +45
 nouveaux sur 177 à 189, médiane ≈ 22 %, aucun refus. Aucune des deux branches
-n'est atteinte ; aucune nouvelle échéance n'a été fixée depuis.
+n'est atteinte.
+REVUE DU 2026-12-13, faite le 2026-12-13 (demande opérateur) — SMARKETS RESTE.
+123 scans standard du 01 au 13/12 : 102 portent la ligne (les 21 autres
+dégradés en reprice, Smarkets n'y est pas appelée). M/T médian 29,6 %
+(moyenne 29,3 %, min 12,3 %, 0 scan sous 10 %), médianes journalières de
+15 % (12-01) à 41 % (12-09) ; N médian 174, +72 nouveaux sur 226. Aucun
+HTTP 401/403/451 ; une seule panne isolée (503, un délai dépassé).
+La base ne dit PAS quel exchange a servi un signal (`sharp_sources` ne
+porte qu'un booléen « exchange », `closing_source` vaut « exchange ») :
+le critère reste mesuré dans les logs, comme aux deux revues d'avant.
+REVUE le 2027-03-13, même critère sur les scans standard des 30 jours
+précédents.
 
 Sortie : {norm_key: {"match","home","away","1","X","2","commence_time",
 "_source":"smarkets", "totals"?, "spreads"?}} — la forme exacte de

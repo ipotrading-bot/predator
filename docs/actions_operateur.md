@@ -461,10 +461,10 @@ python scripts/ops.py supabase sql "select count(*) from team_aliases"
   (`core/matchbook.SPORT_IDS`), et odds-api.io le sert côté soft.
 - **7M** est parti avec odds500 le 2026-09-03 : un dictionnaire de noms sans
   source à traduire.
-- **Kalshi** n'est pas un gisement mais un garde-fou : il mesure et n'émet
-  jamais (Polymarket retiré le 2026-12-13 : 406 sur les runners, aucun
-  lecteur). Mesuré le 2026-08-27 : 74 marchés cotés,
-  **0 apparié** au slate.
+- **Les marchés de prédiction** (Polymarket, puis Kalshi) sont RETIRÉS le
+  2026-12-13, décision opérateur : une mesure de consensus qui n'émettait
+  jamais, sans lecteur, 0 match apparié au dernier scan relu. Rien à faire
+  côté opérateur : aucune clé, aucun secret.
 
 ---
 

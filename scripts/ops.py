@@ -546,20 +546,8 @@ def sources():
 
     # (Les sources gratuites Asie — odds500, 7M — sont RETIRÉES le 2026-09-03 :
     # mur anti-bot EdgeOne sur 500.com, décision opérateur. Les marchés de
-    # prédiction, seule pièce restante de la « mission 3 », sont sondés ici
-    # parce que ce sont eux qui meurent en silence.)
-
-    print("── Consensus · Kalshi (jamais sharp, arbitre) ──")
-    from core.prediction_markets import probe as pm_probe             # noqa: E402
-    from core.prediction_markets import fetch_consensus               # noqa: E402
-    ok, detail = pm_probe()
-    print(f"  joignabilité : {'OK' if ok else 'KO'} — {detail}")
-    if ok:
-        for league in ("epl", "ucl", "nfl", "nba"):
-            try:
-                print(f"    {league:<4} {len(fetch_consensus(league)):>3} marché(s) coté(s)")
-            except Exception as e:
-                print(f"    {league:<4} ERREUR {type(e).__name__}")
+    # prédiction, dernière pièce de la « mission 3 », le sont le 2026-12-13 :
+    # mesure sans lecteur, 0 match apparié — décision opérateur.)
 
 
 def watchdog():

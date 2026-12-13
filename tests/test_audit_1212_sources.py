@@ -69,7 +69,6 @@ def _t7_match(par_book=None, sharp=None):
 def _recolter(monkeypatch, oai_rows, t7_rows):
     monkeypatch.setattr(harvester, "_fetch_from_odds_api_io", lambda sid: oai_rows)
     monkeypatch.setattr(harvester, "_t7_fetch", lambda: t7_rows)
-    monkeypatch.setattr(harvester, "_measure_consensus", lambda sid, merged: None)
     (m,) = harvester._fetch_multi_book(harvester._T7_SPORT_ID)
     return m
 

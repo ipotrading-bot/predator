@@ -968,6 +968,36 @@ empirique et tout backtest qui les ignorerait aurait un biais de survie.
 Une source qui « répond » ne porte pas forcément un prix, et une source qui
 échoue ne le fait presque jamais bruyamment.
 
+### Kalshi retiré : la mesure de consensus n'avait aucun lecteur (2026-12-13, décision opérateur)
+
+Décision opérateur du 2026-12-13, le jour même du retrait de Polymarket.
+Kalshi était le dernier occupant de `core/prediction_markets.py` et de
+`core/free_sources.py`, appelés EN DERNIER par `core/harvester.py` après la
+fusion du slate. Rôle `consensus` : il n'émettait jamais, ne repriçait rien,
+et rien (émission, page, rapport) ne lisait ce qu'il écrivait. Le dernier
+scan relu (2026-12-12) : 13 matchs cotés, 0 paire sur 130×13. Le scorecard
+porte 834 paires cumulées depuis août, toutes antérieures à l'appariement à
+ligue exigée et sans aucun usage.
+
+Ce qui part : les deux modules et `tests/test_prediction_markets.py` ;
+l'appel `_measure_consensus` du harvester ; l'entrée `prediction_markets`
+de `source_adapter.CALL_ORDER` ; le bloc « Consensus » de `ops.py sources` ;
+le libellé « (+ consensus Kalshi) » du scan ; les réglages `PREDMKT_*` et
+`FREE_SOURCES` (coupe-circuit) de `.env.example`. Aucune clé, aucun secret,
+aucun pool CI : `FREE_SOURCES_PROXY` appartient à `core/net.py` (scores) et
+reste. En base, `sql/migrate_v10_30_kalshi_retire.sql` (à appliquer après le
+déploiement) retire le scorecard et les compteurs `quota_prediction_markets_*`.
+
+Effet : rien à l'émission ni sur OddsAPI/odds-api.io ; environ 32 requêtes
+gratuites par jour de moins vers Kalshi. `pair_fixtures`, `cross_check` et
+le scorecard de `core/source_adapter.py` n'ont plus de lecteur de
+production : gardés, avec leurs tests.
+
+Gardiens : `tests/test_vague2_sources.py::test_les_modules_du_consensus_n_existent_plus`,
+`::test_aucun_fichier_python_ne_cite_le_marche_de_prediction` (aucun .py hors
+tests ne contient « kalshi »),
+`::test_le_harvester_et_le_registre_n_appellent_plus_le_consensus`.
+
 ### Le prix Pinnacle de titan007 entrait dans le bloc 1xbet : un 1X2 composé de deux books (2026-12-13)
 
 Symptôme : aucun visible. Un « nul remboursé » de football sortait avec un
@@ -3209,6 +3239,9 @@ Gardien : `tests/test_free_sources_wiring.py::TestModeRelais`
 nomme le colo, et un 403 SANS `X-Relay-By` n'a pas la même cause qu'avec.
 
 ### Kalshi/Polymarket
+
+(Tous deux RETIRÉS le 2026-12-13 — voir « Kalshi retiré » en tête de
+section. Ce qui suit est l'historique.)
 
 BRANCHÉS le 2026-08-26 (`free_sources.measure_slate_consensus`,
 appelé par `harvester._fetch_multi_book`). Ils étaient importés NULLE PART
